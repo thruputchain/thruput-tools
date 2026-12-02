@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- testkit's `Caller::call_batch` and `Caller::submit_batch` send several
+  calls in one default-wallet transaction. The wallet mints the auth tokens
+  that the batch lists, and forwards to each call the tokens it names with
+  `WalletTokenRef`: a mint, or a token that an earlier call returned.
+  `decode_batch_returns` reads each call's return data from the receipt.
+- `thruput-signing` builds that transaction with
+  `build_default_wallet_batch_transaction`, and decodes its result with
+  `decode_default_wallet_batch_return`.
+- `Network::network_hash` returns the network hash that an off-chain
+  operation signature binds.
+
 ## 0.48.1
 
 - Refresh the offline site and Markdown export bundled with `thruput docs`

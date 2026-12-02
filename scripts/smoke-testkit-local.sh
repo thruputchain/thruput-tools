@@ -2,7 +2,7 @@
 #
 # thruput-testkit live-contract smoke-test
 #
-# Builds the caller-counter and block-clock fixtures in
+# Builds the caller-counter, block-clock and permit-wallet fixtures in
 # crates/testkit/tests/fixtures/contracts and runs the
 # (usually ignored) testkit contract smoke-test against a real hog-devnode.
 #
@@ -12,6 +12,7 @@
 # REQUIRES:
 # - thruput CLI and installed toolchain
 # - hog-devnode 0.1.36 or later, for the contract view block time check
+# - hog-devnode 0.1.37 or later, for the auth-token wallet batch check
 
 set -euo pipefail
 
@@ -46,9 +47,10 @@ fi
 TARGET_DIR="$WORKDIR"
 export THRUPUT_TESTKIT_ARTIFACT_ROOT="${TARGET_DIR}/thruput"
 
-log "building caller-counter and block-clock fixtures"
+log "building caller-counter, block-clock and permit-wallet fixtures"
 (cd "$FIXTURES_ROOT" && thruput build -p caller-counter --target-dir "$TARGET_DIR" -- --locked)
 (cd "$FIXTURES_ROOT" && thruput build -p block-clock --target-dir "$TARGET_DIR" -- --locked)
+(cd "$FIXTURES_ROOT" && thruput build -p permit-wallet --target-dir "$TARGET_DIR" -- --locked)
 
 run_test() {
     test_crate="$1"
@@ -79,5 +81,8 @@ run_test block_time_live block_time_controls_on_a_real_node
 
 log "running testkit contract view block time smoke"
 run_test contract_block_time a_view_reads_the_block_time_after_a_jump
+
+log "running testkit auth-token wallet batch smoke"
+run_test auth_token_batch wallet_batches_mint_and_forward_auth_tokens
 
 log "testkit live contract smoke passed"

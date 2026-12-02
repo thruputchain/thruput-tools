@@ -188,7 +188,7 @@ pub use caller::Caller;
 pub use clock::Clock;
 pub use contract::{
     Contract, ContractCall, ContractEntrypointID, ContractView, SubmittedContractCall,
-    entrypoint_id, try_entrypoint_id,
+    decode_batch_returns, entrypoint_id, try_entrypoint_id,
 };
 pub use error::{AgentFailure, AgentFailures, Result, TestkitError};
 pub use logging::init_tracing;
@@ -199,7 +199,7 @@ pub use network::{
 pub use rng::AgentRng;
 pub use scenario::{AgentOutcome, Scenario, ScenarioBuilder, ScenarioReport};
 pub use thruput_node_supervisor::{BlockDriverConfig, BlockDriverMode, LogLevel};
-pub use thruput_signing::default_wallet::WalletInitCall;
+pub use thruput_signing::default_wallet::{WalletCall, WalletInitCall, WalletTokenRef};
 
 // Re-exports so agent code can name RPC/XDR types and encode calldata without
 // taking direct dependencies on these crates.

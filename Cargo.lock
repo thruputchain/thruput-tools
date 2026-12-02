@@ -4768,6 +4768,7 @@ dependencies = [
  "thiserror 2.0.21",
  "thruput-client",
  "thruput-contract-util",
+ "thruput-domain-separator",
  "thruput-json-rpc-client",
  "thruput-json-rpc-types",
  "thruput-node-supervisor",

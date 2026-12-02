@@ -6,8 +6,12 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use thruput_client::{CallRequest, DeployRequest, Wallet};
 use thruput_json_rpc_types::responses::{ReceiptExecution, TransactionReceipt};
 use thruput_json_rpc_types::transaction::TxHash;
-use thruput_signing::default_wallet::DeploymentCode;
-use thruput_signing::{DEFAULT_TX_GAS_LIMIT, PubkeyAccount};
+use thruput_signing::default_wallet::{
+    BuildDefaultWalletBatchTransaction, DeploymentCode, WalletCall,
+    build_default_wallet_batch_transaction,
+};
+use thruput_signing::{DEFAULT_TX_GAS_LIMIT, PubkeyAccount, SignTransactionParams};
+use thruput_xdr::auth_token::AuthTokenNode;
 use thruput_xdr::contract::{Contract, ContractEntrypointID};
 use thruput_xdr::types::{ContractAddress, NetworkHash, SHA256Hash};
 
@@ -389,6 +393,17 @@ impl Account {
         submit_signed(network, tx_hash, &tx_hex).await?;
         Ok(SubmittedTransaction::new(network.clone(), tx_hash, tx_hex))
     }
+
+    pub(crate) async fn submit_batch(
+        &self,
+        network: &Network,
+        mints: &[AuthTokenNode],
+        calls: &[WalletCall<'_>],
+    ) -> Result<SubmittedTransaction> {
+        let (tx_hash, tx_hex) = prepare_batch(&self.dev, mints, calls, self.reserve_nonce()?)?;
+        submit_signed(network, tx_hash, &tx_hex).await?;
+        Ok(SubmittedTransaction::new(network.clone(), tx_hash, tx_hex))
+    }
 }
 
 /// The account's native nonce-zero `DefaultWallet` identity.
@@ -424,6 +439,41 @@ pub(crate) fn prepare_call(
     .and_then(|plan| plan.sign(&dev.signer))
     .map_err(TestkitError::signing)?;
     Ok((signed.tx_hash(), signed.tx_hex().to_owned()))
+}
+
+/// Build and sign one `DefaultWallet.execute` batch. The root gas budget is
+/// the default plus every call's budget.
+fn prepare_batch(
+    dev: &TestAccount,
+    mints: &[AuthTokenNode],
+    calls: &[WalletCall<'_>],
+    nonce: u64,
+) -> Result<(TxHash, String)> {
+    let gas_limit = calls
+        .iter()
+        .try_fold(DEFAULT_TX_GAS_LIMIT, |total, call| {
+            total.checked_add(call.target_gas_limit)
+        })
+        .ok_or_else(|| TestkitError::signing("call gas overflows the batch budget"))?;
+    let account = native_account(dev);
+    let transaction = build_default_wallet_batch_transaction(BuildDefaultWalletBatchTransaction {
+        account: &account,
+        mints,
+        calls,
+        gas_limit,
+        block_expiry_height: EXPIRY_HEIGHT,
+        nonce,
+    })
+    .map_err(TestkitError::signing)?;
+    let tx_hash = thruput_signing::transaction_hash(&transaction).map_err(TestkitError::signing)?;
+    let tx_hex = thruput_signing::sign_and_encode_transaction_hex(
+        transaction,
+        &dev.signer,
+        SignTransactionParams::default(),
+        &network_hash(dev, "call")?,
+    )
+    .map_err(TestkitError::signing)?;
+    Ok((TxHash(tx_hash.into()), tx_hex))
 }
 
 pub(crate) async fn submit_signed(network: &Network, tx_hash: TxHash, tx_hex: &str) -> Result<()> {
