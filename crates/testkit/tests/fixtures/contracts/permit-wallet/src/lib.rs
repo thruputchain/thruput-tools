@@ -3,14 +3,14 @@
 //! A permit wallet and a nested-grant consumer, for live tests of auth-token
 //! composition.
 //!
-//! The owner signs a [`PermitRequest`] off chain. Anyone submits it to
+//! The owner signs a [`PermitBody`] off chain. Anyone submits it to
 //! [`SignedOp::execute_signed_op`], which checks the signature, consumes the
 //! nonce, and returns a [`PermitGrant`] token for the requested ERC20. A
 //! client forwards that token to the ERC20 in the same transaction.
 //! [`PermitWallet::spend_nested`] consumes a grant whose payload holds
 //! another grant, and forwards the child.
 
-use thruput_erc20_permit_if::{ERC20PermitClient, PermitGrant, PermitRequest};
+use thruput_erc20_permit_if::{ERC20PermitClient, PermitGrant};
 use thruput_sdk::mintable::{AuthTokenPreimage, MintableType};
 use thruput_sdk::signer::{Opaque, Signed};
 use thruput_sdk::storage::Value;
@@ -21,6 +21,16 @@ use thruput_signed_op::{Operation, SignedOp, SignedOpReplayCache};
 thruput_sdk::declare_mock_contract!();
 
 type PermitGrantPreimage = <PermitGrant as MintableType>::Preimage;
+
+/// The body that the owner signs: let `spender` move up to `amount` of
+/// `token`. Exported, so it is in the contract spec, and a client can encode
+/// and sign it.
+#[contract_type(export)]
+pub struct PermitBody {
+    pub token: ContractAddress,
+    pub spender: ContractAddress,
+    pub amount: i128,
+}
 
 /// A grant for this wallet that carries a permit for an ERC20.
 #[contract_type]
@@ -54,10 +64,6 @@ impl PermitWallet {
         self.owner.set(owner);
     }
 
-    /// Does nothing. It puts [`PermitRequest`], the body that the owner
-    /// signs, in the contract spec, so a client can encode and sign it.
-    pub fn permit_request(_request: PermitRequest) {}
-
     /// Consume a grant that the caller minted, then pass the permit inside it
     /// to `token`.
     pub fn spend_nested(&mut self, token: &ContractAddress, auth: Signed<NestedPermit>) {
@@ -76,7 +82,7 @@ impl PermitWallet {
 #[contract]
 impl SignedOp for PermitWallet {
     fn execute_signed_op(&mut self, op: Operation, signature: &Ed25519Signature) -> Signed<Opaque> {
-        let request: PermitRequest = self.replay.consume(&op, signature, &self.owner.get());
+        let request: PermitBody = self.replay.consume(&op, signature, &self.owner.get());
         // The owner names the token in the signed body, so the submitter
         // cannot point the grant at another token.
         let node = thruput_sdk::mintable::build_auth_token_node::<PermitGrant>(AuthTokenPreimage {
