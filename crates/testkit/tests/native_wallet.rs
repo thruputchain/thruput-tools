@@ -16,8 +16,8 @@ use thruput_testkit::rpc_types::{
     base58::Base58,
     hex::HexBytes,
     responses::{
-        Admission, ReceiptExecution, SchedulerError, SchedulerErrorSource, SendTransactionResult,
-        TransactionReceipt, TransactionStatus,
+        Admission, ReceiptExecution, SchedulerError, SendTransactionResult, TransactionReceipt,
+        TransactionStatus,
     },
     transaction::TxHash,
 };
@@ -540,9 +540,9 @@ fn serve_submission(module: &mut RpcModule<Arc<State>>) {
         .unwrap();
     module
         .register_method("getTransactionStatus", |_, state, _| {
-            let error = SchedulerError {
-                source: SchedulerErrorSource::Executor,
+            let error = SchedulerError::Executor {
                 code: 7,
+                name: None,
             };
             Ok::<_, ErrorObjectOwned>(match *state.outcome.lock().unwrap() {
                 Outcome::CommittedThenStale => match state

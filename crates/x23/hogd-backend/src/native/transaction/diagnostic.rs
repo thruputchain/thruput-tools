@@ -3,9 +3,67 @@ use thruput_json_rpc_types::{
     base58::Base58, error::native::BackendDataInvalidReason as Reason, hex::HexBytes,
     responses as out,
 };
+use thruput_node_rpc::{SchedulerErrorCode, SchedulerTransactionErrorSource as Source};
 use thruput_trace::{ContractRejectCode as Reject, DbConflictCode as Conflict, TxFailureCause};
+use thruput_xdr::exec_result::ExecResult;
 
 use super::invalid;
+
+/// Tag a scheduler diagnostic with its subsystem and name the code. An
+/// unnamed code keeps its raw value with no name; an unknown source fails.
+pub(super) fn scheduler_error(
+    source: Source,
+    code: i32,
+) -> Result<out::SchedulerError, NativeReadError> {
+    Ok(match source {
+        Source::SchedulerTransactionErrorAuth => out::SchedulerError::Auth { code },
+        Source::SchedulerTransactionErrorScheduler => out::SchedulerError::Scheduler {
+            code,
+            name: scheduler_name(SchedulerErrorCode(code)),
+        },
+        Source::SchedulerTransactionErrorExecutor => out::SchedulerError::Executor {
+            code,
+            name: executor_name(ExecResult(code)),
+        },
+        _ => {
+            return Err(invalid(
+                Reason::UnsupportedValue,
+                "unsupported scheduler diagnostic source",
+            )
+            .into());
+        }
+    })
+}
+
+/// Name a scheduler code. Every code that the protocol defines has a name.
+pub(super) fn scheduler_name(code: SchedulerErrorCode) -> Option<out::SchedulerErrorName> {
+    use out::SchedulerErrorName as Name;
+    Some(match code {
+        SchedulerErrorCode::SchedulerErrorCapacity => Name::Capacity,
+        SchedulerErrorCode::SchedulerErrorNativeTokenAgeUnavailable => {
+            Name::NativeTokenAgeUnavailable
+        }
+        SchedulerErrorCode::SchedulerErrorExpired => Name::Expired,
+        SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens => {
+            Name::InsufficientNativeTokens
+        }
+        _ => return None,
+    })
+}
+
+/// Only executor failures that hogd reports to the scheduler have names. Success
+/// results commit with a receipt, and `ExecResultFailedGasSponsorship` is unused.
+pub(super) fn executor_name(code: ExecResult) -> Option<out::ExecutorErrorName> {
+    use out::ExecutorErrorName as Name;
+    Some(match code {
+        ExecResult::ExecResultTxNonDeterministicError => Name::NonDeterministicError,
+        ExecResult::ExecResultTxValidationFailure => Name::ValidationFailure,
+        ExecResult::ExecResultMalformedTransaction => Name::MalformedTransaction,
+        ExecResult::ExecResultSystemError => Name::SystemError,
+        ExecResult::ExecResultUnrecoverable => Name::Unrecoverable,
+        _ => return None,
+    })
+}
 
 pub(super) fn cause(value: TxFailureCause) -> Result<out::FailureCause, NativeReadError> {
     Ok(match value {

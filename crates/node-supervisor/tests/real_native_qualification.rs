@@ -432,10 +432,13 @@ async fn check_unfunded_deployment_conflict(
                 ) =>
             {
                 return require(
-                    matches!(error.source, output::SchedulerErrorSource::Executor)
-                        && error.code
-                            == thruput_xdr::exec_result::ExecResult::ExecResultTxNonDeterministicError
-                                .0,
+                    matches!(
+                        error,
+                        output::SchedulerError::Executor {
+                            name: Some(output::ExecutorErrorName::NonDeterministicError),
+                            ..
+                        }
+                    ),
                     &format!("unexpected retry error: {status:?}"),
                 );
             }

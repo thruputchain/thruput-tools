@@ -2,7 +2,7 @@
 
 <!-- Generated from thruput-spec.json by tests/spec_snapshot.rs. Do not edit. -->
 
-Wire format `14.7.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
+Wire format `14.8.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
 
 This file lists all native methods. A server serves only the methods that its backends support; `getVersionInfo` lists them. For exact schemas, see [thruput-spec.json](thruput-spec.json).
 
@@ -970,6 +970,12 @@ Limits and storage prices read with one tip. Does not guarantee later rules.
 | `observedTip` | [`ChainTip`](#chaintip) | yes |  |
 | `storageCosts` | [`StorageCosts`](#storagecosts) | yes |  |
 
+### `ExecutorErrorName`
+
+Executor diagnostics. Each names a protocol `ExecResult` failure.
+
+Type: `"nonDeterministicError"` | `"validationFailure"` | `"malformedTransaction"` | `"systemError"` | `"unrecoverable"` | `"other"`
+
 ### `FailureCause`
 
 Advisory failure from a recent proposal attempt.
@@ -1134,18 +1140,20 @@ Registered signers at a snapshot. Null does not imply account absence and does n
 
 ### `SchedulerError`
 
-Scheduler subsystem and its unmodified numeric diagnostic.
+Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the subsystem's unmodified numeric diagnostic. `name`, when present, names it. An absent `name` means this server has no name for the code.
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `code` | integer | yes |  |
-| `source` | [`SchedulerErrorSource`](#schedulererrorsource) | yes |  |
+| `source` | Other fields |
+| --- | --- |
+| `"auth"` | `code`: integer |
+| `"scheduler"` | `code`: integer, `name?`: [`SchedulerErrorName`](#schedulererrorname) |
+| `"executor"` | `code`: integer, `name?`: [`ExecutorErrorName`](#executorerrorname) |
+| `"other"` | `code`: integer |
 
-### `SchedulerErrorSource`
+### `SchedulerErrorName`
 
-Source of a scheduler diagnostic; unfamiliar names remain unsupported.
+Mempool scheduler diagnostics. Each names a protocol `SchedulerErrorCode`.
 
-Type: `"auth"` | `"scheduler"` | `"executor"` | `"other"`
+Type: `"capacity"` | `"nativeTokenAgeUnavailable"` | `"expired"` | `"insufficientNativeTokens"` | `"other"`
 
 ### `SendTransactionResult`
 
