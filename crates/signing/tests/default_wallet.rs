@@ -1,8 +1,9 @@
 use thruput_signing::default_wallet::*;
 use thruput_signing::{PubkeyAccount, SigningError, derive_deploy_address, wallet_contract_hash};
+use thruput_xdr::auth_token::{AuthTokenNode, AuthTokenPayload};
 use thruput_xdr::contract::{Contract, ContractBlob, ContractEntrypointID};
 use thruput_xdr::types::{ContractAddress, SHA256Hash};
-use xdr_common::BytesM;
+use xdr_common::{BytesM, VecM};
 
 /// One `DefaultWallet.execute` child call, ending with the auth tokens it
 /// forwards.
@@ -11,7 +12,7 @@ type Call = (
     ContractEntrypointID,
     u64,
     Vec<u8>,
-    Vec<u32>,
+    Vec<WalletTokenRef>,
 );
 
 #[test]
@@ -66,6 +67,78 @@ fn native_call_binds_address_auth_and_canonical_child_layout() {
         account.address(),
         PubkeyAccount::from_public_key_bytes([17; 32], 0).address()
     );
+}
+
+#[test]
+fn batch_matches_the_typescript_client_encoding() {
+    let account = PubkeyAccount::from_public_key_bytes([17; 32], 0);
+    let target = ContractAddress::from([7; 32]);
+    let mint = AuthTokenNode {
+        consumer_address: ContractAddress::from([3; 32]),
+        payload: AuthTokenPayload::new(BytesM(vec![1, 2, 3])),
+        child_nodes: VecM(vec![]),
+    };
+    let tx = build_default_wallet_batch_transaction(BuildDefaultWalletBatchTransaction {
+        account: &account,
+        mints: &[mint],
+        calls: &[
+            WalletCall {
+                target_address: target,
+                target_entrypoint: ContractEntrypointID::from([1; 8]),
+                target_calldata: &[9],
+                target_gas_limit: 5,
+                tokens: &[WalletTokenRef::Minted(0)],
+            },
+            WalletCall {
+                target_address: target,
+                target_entrypoint: ContractEntrypointID::from([2; 8]),
+                target_calldata: &[],
+                target_gas_limit: 300,
+                tokens: &[WalletTokenRef::Returned { call: 0, index: 3 }],
+            },
+        ],
+        gas_limit: 1000,
+        block_expiry_height: 37,
+        nonce: 11,
+    })
+    .unwrap();
+    assert_eq!(
+        hex::encode(tx.invocation.entrypoint.as_ref()),
+        "c3edb11fdd6d5d58"
+    );
+    // The same `execute` arguments encoded by thruput-sdk-ts's generated
+    // DefaultWallet binding: the mint is the `AuthTokenNode` XDR, and a
+    // token reference is a compact discriminant then its fields.
+    assert_eq!(
+        hex::encode(&tx.invocation.calldata.0),
+        concat!(
+            "012c",
+            "0303030303030303030303030303030303030303030303030303030303030303",
+            "000000030102030000000000",
+            "02",
+            "0707070707070707070707070707070707070707070707070707070707070707",
+            "0101010101010101",
+            "05010901",
+            "0000",
+            "0707070707070707070707070707070707070707070707070707070707070707",
+            "0202020202020202",
+            "7f2c0100",
+            "01010003",
+        )
+    );
+}
+
+#[test]
+fn batch_return_decodes_each_call_and_checks_the_count() {
+    let data = xdrs::cxs::encode(&vec![vec![1_u8], vec![], vec![2, 3]]).unwrap();
+    assert_eq!(
+        decode_default_wallet_batch_return(&data, 3).unwrap(),
+        vec![vec![1], vec![], vec![2, 3]]
+    );
+    assert!(matches!(
+        decode_default_wallet_batch_return(&data, 2),
+        Err(SigningError::UnexpectedWalletReturnCount(3))
+    ));
 }
 
 #[test]
