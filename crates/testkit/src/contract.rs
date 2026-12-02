@@ -82,7 +82,9 @@ use thruput_contract_util::semver::try_major_version_from_string;
 use thruput_json_rpc_types::responses::InvocationOutput;
 use thruput_json_rpc_types::responses::{ReceiptExecution, TransactionReceipt};
 use thruput_json_rpc_types::transaction::TxHash;
-use thruput_signing::default_wallet::decode_default_wallet_call_return;
+use thruput_signing::default_wallet::{
+    decode_default_wallet_batch_return, decode_default_wallet_call_return,
+};
 use thruput_xdr::types::ContractAddress;
 
 use xdrs::{ReadXDR, WriteXDR};
@@ -527,15 +529,28 @@ fn decode_call_return<R>(receipt: &TransactionReceipt) -> Result<R>
 where
     R: for<'r> ReadXDR<'r>,
 {
-    let ReceiptExecution::Return { return_data } = &receipt.execution else {
-        return Err(TestkitError::NoReturn {
-            kind: "call",
-            detail: format!("{:?}", receipt.execution),
-        });
-    };
-    let data = return_data.as_ref();
-    let bytes = decode_default_wallet_call_return(data).map_err(TestkitError::decode)?;
+    let bytes =
+        decode_default_wallet_call_return(wallet_return(receipt)?).map_err(TestkitError::decode)?;
     decode_return(&bytes)
+}
+
+/// Each call's return data from the receipt of a successful
+/// [`Caller::call_batch`] with `calls` calls, in call order. Decode each with
+/// [`xdrs::cxs::decode`]. A reverted batch has no return data, and is an
+/// error.
+pub fn decode_batch_returns(receipt: &TransactionReceipt, calls: usize) -> Result<Vec<Vec<u8>>> {
+    decode_default_wallet_batch_return(wallet_return(receipt)?, calls).map_err(TestkitError::decode)
+}
+
+/// The wallet's return data from a successful receipt.
+fn wallet_return(receipt: &TransactionReceipt) -> Result<&[u8]> {
+    match &receipt.execution {
+        ReceiptExecution::Return { return_data } => Ok(return_data.as_ref()),
+        other => Err(TestkitError::NoReturn {
+            kind: "call",
+            detail: format!("{other:?}"),
+        }),
+    }
 }
 
 fn decode_return<R>(bytes: &[u8]) -> Result<R>

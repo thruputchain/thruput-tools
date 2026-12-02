@@ -7,6 +7,8 @@
 //! typed contract client, store it in a struct, or move it into a spawned task.
 
 use thruput_json_rpc_types::responses::TransactionReceipt;
+use thruput_signing::default_wallet::WalletCall;
+use thruput_xdr::auth_token::AuthTokenNode;
 use thruput_xdr::contract::ContractEntrypointID;
 use thruput_xdr::types::ContractAddress;
 
@@ -66,6 +68,37 @@ impl Caller {
         self.account
             .submit_call(&self.network, target, entrypoint, calldata)
             .await
+    }
+
+    /// Send several calls in one transaction through this account's wallet,
+    /// awaiting the receipt. The receipt is returned even when execution
+    /// reverted; read each call's return data with
+    /// [`decode_batch_returns`](crate::decode_batch_returns).
+    ///
+    /// The wallet first mints `mints` as auth tokens, then makes `calls` in
+    /// order, and forwards to each call the tokens its
+    /// [`WalletTokenRef`](crate::WalletTokenRef)s name: a mint, or a token an
+    /// earlier call returned. If any call fails, the whole transaction
+    /// reverts. The wallet, not the testkit, checks the batch, so a test can
+    /// send one the wallet refuses. The root gas budget is each call's budget
+    /// plus a fixed 10M for the wallet's own work, however many calls and
+    /// mints the batch has.
+    pub async fn call_batch(
+        &self,
+        mints: &[AuthTokenNode],
+        calls: &[WalletCall<'_>],
+    ) -> Result<TransactionReceipt> {
+        self.submit_batch(mints, calls).await?.await_receipt().await
+    }
+
+    /// Submit a batch of calls without waiting for its receipt. See
+    /// [`call_batch`](Self::call_batch).
+    pub async fn submit_batch(
+        &self,
+        mints: &[AuthTokenNode],
+        calls: &[WalletCall<'_>],
+    ) -> Result<SubmittedTransaction> {
+        self.account.submit_batch(&self.network, mints, calls).await
     }
 }
 

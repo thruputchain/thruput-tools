@@ -270,6 +270,15 @@ impl Network {
         self.inner.client.as_ref()
     }
 
+    /// The network's identity hash, which transaction and off-chain
+    /// operation signatures bind. `None` for an offline network.
+    #[must_use]
+    pub fn network_hash(&self) -> Option<thruput_xdr::types::NetworkHash> {
+        self.inner
+            .network_hash
+            .map(|hash| thruput_xdr::types::NetworkHash::from(hash.0))
+    }
+
     /// Current chain tip.
     pub async fn chain_tip(&self) -> Result<ChainTip> {
         known(
