@@ -328,24 +328,24 @@ fn scheduler_error_codes_map_to_their_wire_names() {
 
 // The protocol codes are open newtypes, so a match cannot catch a new code.
 // Their Display names every known code: a new one fails here until it gets a
-// name or joins the unnamed list on purpose.
+// name or joins the unnamed list on purpose. Today's codes are below 1,000.
 #[test]
 fn every_protocol_code_is_named_or_deliberately_unnamed() {
     let known = |display: String, code: i32| !display.ends_with(&format!("({code})"));
-    for code in -1024..=1024 {
+    // Success results commit with a receipt, and gas sponsorship is unused.
+    let unnamed = [
+        ExecResult::ExecResultOK,
+        ExecResult::ExecResultTxDeterministicError,
+        ExecResult::ExecResultTxRootFrameReverted,
+        ExecResult::ExecResultFailedGasSponsorship,
+    ];
+    for code in -65_536..=65_536 {
         if known(SchedulerErrorCode(code).to_string(), code) {
             assert!(
                 diagnostic::scheduler_name(SchedulerErrorCode(code)).is_some(),
                 "SchedulerErrorCode {code} has no wire name"
             );
         }
-        // Success results commit with a receipt, and gas sponsorship is unused.
-        let unnamed = [
-            ExecResult::ExecResultOK,
-            ExecResult::ExecResultTxDeterministicError,
-            ExecResult::ExecResultTxRootFrameReverted,
-            ExecResult::ExecResultFailedGasSponsorship,
-        ];
         let result = ExecResult(code);
         assert_eq!(
             diagnostic::executor_name(result).is_some(),

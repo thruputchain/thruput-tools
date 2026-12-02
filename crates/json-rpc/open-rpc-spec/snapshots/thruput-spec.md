@@ -1140,7 +1140,7 @@ Registered signers at a snapshot. Null does not imply account absence and does n
 
 ### `SchedulerError`
 
-Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the subsystem's unmodified numeric diagnostic. `name`, when present, names it. An absent `name` means this server has no name for the code.
+Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the subsystem's unmodified numeric diagnostic. `name`, when present, names it. An absent `name` means this server has no name for the code. As in other vocabularies, a name added by a newer server is unsupported here.
 
 | `source` | Other fields |
 | --- | --- |

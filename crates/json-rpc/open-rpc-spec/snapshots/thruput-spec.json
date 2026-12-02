@@ -1681,7 +1681,7 @@
             "type": "object"
           }
         ],
-        "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+        "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
       },
       "SchedulerErrorName": {
         "anyOf": [
@@ -2992,7 +2992,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -3758,7 +3758,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -4536,7 +4536,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -5283,7 +5283,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -6027,7 +6027,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -6777,7 +6777,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -7519,7 +7519,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -8302,7 +8302,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -9049,7 +9049,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -9793,7 +9793,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -10543,7 +10543,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -11285,7 +11285,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -12056,7 +12056,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -12856,7 +12856,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -13601,7 +13601,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -14343,7 +14343,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -15084,7 +15084,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -15833,7 +15833,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -16571,7 +16571,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -17324,7 +17324,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -18119,7 +18119,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -18866,7 +18866,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -19610,7 +19610,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -20360,7 +20360,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -21102,7 +21102,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -21908,7 +21908,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -22648,7 +22648,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -23392,7 +23392,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -24142,7 +24142,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -24884,7 +24884,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -25683,7 +25683,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -26430,7 +26430,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -27174,7 +27174,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -27924,7 +27924,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -28666,7 +28666,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -29520,7 +29520,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -30267,7 +30267,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -31011,7 +31011,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -31761,7 +31761,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -32503,7 +32503,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -33250,7 +33250,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -34107,7 +34107,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -34854,7 +34854,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -35598,7 +35598,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -36348,7 +36348,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -37090,7 +37090,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -37837,7 +37837,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -38662,7 +38662,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -39409,7 +39409,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -40153,7 +40153,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -40903,7 +40903,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -41645,7 +41645,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -42449,7 +42449,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -43196,7 +43196,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -43940,7 +43940,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -44690,7 +44690,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -45432,7 +45432,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -46231,7 +46231,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -46978,7 +46978,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -47722,7 +47722,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -48472,7 +48472,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -49214,7 +49214,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -50013,7 +50013,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -50760,7 +50760,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -51504,7 +51504,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -52254,7 +52254,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -52996,7 +52996,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -53802,7 +53802,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -54549,7 +54549,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -55293,7 +55293,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -56043,7 +56043,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -56785,7 +56785,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -57591,7 +57591,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -58338,7 +58338,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -59082,7 +59082,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -59832,7 +59832,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -60572,7 +60572,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -61314,7 +61314,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -62145,7 +62145,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -62892,7 +62892,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -63636,7 +63636,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -64386,7 +64386,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -65140,7 +65140,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -65959,7 +65959,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -66827,7 +66827,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -67574,7 +67574,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -68318,7 +68318,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -69068,7 +69068,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -69822,7 +69822,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -70641,7 +70641,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -71492,7 +71492,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -72239,7 +72239,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -72983,7 +72983,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -73733,7 +73733,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -74487,7 +74487,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -75229,7 +75229,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -76065,7 +76065,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -76812,7 +76812,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -77556,7 +77556,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -78306,7 +78306,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -79060,7 +79060,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -79879,7 +79879,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -80726,7 +80726,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -81466,7 +81466,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -82203,7 +82203,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -82939,7 +82939,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -83652,7 +83652,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -84387,7 +84387,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -85221,7 +85221,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -85961,7 +85961,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -86698,7 +86698,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -87434,7 +87434,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -88147,7 +88147,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -88882,7 +88882,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -89601,7 +89601,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -90412,7 +90412,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -91159,7 +91159,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -91903,7 +91903,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -92653,7 +92653,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -93395,7 +93395,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -94186,7 +94186,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -94933,7 +94933,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -95677,7 +95677,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -96427,7 +96427,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -97169,7 +97169,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -97981,7 +97981,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -98728,7 +98728,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -99472,7 +99472,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -100222,7 +100222,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -100964,7 +100964,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -101776,7 +101776,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -102523,7 +102523,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -103267,7 +103267,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -104017,7 +104017,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -104759,7 +104759,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -105564,7 +105564,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -106311,7 +106311,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -107055,7 +107055,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -107805,7 +107805,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -108547,7 +108547,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -109355,7 +109355,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -110102,7 +110102,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -110846,7 +110846,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -111596,7 +111596,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -112338,7 +112338,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -113145,7 +113145,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -113889,7 +113889,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [
@@ -114639,7 +114639,7 @@
                   "type": "object"
                 }
               ],
-              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code."
+              "description": "Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the\nsubsystem's unmodified numeric diagnostic. `name`, when present, names it.\nAn absent `name` means this server has no name for the code. As in other\nvocabularies, a name added by a newer server is unsupported here."
             },
             "SchedulerErrorName": {
               "anyOf": [

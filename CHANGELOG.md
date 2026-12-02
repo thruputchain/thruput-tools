@@ -17,6 +17,9 @@ protocol's numeric enums. Wire format 14.8.0.
   for the executor codes `nonDeterministicError`, `validationFailure`,
   `malformedTransaction`, `systemError` and `unrecoverable`. Other codes have
   no `name`. `code` is unchanged.
+- Error data that carries a scheduler `error` gets the same field.
+- A name is a vocabulary value: a Rust reader treats a name from a newer server
+  as unsupported, as it does other new vocabulary values.
 - In Rust, `responses::SchedulerError` is now an enum tagged by `source`, with
   `SchedulerErrorName` and `ExecutorErrorName`. `SchedulerErrorSource` is
   removed. The JSON shape gets only the added field.

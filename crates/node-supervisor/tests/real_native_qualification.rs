@@ -465,6 +465,7 @@ async fn check_insufficient_native_tokens_dropped(
     let poor = random_signer()?;
     let poor_address =
         Base58(PubkeyAccount::from_public_key_bytes(poor.verifying_key_bytes(), 0).address());
+    // Fund `poor` with AMOUNT (nonce 5), then ask for a gas limit above it.
     send_transfer(node, native, funder, poor_address, signing_network, 5).await?;
     let gas_limit = u64::try_from(AMOUNT)? * 4;
     let hash = submit_transfer(native, &poor, poor_address, signing_network, 1, gas_limit).await?;
