@@ -25,25 +25,15 @@ fn deploy(env: &TestEnvironmentHandle, hash: &SHA256Hash, initial: u64) -> Contr
     address.get()
 }
 
-// Run `operation` as `caller` in the current block, and commit it.
-fn call_as(
-    env: &TestEnvironmentHandle,
-    address: &ContractAddress,
-    caller: &str,
-    operation: impl FnOnce(&CounterClient) + UnwindSafe,
-) -> TransactResult {
-    env.transact(|tx| {
-        tx.call(&ContractAddress::named(caller))
-            .run(|| operation(&CounterClient::new(address)))
-    })
-}
-
 fn call(
     env: &TestEnvironmentHandle,
     address: &ContractAddress,
     operation: impl FnOnce(&CounterClient) + UnwindSafe,
 ) -> TransactResult {
-    let result = call_as(env, address, "caller", operation);
+    let result = env.transact(|tx| {
+        tx.call(&ContractAddress::named("caller"))
+            .run(|| operation(&CounterClient::new(address)))
+    });
     // Transactions in one block share a committed snapshot. Advance the block
     // so the next transaction reads this transaction's committed changes.
     env.advance_block();
@@ -90,10 +80,14 @@ pub fn counter_rejects_underflow(env: &TestEnvironmentHandle, hash: &SHA256Hash)
 // them when the block closes.
 pub fn counter_merges_increments_in_one_block(env: &TestEnvironmentHandle, hash: &SHA256Hash) {
     let address = deploy(env, hash, 10);
+    // No `advance_block` between these transactions: they share a block.
     for caller in ["alice", "bob", "carol"] {
-        call_as(env, &address, caller, |client| {
-            assert_eq!(client.get(), 10);
-            client.increment(5);
+        env.transact(|tx| {
+            tx.call(&ContractAddress::named(caller)).run(|| {
+                let client = CounterClient::new(&address);
+                assert_eq!(client.get(), 10);
+                client.increment(5);
+            })
         })
         .assert_success();
     }
