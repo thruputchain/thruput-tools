@@ -328,7 +328,8 @@ fn scheduler_error_codes_map_to_their_wire_names() {
 
 // The protocol codes are open newtypes, so a match cannot catch a new code.
 // Their Display names every known code: a new one fails here until it gets a
-// name or joins the unnamed list on purpose. Today's codes are below 1,000.
+// name or joins the unnamed list on purpose. The scan covers ±65,536 only, so a
+// new code outside that range is not checked; today's codes are below 1,000.
 #[test]
 fn every_protocol_code_is_named_or_deliberately_unnamed() {
     let known = |display: String, code: i32| !display.ends_with(&format!("({code})"));
