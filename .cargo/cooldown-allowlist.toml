@@ -15,6 +15,13 @@ version = "2.5.9"
 crate = "form_urlencoded"
 version = "1.2.3"
 
+# Security fix for RUSTSEC-2026-0620 (curve25519-dalek AVX-512 scalar
+# multiplication bug, fixed in 5.1.0). Remove once past the cooldown
+# (2026-12-07).
+[[allow.exact]]
+crate = "curve25519-dalek"
+version = "5.1.0"
+
 # Exemptions for first-party (thruput-*) crates.
 
 # from thruputchain/xdrs
