@@ -5,7 +5,7 @@ mod ramdb;
 
 use std::{error::Error, path::PathBuf, time::Duration};
 
-use jsonrpsee::http_client::{HttpClient, HttpClientBuilder};
+use jsonrpsee_http_client::{HttpClient, HttpClientBuilder};
 use thruput_json_rpc_client::native::{
     NativeClient, NativeClientError,
     receipt::{ReceiptPollConfig, poll_receipt},

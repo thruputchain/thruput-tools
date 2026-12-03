@@ -2,13 +2,13 @@ use super::*;
 use crate::call::ResolvedCall;
 use jsonrpsee::{
     RpcModule,
-    http_client::{HttpClient, HttpClientBuilder},
     server::{ServerBuilder, ServerHandle},
     types::ErrorObjectOwned,
 };
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use thruput_json_rpc_client::native::receipt::{ReceiptPollCause, ReceiptPollError};
+use thruput_json_rpc_client::{HttpClient, HttpClientBuilder};
 use thruput_json_rpc_types::NetworkHash;
 use thruput_json_rpc_types::{BlockHeight, responses::EmittedEvent, transaction::TxHash};
 use thruput_signing::{LocalSigner, PubkeyAccount, Signer};

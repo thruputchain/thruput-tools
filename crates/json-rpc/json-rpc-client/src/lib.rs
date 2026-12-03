@@ -14,12 +14,13 @@
 //! }
 //! ```
 
-pub use jsonrpsee::http_client::{HttpClient, HttpClientBuilder};
+pub use http::{HttpClient, HttpClientBuilder};
 pub use native::{NativeClient, NativeClientError};
 pub use thruput_json_rpc_types as types;
 pub use thruput_json_rpc_types::error::native::DecodedError;
 pub use thruput_json_rpc_types::responses::DecodedResponse;
 
+pub mod http;
 pub mod native;
 
 pub use native::receipt::{

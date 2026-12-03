@@ -5,16 +5,9 @@
 //! proxy parsing.
 
 use std::ffi::OsString;
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 
-use http_body_util::BodyExt as _;
 use jsonrpsee::core::client::ClientT;
-use jsonrpsee::core::http_helpers::HttpError;
-use jsonrpsee::http_client::transport;
-use jsonrpsee::http_client::{HttpClientBuilder, HttpRequest, HttpResponse};
-use tower::{Layer, Service, ServiceBuilder};
+use thruput_json_rpc_client::HttpClientBuilder;
 
 use crate::CliError;
 
@@ -32,10 +25,8 @@ pub(crate) fn rpc_client(rpc_url: &str) -> Result<impl ClientT + Clone + use<>, 
     // Preserve jsonrpsee's no-redirect behavior so JSON-RPC POSTs are never replayed elsewhere.
     let reqwest =
         build_client(reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()))?;
-    // jsonrpsee 0.25 has no proxy-aware connector, but its Tower hook can replace the HTTP
-    // service while preserving its JSON-RPC serialization, response limits, and timeouts.
     HttpClientBuilder::default()
-        .set_http_middleware(ServiceBuilder::new().layer(ReqwestLayer { client: reqwest }))
+        .set_reqwest_client(reqwest)
         .build(rpc_url)
         .map_err(|error| CliError::RpcConnect(format!("{rpc_url}: {error}")))
 }
@@ -110,78 +101,6 @@ fn validate_proxy(proxy: &ProxyValue) -> Result<(), CliError> {
             variable: proxy.variable,
             message: "expected an HTTP(S) proxy URL or host:port",
         })
-    }
-}
-
-#[derive(Clone, Debug)]
-struct ReqwestLayer {
-    client: reqwest::Client,
-}
-
-impl<S> Layer<S> for ReqwestLayer {
-    type Service = ReqwestService;
-
-    fn layer(&self, _inner: S) -> Self::Service {
-        ReqwestService {
-            client: self.client.clone(),
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-struct ReqwestService {
-    client: reqwest::Client,
-}
-
-impl Service<HttpRequest> for ReqwestService {
-    type Response = HttpResponse<reqwest::Body>;
-    type Error = transport::Error;
-    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
-
-    fn poll_ready(&mut self, _context: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn call(&mut self, request: HttpRequest) -> Self::Future {
-        let client = self.client.clone();
-        Box::pin(async move {
-            let (parts, body) = request.into_parts();
-            let body = body
-                .collect()
-                .await
-                .map_err(|_| transport_error("failed to prepare outbound HTTP request"))?
-                .to_bytes();
-            let response = client
-                .request(parts.method, parts.uri.to_string())
-                .headers(parts.headers)
-                .body(body)
-                .send()
-                .await
-                .map_err(|error| transport_error(request_error_message(&error)))?;
-            Ok(response.into())
-        })
-    }
-}
-
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-struct SanitizedTransportError(&'static str);
-
-fn transport_error(message: &'static str) -> transport::Error {
-    transport::Error::Http(HttpError::Stream(Box::new(SanitizedTransportError(
-        message,
-    ))))
-}
-
-fn request_error_message(error: &reqwest::Error) -> &'static str {
-    if error.is_timeout() {
-        "outbound HTTP request timed out"
-    } else if error.is_connect() {
-        "outbound HTTP connection failed"
-    } else if error.is_request() {
-        "outbound HTTP request failed"
-    } else {
-        "outbound HTTP response failed"
     }
 }
 

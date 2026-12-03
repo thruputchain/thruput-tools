@@ -44,7 +44,7 @@ thruput-domain-separator = { workspace = true }
 async-trait.workspace = true
 futures-util.workspace = true
 # The subscription tests drive the server over WebSocket; nothing else does.
-jsonrpsee = { workspace = true, features = ["ws-client"] }
+jsonrpsee-ws-client = { workspace = true }
 thruput-signing.workspace = true
 hex.workspace = true
 tempfile.workspace = true

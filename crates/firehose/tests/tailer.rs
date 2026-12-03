@@ -6,8 +6,8 @@ use std::{
 use jsonrpsee::{
     core::client::{ClientT, SubscriptionClientT},
     rpc_params,
-    ws_client::WsClientBuilder,
 };
+use jsonrpsee_ws_client::WsClientBuilder;
 use serde_json::Value;
 use thruput_firehose::{
     metrics::Metrics,

@@ -2,12 +2,12 @@ use super::*;
 use crate::{CallRequest, Wallet, prepare_call};
 use jsonrpsee::{
     RpcModule,
-    http_client::{HttpClient, HttpClientBuilder},
     server::{ServerBuilder, ServerHandle},
     types::ErrorObjectOwned,
 };
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
+use thruput_json_rpc_client::{HttpClient, HttpClientBuilder};
 use thruput_signing::LocalSigner;
 use thruput_xdr::{
     contract::ContractEntrypointID,

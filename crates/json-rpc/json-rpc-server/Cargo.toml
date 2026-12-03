@@ -35,6 +35,7 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 hex = { workspace = true }
+jsonrpsee-http-client = { workspace = true }
 serde_json = { workspace = true }
 xdr-common = { workspace = true }
 # `test-util` is not part of tokio's `full`; it backs the paused clock the

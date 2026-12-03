@@ -4,7 +4,7 @@
 mod ramdb;
 
 use jsonrpsee::core::client::ClientT;
-use jsonrpsee::http_client::HttpClientBuilder;
+use jsonrpsee_http_client::HttpClientBuilder;
 use thruput_json_rpc_api::params::NamedParams;
 use thruput_json_rpc_types::{airdrop::ClientNonce, base58::Base58, requests::FundAccountRequest};
 use thruput_json_rpc_types::{

@@ -125,9 +125,15 @@ aws-smithy-runtime-api = { version = "1.9.0", features = ["client", "http-1x"] }
 aws-smithy-types = "1.6.1"
 
 # --- JSON-RPC ---
-# Only the HTTP client is used; "client" would also pull the WebSocket and wasm
-# clients (soketto, gloo-net, web-sys and friends) into every build.
-jsonrpsee = { version = "0.26", features = ["server", "http-client", "macros"] }
+# Name the client crates directly, without their default TLS feature: it
+# builds a second rustls verifier stack (rustls-platform-verifier 0.5 with
+# jni 0.21, windows-sys 0.45 and webpki-root-certs 0.26). thruput-json-rpc-client
+# sends HTTPS through reqwest, and the WebSocket client only reaches local test
+# servers. jsonrpsee's own `http-client`, `ws-client` and `client` features
+# turn that TLS back on, so do not enable them.
+jsonrpsee = { version = "0.26", features = ["server", "macros", "client-core"] }
+jsonrpsee-http-client = { version = "0.26", default-features = false }
+jsonrpsee-ws-client = { version = "0.26", default-features = false }
 jsonrpsee-types = "0.25"
 
 # --- HTTP / Async ---

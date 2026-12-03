@@ -4,10 +4,10 @@ use thruput_json_rpc_types::view::ViewRequest;
 
 use jsonrpsee::{
     RpcModule,
-    http_client::{HttpClient, HttpClientBuilder},
     server::{ServerBuilder, ServerHandle},
 };
 use serde_json::{Value, json};
+use thruput_json_rpc_client::{HttpClient, HttpClientBuilder};
 use thruput_json_rpc_types::{BlockHeight, NetworkHash, responses::EmittedEvent};
 
 use super::*;

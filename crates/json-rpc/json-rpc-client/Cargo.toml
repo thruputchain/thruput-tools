@@ -21,7 +21,11 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thruput-json-rpc-api = { workspace = true }
 thruput-json-rpc-types = { workspace = true }
-jsonrpsee = { workspace = true, features = ["macros", "http-client"] }
+jsonrpsee = { workspace = true, features = ["macros"] }
+jsonrpsee-http-client = { workspace = true }
+http-body-util = { workspace = true }
+reqwest = { workspace = true }
+tower = { workspace = true }
 tokio = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

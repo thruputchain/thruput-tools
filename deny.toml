@@ -60,11 +60,9 @@ allow = [
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# RUSTSEC-2026-0383: only the certificate-free 0.26.11 compatibility package
-# may remain below 1.0.10. It resolves its parent dependency to patched 1.x.
+# RUSTSEC-2026-0383: webpki-root-certs is patched in 1.0.10.
 deny = [
-    { name = "webpki-root-certs", version = "<0.26.11" },
-    { name = "webpki-root-certs", version = ">0.26.11, <1.0.10" },
+    { name = "webpki-root-certs", version = "<1.0.10" },
 ]
 # Internal path dependencies carry no version requirement; every crate here is
 # publish = false, so path wildcards are safe. Registry wildcards stay denied.

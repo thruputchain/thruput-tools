@@ -6,9 +6,9 @@ mod isolation;
 
 use std::{error::Error, os::unix::fs::PermissionsExt, path::PathBuf, time::Duration};
 
-use jsonrpsee::http_client::HttpClientBuilder;
 use serde_json::Value;
 use tempfile::TempDir;
+use thruput_json_rpc_client::HttpClientBuilder;
 use thruput_json_rpc_client::native::NativeClient;
 use thruput_json_rpc_types::{
     ContractAddress,
@@ -227,7 +227,7 @@ fn check_view(report: &Value, before: &output::BalanceResult) -> TestResult {
 }
 
 async fn balance(
-    client: &NativeClient<jsonrpsee::http_client::HttpClient>,
+    client: &NativeClient<thruput_json_rpc_client::HttpClient>,
     address: ContractAddress,
 ) -> TestResult<output::BalanceResult> {
     match client.get_balance(AddressQuery { address }).await? {
@@ -237,7 +237,7 @@ async fn balance(
 }
 
 async fn expected_free_balance(
-    client: &NativeClient<jsonrpsee::http_client::HttpClient>,
+    client: &NativeClient<thruput_json_rpc_client::HttpClient>,
 ) -> TestResult<i128> {
     let output::DecodedResponse::Known(config) = client.get_chain_config(EmptyRequest {}).await?
     else {
@@ -250,7 +250,7 @@ async fn expected_free_balance(
 }
 
 async fn check_block(
-    native: &NativeClient<jsonrpsee::http_client::HttpClient>,
+    native: &NativeClient<thruput_json_rpc_client::HttpClient>,
     height: &thruput_json_rpc_types::BlockHeight,
 ) -> TestResult {
     let output::DecodedResponse::Known(Some(block)) = native
@@ -273,7 +273,7 @@ async fn check_block(
 }
 
 async fn check_history(
-    native: &NativeClient<jsonrpsee::http_client::HttpClient>,
+    native: &NativeClient<thruput_json_rpc_client::HttpClient>,
     fixture: &Fixture,
     receipt: &output::TransactionReceipt,
 ) -> TestResult {

@@ -58,7 +58,7 @@ reqwest = { workspace = true }
 tracing-subscriber = { workspace = true }
 thruput-json-rpc-client = { workspace = true }
 thruput-trace = { workspace = true }
-jsonrpsee = { workspace = true, features = ["http-client"] }
+jsonrpsee-http-client = { workspace = true }
 serial_test = { workspace = true }
 
 [[example]]

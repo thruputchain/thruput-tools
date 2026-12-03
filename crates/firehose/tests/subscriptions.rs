@@ -14,8 +14,8 @@ use std::{
 use jsonrpsee::{
     core::client::{ClientT, Subscription, SubscriptionClientT},
     rpc_params,
-    ws_client::{WsClient, WsClientBuilder},
 };
+use jsonrpsee_ws_client::{WsClient, WsClientBuilder};
 use rpc_driver::{ProgVers, RpcError, RpcServer, ServiceMap, handler::RpcHandler};
 use serde_json::Value;
 use thruput_firehose::{

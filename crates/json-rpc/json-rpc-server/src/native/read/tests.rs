@@ -1,9 +1,7 @@
 use super::*;
 use crate::{BuildVersion, ChainPlane, RpcServerConfig, TipReading};
-use jsonrpsee::{
-    core::client::ClientT, core::params::ObjectParams, http_client::HttpClientBuilder,
-    server::ServerBuilder,
-};
+use jsonrpsee::{core::client::ClientT, core::params::ObjectParams, server::ServerBuilder};
+use jsonrpsee_http_client::HttpClientBuilder;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},

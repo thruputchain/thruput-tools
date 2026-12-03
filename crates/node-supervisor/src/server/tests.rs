@@ -4,7 +4,7 @@ use std::{
 };
 
 use jsonrpsee::core::{ClientError, client::ClientT};
-use jsonrpsee::http_client::HttpClientBuilder;
+use jsonrpsee_http_client::HttpClientBuilder;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use thruput_bundle_identity::{BundleIdentity, BundleSubject};
@@ -172,14 +172,14 @@ fn supervisor_config(hogd: HogdDevConfig) -> NodeSupervisorConfig {
 async fn start_fake_with_block_driver(
     mode: &str,
     block_driver: BlockDriverConfig,
-) -> (NodeSupervisorHandle, jsonrpsee::http_client::HttpClient) {
+) -> (NodeSupervisorHandle, jsonrpsee_http_client::HttpClient) {
     start_fake_supervisor(supervisor_config(fake_hogd(mode)).with_block_driver(block_driver)).await
 }
 
 /// Starts `config`, which must succeed, and connects an HTTP client to its RPC.
 async fn start_fake_supervisor(
     config: NodeSupervisorConfig,
-) -> (NodeSupervisorHandle, jsonrpsee::http_client::HttpClient) {
+) -> (NodeSupervisorHandle, jsonrpsee_http_client::HttpClient) {
     let handle = NodeSupervisorHandle::start(config)
         .await
         .expect("bug: supervisor should start against fake hogd-dev");

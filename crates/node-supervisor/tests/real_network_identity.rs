@@ -6,7 +6,7 @@ mod ramdb;
 use std::time::Duration;
 
 use jsonrpsee::core::client::ClientT;
-use jsonrpsee::http_client::{HttpClient, HttpClientBuilder};
+use jsonrpsee_http_client::{HttpClient, HttpClientBuilder};
 use thruput_json_rpc_api::params::NamedParams;
 use thruput_json_rpc_types::{
     ContractAddress, NetworkHashText, airdrop::ClientNonce, base58::Base58,

@@ -1,7 +1,8 @@
 //! External callers can resume read-only observation from a retained transaction hash.
-use jsonrpsee::{RpcModule, http_client::HttpClientBuilder, server::ServerBuilder};
+use jsonrpsee::{RpcModule, server::ServerBuilder};
 use serde_json::json;
 use thruput_client::{NativeClient, ReceiptPollConfig, SubmittedCall};
+use thruput_json_rpc_client::HttpClientBuilder;
 use thruput_json_rpc_types::{NetworkHash, transaction::TxHash};
 
 #[tokio::test]

@@ -7,7 +7,7 @@ mod ramdb;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jsonrpsee::core::client::{ClientT, Error as ClientError};
-use jsonrpsee::http_client::{HttpClient, HttpClientBuilder};
+use jsonrpsee_http_client::{HttpClient, HttpClientBuilder};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use thruput_json_rpc_api::params::NamedParams;
