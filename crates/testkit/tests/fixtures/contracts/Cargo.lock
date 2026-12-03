@@ -292,6 +292,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "permit-wallet"
+version = "0.1.0"
+dependencies = [
+ "permit-wallet",
+ "thruput-erc20-permit-if",
+ "thruput-sdk",
+ "thruput-signed-op",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -526,6 +536,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "thruput-domain-separator"
+version = "0.64.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "234301ed305914558d4014431d7be5dfd53058eb92326327f367991e9ed29743"
+dependencies = [
+ "thruput-contract-spec",
+ "thruput-xdr",
+ "thruput-xdrs",
+]
+
+[[package]]
+name = "thruput-erc20-if"
+version = "0.1.79"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f76fa3cd627b302ada98dfaa9726f7c350133d91e23b030af315d0e27bcb1964"
+dependencies = [
+ "thiserror",
+ "thruput-sdk",
+ "thruput-xdr",
+]
+
+[[package]]
+name = "thruput-erc20-permit-if"
+version = "0.1.79"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009a9aa2ec37ab06a3de58077506d4879446cf89da7ed915be41e230952a99a1"
+dependencies = [
+ "thiserror",
+ "thruput-erc20-if",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "thruput-event"
 version = "0.64.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -606,6 +649,28 @@ dependencies = [
  "thruput-u256",
  "thruput-xdr",
  "thruput-xdrs",
+]
+
+[[package]]
+name = "thruput-signed-op"
+version = "0.1.79"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ca759118017ca82cbae31ba3e6e2618b1808b861c38f92f674cbea042e54af9"
+dependencies = [
+ "thruput-contract-spec",
+ "thruput-domain-separator",
+ "thruput-sdk",
+ "thruput-signed-op-if",
+]
+
+[[package]]
+name = "thruput-signed-op-if"
+version = "0.1.79"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c7bdb2e29267c47382b07daa29f8129e38903d8e410b6b35a08dc0ebaa482df"
+dependencies = [
+ "thiserror",
+ "thruput-sdk",
 ]
 
 [[package]]

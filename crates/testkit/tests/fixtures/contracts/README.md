@@ -1,12 +1,14 @@
 # Testkit contract fixtures
 
-Contracts that testkit's live tests deploy. They are test fixtures, not
+Contracts that live tests deploy: testkit's own, and thruput-sdk-ts's, which
+builds them unmodified at a thruput-tools commit. They are test fixtures, not
 examples.
 
 | Fixture | Used by |
 | --- | --- |
 | `caller-counter` | `tests/contract_smoke.rs`: a per-caller counter for read-after-write checks |
 | `block-clock` | `tests/contract_block_time.rs`: reports the block timepoint, to check that a contract view sees moved block time |
+| `permit-wallet` | thruput-sdk-ts `tests/integration/authorization.test.mjs`: mints a permit grant from an owner's off-chain signature, and consumes a nested grant, to check auth-token composition in one wallet batch |
 
 This is a separate Cargo workspace, with its own toolchain and SDK pin, so it
 can build for the RV32 target. `.cargo/config.toml` and `.cargo/contract.toml`
