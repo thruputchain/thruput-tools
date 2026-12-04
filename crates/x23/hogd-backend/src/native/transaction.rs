@@ -9,10 +9,7 @@ use thruput_json_rpc_types::{
     responses as out,
     transaction::TxHash,
 };
-use thruput_node_rpc::{
-    SchedulerTransactionErrorSource as Source, SchedulerTransactionOutcomeBatch,
-    SchedulerTransactionStatus as Status,
-};
+use thruput_node_rpc::{SchedulerTransactionOutcomeBatch, SchedulerTransactionStatus as Status};
 use thruput_xdr::{event::TxEventLog, exec_result::ExecResult, transaction::InvocationFrameOutput};
 use xdrs::XDRDiscriminant;
 
@@ -194,8 +191,8 @@ pub fn receipt_lookup(
     }
 }
 
-/// Validate the one requested hash's scheduler answer. Error codes remain raw
-/// numeric subsystem diagnostics; unknown status/source tags are not guessed.
+/// Validate the one requested hash's scheduler answer. Error codes keep their
+/// raw numeric value beside any name; unknown status/source tags are not guessed.
 pub fn scheduler_status(
     results: &SchedulerTransactionOutcomeBatch,
 ) -> Result<Option<out::TransactionStatus>, NativeReadError> {
@@ -218,22 +215,7 @@ pub fn scheduler_status(
             }
         }
         Status::SchedulerTransactionRetry | Status::SchedulerTransactionDropped => {
-            let source = match value.error_source {
-                Source::SchedulerTransactionErrorAuth => out::SchedulerErrorSource::Auth,
-                Source::SchedulerTransactionErrorScheduler => out::SchedulerErrorSource::Scheduler,
-                Source::SchedulerTransactionErrorExecutor => out::SchedulerErrorSource::Executor,
-                _ => {
-                    return Err(invalid(
-                        Reason::UnsupportedValue,
-                        "unsupported scheduler diagnostic source",
-                    )
-                    .into());
-                }
-            };
-            let error = out::SchedulerError {
-                source,
-                code: value.error_code,
-            };
+            let error = diagnostic::scheduler_error(value.error_source, value.error_code)?;
             if value.status == Status::SchedulerTransactionRetry {
                 out::TransactionStatus::Retry {
                     error,

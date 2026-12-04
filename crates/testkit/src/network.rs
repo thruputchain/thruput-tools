@@ -979,7 +979,7 @@ mod tests {
 
     #[test]
     fn pending_status_classification_never_resubmits() {
-        use thruput_json_rpc_types::responses::{SchedulerError, SchedulerErrorSource};
+        use thruput_json_rpc_types::responses::SchedulerError;
         assert_eq!(
             classify_pending_status(&TransactionStatus::Pending {
                 recent_failure: None
@@ -996,16 +996,16 @@ mod tests {
             },
             TransactionStatus::Retry {
                 recent_failure: None,
-                error: SchedulerError {
-                    source: SchedulerErrorSource::Executor,
+                error: SchedulerError::Executor {
                     code: 7,
+                    name: None,
                 },
             },
             TransactionStatus::Dropped {
                 recent_failure: None,
-                error: SchedulerError {
-                    source: SchedulerErrorSource::Executor,
+                error: SchedulerError::Executor {
                     code: 7,
+                    name: None,
                 },
             },
         ] {

@@ -57,7 +57,7 @@ fn with_recent_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use responses::{FailureCause, SchedulerError, SchedulerErrorSource, TransactionStatus};
+    use responses::{FailureCause, SchedulerError, TransactionStatus};
     use serde_json::json;
     use thruput_json_rpc_server::RpcServerError;
 
@@ -66,9 +66,9 @@ mod tests {
     }
 
     fn diagnostic() -> SchedulerError {
-        SchedulerError {
-            source: SchedulerErrorSource::Executor,
+        SchedulerError::Executor {
             code: 17,
+            name: None,
         }
     }
 

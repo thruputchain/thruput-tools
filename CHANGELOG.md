@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Scheduler errors have names
+
+A `retry` or `dropped` transaction status now names its scheduler error, so an
+app can tell why the network did not include a transaction without the
+protocol's numeric enums. Wire format 14.8.0.
+
+```json
+{ "source": "scheduler", "code": 4, "name": "insufficientNativeTokens" }
+```
+
+- `name` is set for the scheduler codes `capacity`,
+  `nativeTokenAgeUnavailable`, `expired` and `insufficientNativeTokens`, and
+  for the executor codes `nonDeterministicError`, `validationFailure`,
+  `malformedTransaction`, `systemError` and `unrecoverable`. Other codes have
+  no `name`. `code` is unchanged.
+- Error data that carries a scheduler `error` gets the same field.
+- A name is a vocabulary value: a Rust reader treats a name from a newer server
+  as unsupported, as it does other new vocabulary values.
+- In Rust, `responses::SchedulerError` is now an enum tagged by `source`, with
+  `SchedulerErrorName` and `ExecutorErrorName`. `SchedulerErrorSource` is
+  removed. The JSON shape gets only the added field.
+- An unknown `source` is now kept whole as an unsupported value, as other
+  tagged values are, and is no longer checked for `code`.
+
 ## 0.48.1
 
 - Refresh the offline site and Markdown export bundled with `thruput docs`
