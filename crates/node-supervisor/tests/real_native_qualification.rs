@@ -182,6 +182,7 @@ async fn exercise(
     .await?;
     check_block_continuations(node, &native, sender, recipient, signing_network).await?;
     check_invalid_signature_rejected(&native, sender, recipient, signing_network).await?;
+    check_insufficient_native_tokens_dropped(node, &native, sender, signing_network).await?;
     check_unfunded_deployment_conflict(node, &native, sender, signing_network, deployable).await?;
     for (atomic, salt, nonce) in [(false, 2, 3_000), (true, 3, 3_100)] {
         check_deployment_accounting(
@@ -432,10 +433,13 @@ async fn check_unfunded_deployment_conflict(
                 ) =>
             {
                 return require(
-                    matches!(error.source, output::SchedulerErrorSource::Executor)
-                        && error.code
-                            == thruput_xdr::exec_result::ExecResult::ExecResultTxNonDeterministicError
-                                .0,
+                    matches!(
+                        error,
+                        output::SchedulerError::Executor {
+                            name: Some(output::ExecutorErrorName::NonDeterministicError),
+                            ..
+                        }
+                    ),
                     &format!("unexpected retry error: {status:?}"),
                 );
             }
@@ -447,6 +451,52 @@ async fn check_unfunded_deployment_conflict(
         }
     }
     Err(format!("no target storage conflict reported; last status: {last_status:?}").into())
+}
+
+/// A sender whose free native tokens cannot cover the gas limit is dropped by
+/// the scheduler, and the status names the one error that adding funds fixes.
+/// An account with no tokens at all is refused at admission instead.
+async fn check_insufficient_native_tokens_dropped(
+    node: &NodeSupervisorHandle,
+    native: &NativeClient<HttpClient>,
+    funder: &LocalSigner,
+    signing_network: thruput_xdr::types::NetworkHash,
+) -> TestResult {
+    let poor = random_signer()?;
+    let poor_address =
+        Base58(PubkeyAccount::from_public_key_bytes(poor.verifying_key_bytes(), 0).address());
+    // Fund `poor` with AMOUNT (nonce 5), then ask for a gas limit above it.
+    send_transfer(node, native, funder, poor_address, signing_network, 5).await?;
+    let gas_limit = u64::try_from(AMOUNT)? * 4;
+    let hash = submit_transfer(native, &poor, poor_address, signing_network, 1, gas_limit).await?;
+    let producer = node.block_producer();
+    let mut last_status = None;
+    for _ in 0..20 {
+        producer.produce_block().await?;
+        let status = known(
+            native
+                .get_transaction_status(input::TransactionQuery {
+                    transaction_hash: hash,
+                })
+                .await?,
+        )?;
+        if let output::TransactionStatus::Dropped { error, .. } = &status {
+            let code =
+                thruput_node_rpc::SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens.0;
+            return require(
+                matches!(
+                    error,
+                    output::SchedulerError::Scheduler {
+                        code: actual,
+                        name: Some(output::SchedulerErrorName::InsufficientNativeTokens),
+                    } if *actual == code
+                ),
+                &format!("unexpected dropped error: {status:?}"),
+            );
+        }
+        last_status = Some(status);
+    }
+    Err(format!("underfunded transfer was not dropped: {last_status:?}").into())
 }
 
 /// A funded sender's transfer with a corrupted signature is refused at
@@ -531,7 +581,7 @@ async fn send_transfer(
     signing_network: thruput_xdr::types::NetworkHash,
     nonce: u64,
 ) -> TestResult<output::TransactionReceipt> {
-    let hash = submit_transfer(native, sender, recipient, signing_network, nonce).await?;
+    let hash = submit_transfer(native, sender, recipient, signing_network, nonce, GAS).await?;
     node.block_producer().produce_block().await?;
     wait_for_receipt(native, signing_network, hash).await
 }
@@ -542,6 +592,7 @@ async fn submit_transfer(
     recipient: ContractAddress,
     signing_network: thruput_xdr::types::NetworkHash,
     nonce: u64,
+    gas_limit: u64,
 ) -> TestResult<TxHash> {
     let account = PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0);
     let calldata = native_token_transfer_calldata(&recipient.0, AMOUNT)?;
@@ -552,7 +603,7 @@ async fn submit_transfer(
         target_entrypoint: NATIVE_TOKEN_TRANSFER_ENTRYPOINT,
         target_calldata: &calldata,
         target_gas_limit: GAS,
-        gas_limit: GAS,
+        gas_limit,
         block_expiry_height: *tip.block_height + 100,
         nonce,
     })?;
@@ -1026,7 +1077,7 @@ async fn check_block_continuations(
     // there is no timer or race with the instant block driver.
     let mut hashes = Vec::new();
     for nonce in [3, 4] {
-        hashes.push(submit_transfer(native, sender, recipient, signing_network, nonce).await?);
+        hashes.push(submit_transfer(native, sender, recipient, signing_network, nonce, GAS).await?);
     }
     let block = node.block_producer().produce_block().await?;
     for hash in &hashes {

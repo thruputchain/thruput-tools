@@ -106,19 +106,52 @@ RecentAttemptFailure {
 }
 }
 
-response_object! {
-/// Scheduler subsystem and its unmodified numeric diagnostic.
-SchedulerError {
-    source: SchedulerErrorSource,
-    #[schemars(schema_with = "i32_schema")]
-    code: i32,
+response_enum! {
+/// Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the
+/// subsystem's unmodified numeric diagnostic. `name`, when present, names it.
+/// An absent `name` means this server has no name for the code. As in other
+/// vocabularies, a name added by a newer server is unsupported here.
+SchedulerError, "source" {
+    Auth("auth", true) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+    },
+    Scheduler("scheduler", true) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+        #[schemars(with = "SchedulerErrorName")]
+        name: Option<SchedulerErrorName>,
+    },
+    Executor("executor", true) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+        #[schemars(with = "ExecutorErrorName")]
+        name: Option<ExecutorErrorName>,
+    },
+    Other("other", false) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+    },
 }
 }
 
 response_strings! {
-/// Source of a scheduler diagnostic; unfamiliar names remain unsupported.
-SchedulerErrorSource {
-    Auth("auth", true), Scheduler("scheduler", true), Executor("executor", true), Other("other", false),
+/// Mempool scheduler diagnostics. Each names a protocol `SchedulerErrorCode`.
+SchedulerErrorName {
+    Capacity("capacity", true), NativeTokenAgeUnavailable("nativeTokenAgeUnavailable", true),
+    Expired("expired", true), InsufficientNativeTokens("insufficientNativeTokens", true),
+    Other("other", false),
+}
+}
+
+response_strings! {
+/// Executor diagnostics. Each names a protocol `ExecResult` failure.
+ExecutorErrorName {
+    NonDeterministicError("nonDeterministicError", true), ValidationFailure("validationFailure", true),
+    MalformedTransaction("malformedTransaction", true), SystemError("systemError", true),
+    Unrecoverable("unrecoverable", true), Other("other", false),
 }
 }
 

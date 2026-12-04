@@ -1,7 +1,9 @@
 use super::*;
 use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::base58::Base58;
-use thruput_node_rpc::SchedulerTransactionOutcome;
+use thruput_node_rpc::{
+    SchedulerErrorCode, SchedulerTransactionErrorSource as Source, SchedulerTransactionOutcome,
+};
 use thruput_trace::{
     ContractRejectCode, ContractRejectDiagnostic, DbConflictCode, DbConflictDiagnostic,
     TxFailureCause, TxFailureDiagnostic,
@@ -250,11 +252,107 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
             }]))
             .unwrap()
             .unwrap();
+            // An unnamed code keeps its raw value and has no name.
             assert_eq!(
                 serde_json::to_value(result).unwrap(),
                 serde_json::json!({"status": tag, "error": {"source": name, "code": i32::MIN}})
             );
         }
+    }
+}
+
+fn scheduler_error_json(source: Source, code: i32) -> serde_json::Value {
+    let value = SchedulerTransactionOutcome {
+        error_source: source,
+        error_code: code,
+        ..scheduler(Status::SchedulerTransactionDropped)
+    };
+    let status = scheduler_status(&VecM(vec![value])).unwrap().unwrap();
+    serde_json::to_value(status).unwrap()["error"].clone()
+}
+
+// The names are public API: each protocol code must keep its own name.
+#[test]
+fn scheduler_error_codes_map_to_their_wire_names() {
+    for (code, wire) in [
+        (SchedulerErrorCode::SchedulerErrorCapacity, "capacity"),
+        (
+            SchedulerErrorCode::SchedulerErrorNativeTokenAgeUnavailable,
+            "nativeTokenAgeUnavailable",
+        ),
+        (SchedulerErrorCode::SchedulerErrorExpired, "expired"),
+        (
+            SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens,
+            "insufficientNativeTokens",
+        ),
+    ] {
+        assert_eq!(
+            scheduler_error_json(Source::SchedulerTransactionErrorScheduler, code.0),
+            serde_json::json!({"source": "scheduler", "code": code.0, "name": wire})
+        );
+    }
+    for (code, wire) in [
+        (
+            ExecResult::ExecResultTxNonDeterministicError,
+            "nonDeterministicError",
+        ),
+        (
+            ExecResult::ExecResultTxValidationFailure,
+            "validationFailure",
+        ),
+        (
+            ExecResult::ExecResultMalformedTransaction,
+            "malformedTransaction",
+        ),
+        (ExecResult::ExecResultSystemError, "systemError"),
+        (ExecResult::ExecResultUnrecoverable, "unrecoverable"),
+    ] {
+        assert_eq!(
+            scheduler_error_json(Source::SchedulerTransactionErrorExecutor, code.0),
+            serde_json::json!({"source": "executor", "code": code.0, "name": wire})
+        );
+    }
+    // Names belong to their source: a scheduler code reported by the executor,
+    // or by auth, is not named.
+    let code = SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens.0;
+    for (source, wire) in [
+        (Source::SchedulerTransactionErrorExecutor, "executor"),
+        (Source::SchedulerTransactionErrorAuth, "auth"),
+    ] {
+        assert_eq!(
+            scheduler_error_json(source, code),
+            serde_json::json!({"source": wire, "code": code})
+        );
+    }
+}
+
+// The protocol codes are open newtypes, so a match cannot catch a new code.
+// Their Display names every known code: a new one fails here until it gets a
+// name or joins the unnamed list on purpose. The scan covers ±65,536 only, so a
+// new code outside that range is not checked; today's codes are below 1,000.
+#[test]
+fn every_protocol_code_is_named_or_deliberately_unnamed() {
+    let known = |display: String, code: i32| !display.ends_with(&format!("({code})"));
+    // Success results commit with a receipt, and gas sponsorship is unused.
+    let unnamed = [
+        ExecResult::ExecResultOK,
+        ExecResult::ExecResultTxDeterministicError,
+        ExecResult::ExecResultTxRootFrameReverted,
+        ExecResult::ExecResultFailedGasSponsorship,
+    ];
+    for code in -65_536..=65_536 {
+        if known(SchedulerErrorCode(code).to_string(), code) {
+            assert!(
+                diagnostic::scheduler_name(SchedulerErrorCode(code)).is_some(),
+                "SchedulerErrorCode {code} has no wire name"
+            );
+        }
+        let result = ExecResult(code);
+        assert_eq!(
+            diagnostic::executor_name(result).is_some(),
+            known(result.to_string(), code) && !unnamed.contains(&result),
+            "ExecResult {code} must be named, or listed as unnamed"
+        );
     }
 }
 
