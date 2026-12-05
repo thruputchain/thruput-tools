@@ -737,11 +737,14 @@ fn emit_imports(out: &mut String, signs: bool) {
 /// for a named `T`: the request a wallet's owner signs. The interface's own
 /// spec takes `Operation<Opaque>` and names none.
 fn signed_operation_request(spec: &ContractSpec) -> Option<&ContractType> {
+    // The first `SignedOp` interface, as the runtime's `defineSignedOperation`
+    // reads it.
     let op = spec
         .interfaces
         .iter()
-        .filter(|iface| spec_string_text(&iface.name).is_ok_and(|name| name == "SignedOp"))
-        .flat_map(|iface| iface.methods.iter())
+        .find(|iface| spec_string_text(&iface.name).is_ok_and(|name| name == "SignedOp"))?
+        .methods
+        .iter()
         .find(|method| {
             spec_string_text(&method.name).is_ok_and(|name| name == "execute_signed_op")
         })?
@@ -2140,10 +2143,7 @@ fn validate_type_def(
 ) -> Result<(), CliError> {
     for param in type_def_params(def) {
         let param = spec_string_text(param)?;
-        if !is_ts_identifier(param)
-            || TS_TYPE_KEYWORDS.contains(&param)
-            || param.starts_with(RESERVED_PREFIX)
-        {
+        if !is_ts_identifier(param) || param.starts_with(RESERVED_PREFIX) {
             return Err(CliError::TsBindingsFailed(format!(
                 "{} has type parameter \"{param}\", which is not a TypeScript type parameter name",
                 type_def_label(def)?
@@ -2372,22 +2372,6 @@ fn validate_type_arg(
         ty => validate_contract_type(ty, false, defined_types, location),
     }
 }
-
-/// TypeScript's own type names, which a type parameter cannot take.
-const TS_TYPE_KEYWORDS: &[&str] = &[
-    "any",
-    "bigint",
-    "boolean",
-    "never",
-    "null",
-    "number",
-    "object",
-    "string",
-    "symbol",
-    "undefined",
-    "unknown",
-    "void",
-];
 
 fn validate_property_name(name: &str, location: &str) -> Result<(), CliError> {
     if name == "__proto__" {
@@ -5572,9 +5556,6 @@ export type Result =
         }
     }
 
-    /// A spec whose names the bindings escape: a reserved word as a module, a
-    /// type and an interface name, and a crate named after the spec literal;
-    /// and one interface at two majors.
     /// A `SignedOp` wallet: `execute_signed_op(op: Operation<Request>)` mints a
     /// token of one of two grant types, and `wrap` reaches a generic union
     /// through a generic struct.
@@ -5728,6 +5709,9 @@ export type Result =
         }
     }
 
+    /// A spec whose names the bindings escape: a reserved word as a module, a
+    /// type and an interface name, and a crate named after the spec literal;
+    /// and one interface at two majors.
     fn escaped_names_spec() -> ContractSpec {
         let kind = || named(spec_id_at("demo", "demo::default", "Kind"));
         let token = |vers: &str, args: Vec<ContractField>, return_type| ContractSpecInterface {
