@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Generic contract types in the spec
+
+The CLI reads the contract spec format that records generic types, so a
+`SignedOp` contract's spec names its request and grant types. Build with an SDK
+release that writes this format.
+
+- `thruput build` reads raw spec format 6 and writes the finalized spec section
+  `thruputspecv3`. The artifact's embedded spec schema is now 2. `thruput
+  inspect` reports a contract deployed with schema 1 as `unsupportedSchema`
+  until it is redeployed; its calls still work.
+- A spec that breaks the format's rules for generic types and the `Encoded`,
+  `Opaque` and `AnyOf` kinds is rejected when it is read.
+- `thruput call` encodes and decodes generic types. An `Encoded<T>` value is
+  written as the value of `T`, and as hex bytes when `T` is `Opaque`.
+- `thruput inspect` shows generic types with their arguments, such as
+  `Operation<WalletRequest>` and `SignedToken<AnyOf<(Grant, Permit)>>`.
+- TypeScript bindings do not support generic types yet. `thruput build` warns,
+  and `thruput codegen ts` fails, for a spec that uses them.
+
 ### hog-devnode 0.1.38-rc.1, protocol 0.72.0 and SDK 0.66.0
 
 The managed runtime is now hog-devnode 0.1.38-rc.1. Tools move to protocol

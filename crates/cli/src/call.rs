@@ -1117,7 +1117,7 @@ mod tests {
             0,
             64,
             Some(thruput_rv32_artifact::ArtifactSpec {
-                schema_version: 1,
+                schema_version: crate::contract_spec::ARTIFACT_SPEC_SCHEMA_VERSION,
                 bytes: &bytes,
             }),
         )

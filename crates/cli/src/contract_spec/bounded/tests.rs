@@ -11,6 +11,15 @@ fn id() -> ContractSpecId {
     }
 }
 
+fn named(name: ContractSpecId) -> ContractType {
+    ContractType::Named {
+        named: ContractNamedType {
+            name,
+            args: vec![].try_into().unwrap(),
+        },
+    }
+}
+
 fn field(ty: ContractType) -> ContractField {
     ContractField {
         name: "value".try_into().unwrap(),
@@ -44,6 +53,7 @@ fn spec(ty: ContractType) -> ContractSpec {
             ContractTypeDef::TypeDefStruct {
                 struct_def: ContractStructDef {
                     name: id(),
+                    type_params: vec!["T".try_into().unwrap()].try_into().unwrap(),
                     fields: vec![field(ty.clone())].try_into().unwrap(),
                 },
             },
@@ -61,6 +71,7 @@ fn spec(ty: ContractType) -> ContractSpec {
             ContractTypeDef::TypeDefUnion {
                 union_def: ContractUnionDef {
                     name: id(),
+                    type_params: vec!["T".try_into().unwrap()].try_into().unwrap(),
                     cases: vec![
                         ContractUnionCase {
                             name: "Empty".try_into().unwrap(),
@@ -124,7 +135,7 @@ fn preserves_all_type_variants_in_every_recursive_position() {
         ContractType::String,
         ContractType::Bytes,
         ContractType::Address,
-        ContractType::Named { named: id() },
+        named(id()),
         ContractType::Option {
             option_inner: Box::new(ContractType::U8),
         },
@@ -146,14 +157,27 @@ fn preserves_all_type_variants_in_every_recursive_position() {
                 .unwrap(),
         },
         ContractType::SignedToken {
-            signed_token_preimage: ContractSignedTokenPreimage {
-                preimage_type: None,
-            },
+            signed_token_payload: Box::new(ContractType::Opaque),
         },
         ContractType::SignedToken {
-            signed_token_preimage: ContractSignedTokenPreimage {
-                preimage_type: Some(Box::new(ContractType::U8)),
+            signed_token_payload: Box::new(ContractType::U8),
+        },
+        ContractType::Named {
+            named: ContractNamedType {
+                name: id(),
+                args: vec![ContractType::U8].try_into().unwrap(),
             },
+        },
+        ContractType::Encoded {
+            encoded_inner: Box::new(ContractType::TypeParam {
+                type_param: "T".try_into().unwrap(),
+            }),
+        },
+        ContractType::Opaque,
+        ContractType::AnyOf {
+            any_of: vec![ContractType::U8, ContractType::U64]
+                .try_into()
+                .unwrap(),
         },
     ];
     for ty in types {
@@ -164,7 +188,7 @@ fn preserves_all_type_variants_in_every_recursive_position() {
 #[test]
 fn allows_recursive_named_types() {
     roundtrip(&spec(ContractType::Option {
-        option_inner: Box::new(ContractType::Named { named: id() }),
+        option_inner: Box::new(named(id())),
     }));
 }
 
@@ -177,7 +201,14 @@ fn nested_return(depth: usize, kind: ContractTypeKind) -> Vec<u8> {
     }
     for _ in 1..depth {
         bytes.extend(kind.0.to_be_bytes());
-        if kind == ContractTypeKind::Tuple || kind == ContractTypeKind::SignedToken {
+        if kind == ContractTypeKind::Named {
+            // An empty spec id: four empty strings.
+            bytes.extend([0; 16]);
+        }
+        if matches!(
+            kind,
+            ContractTypeKind::Tuple | ContractTypeKind::AnyOf | ContractTypeKind::Named
+        ) {
             bytes.extend(1_u32.to_be_bytes());
         }
     }
@@ -200,6 +231,9 @@ fn bounds_each_recursive_type_constructor() {
         ContractTypeKind::Vector,
         ContractTypeKind::Tuple,
         ContractTypeKind::SignedToken,
+        ContractTypeKind::Encoded,
+        ContractTypeKind::AnyOf,
+        ContractTypeKind::Named,
     ] {
         let bytes = nested_return(MAX_TYPE_DEPTH, kind);
         check(&bytes).unwrap();
@@ -224,9 +258,7 @@ fn rejects_twenty_thousand_levels_before_decoding() {
 #[test]
 fn rejects_every_truncated_prefix() {
     let bytes = xdrs::txs::encode(&spec(ContractType::SignedToken {
-        signed_token_preimage: ContractSignedTokenPreimage {
-            preimage_type: Some(Box::new(ContractType::Named { named: id() })),
-        },
+        signed_token_payload: Box::new(named(id())),
     }))
     .unwrap();
     for end in 0..bytes.len() {
