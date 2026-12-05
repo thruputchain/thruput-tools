@@ -736,24 +736,28 @@ fn encodes_and_decodes_embedded_spec_generic_types() {
         ContractType::Void,
     );
     metadata.type_defs.push(operation_type_def());
-    let payload = encode_args(
-        &[r#"{"count":7,"bytes":"hi"}"#.into()],
-        Some(&CallMetadata::Spec(sample_structured_spec_metadata(
-            vec![contract_field("payload", named_type("Payload"))],
-            ContractType::Void,
-        ))),
-    )
-    .expect("bug: payload should encode");
+    // What the SDK writes: `Encoded::new` holds the value's CXS encoding,
+    // which travels as variable-length bytes.
+    let payload = [
+        xdrs::cxs::encode(&7u32).unwrap(),
+        xdrs::cxs::encode(&b"hi".to_vec()).unwrap(),
+    ]
+    .concat();
+    let operation = [
+        xdrs::cxs::encode(&1u64).unwrap(),
+        xdrs::cxs::encode(&payload).unwrap(),
+    ]
+    .concat();
+
     let typed = json!({"nonce": "1", "body": {"count": 7, "bytes": "0x6869"}});
-    let opaque = json!({"nonce": "1", "body": prefixed_hex(payload)});
+    let opaque = json!({"nonce": "1", "body": prefixed_hex(&payload)});
     let encoded = encode_args(
         &[typed.to_string(), opaque.to_string()],
         Some(&CallMetadata::Spec(metadata.clone())),
     )
     .expect("bug: generic calldata should encode");
 
-    let (first, second) = encoded.split_at(encoded.len() / 2);
-    assert_eq!(first, second);
+    assert_eq!(encoded, [operation.clone(), operation].concat());
     assert_eq!(
         decode_spec_arguments(&metadata, &encoded),
         vec![typed, opaque]
