@@ -169,7 +169,7 @@ mod tests {
             0,
             16,
             Some(ArtifactSpec {
-                schema_version: 1,
+                schema_version: crate::contract_spec::ARTIFACT_SPEC_SCHEMA_VERSION,
                 bytes: &bytes,
             }),
         )
@@ -262,7 +262,7 @@ mod tests {
             0,
             16,
             Some(ArtifactSpec {
-                schema_version: 1,
+                schema_version: crate::contract_spec::ARTIFACT_SPEC_SCHEMA_VERSION,
                 bytes: &bytes,
             }),
         )

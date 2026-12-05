@@ -9,7 +9,7 @@ mod bounded;
 pub(crate) mod onchain;
 
 /// Canonical TXS/XDR `ContractSpec` schema embedded in RV32 v6 artifacts.
-pub const ARTIFACT_SPEC_SCHEMA_VERSION: u32 = 1;
+pub const ARTIFACT_SPEC_SCHEMA_VERSION: u32 = 2;
 
 /// One registered interface in the contract spec.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -28,12 +28,16 @@ fn spec_xdr_sidecar_path(artifact: &Path) -> PathBuf {
     artifact.with_extension("spec.xdr")
 }
 
-/// XDR-decode raw bytes into a `ContractSpec`.
+/// XDR-decode raw bytes into a `ContractSpec`, and check its types against
+/// the format's rules.
 pub fn load_contract_spec_from_xdr(bytes: &[u8]) -> Result<ContractSpec, CliError> {
     bounded::check(bytes)
         .map_err(|e| CliError::SpecFailed(format!("failed to decode .spec.xdr: {e}")))?;
-    xdrs::txs::decode(bytes)
-        .map_err(|e| CliError::SpecFailed(format!("failed to decode .spec.xdr: {e}")))
+    let spec = xdrs::txs::decode(bytes)
+        .map_err(|e| CliError::SpecFailed(format!("failed to decode .spec.xdr: {e}")))?;
+    thruput_spec_tool::check_spec_types(&spec)
+        .map_err(|e| CliError::SpecFailed(format!("invalid contract spec: {e}")))?;
+    Ok(spec)
 }
 
 /// Load a contract spec from a file, dispatching by extension.
@@ -396,6 +400,7 @@ mod tests {
             type_def: thruput_spec_tool::ContractTypeDef::TypeDefStruct {
                 struct_def: thruput_spec_tool::ContractStructDef {
                     name: spec_id("Payload"),
+                    type_params: vec![].try_into().unwrap(),
                     fields: vec![].try_into().unwrap(),
                 },
             },
@@ -423,7 +428,7 @@ mod tests {
             0,
             64,
             Some(thruput_rv32_artifact::ArtifactSpec {
-                schema_version: 1,
+                schema_version: super::ARTIFACT_SPEC_SCHEMA_VERSION,
                 bytes: &bytes,
             }),
         )
@@ -646,6 +651,18 @@ mod tests {
     }
 
     #[test]
+    fn rejects_contract_spec_that_breaks_the_type_rules() {
+        let mut spec = sample_contract_spec();
+        spec.interfaces.0[0].methods.0[0].return_type = ContractType::Opaque;
+        let xdr_bytes = xdrs::txs::encode(&spec).expect("bug: spec should encode");
+        let error = load_contract_spec_from_xdr(&xdr_bytes).unwrap_err();
+        assert!(
+            error.to_string().contains("`Opaque` appears only"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn deeply_nested_artifact_returns_spec_error_in_subprocess() {
         const CHILD: &str = "THRUPUT_TEST_DEEP_SPEC_CHILD";
         if std::env::var_os(CHILD).is_some() {
@@ -670,7 +687,7 @@ mod tests {
                 0,
                 64,
                 Some(thruput_rv32_artifact::ArtifactSpec {
-                    schema_version: 1,
+                    schema_version: super::ARTIFACT_SPEC_SCHEMA_VERSION,
                     bytes: &bytes,
                 }),
             )

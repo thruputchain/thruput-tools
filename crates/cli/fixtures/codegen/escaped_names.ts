@@ -104,14 +104,14 @@ export const spec: __gh_client_contract.ContractSpec = {
       name: __gh_s("default"),
       vers: __gh_s("0.1.0"),
       throws: [
-        { selector: 0x1n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::default"), declared: __gh_s("Kind") } } },
+        { selector: 0x1n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::default"), declared: __gh_s("Kind") }, args: [] } } },
       ],
       methods: [
         {
           name: __gh_s("get"),
           args: [
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::default"), declared: __gh_s("Kind") } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::default"), declared: __gh_s("Kind") }, args: [] } },
           effect: null,
         },
       ],
@@ -163,9 +163,10 @@ export const spec: __gh_client_contract.ContractSpec = {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
         name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("string") },
+        type_params: [],
         fields: [
-          { name: __gh_s("kind"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::default"), declared: __gh_s("Kind") } } },
-          { name: __gh_s("thing"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("spec"), major: __gh_s("1"), module_path: __gh_s("spec"), declared: __gh_s("Thing") } } },
+          { name: __gh_s("kind"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::default"), declared: __gh_s("Kind") }, args: [] } } },
+          { name: __gh_s("thing"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("spec"), major: __gh_s("1"), module_path: __gh_s("spec"), declared: __gh_s("Thing") }, args: [] } } },
         ],
       },
     },
@@ -173,6 +174,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
         name: { crate_name: __gh_s("spec"), major: __gh_s("1"), module_path: __gh_s("spec"), declared: __gh_s("Thing") },
+        type_params: [],
         fields: [
           { name: __gh_s("x"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
