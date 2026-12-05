@@ -762,6 +762,69 @@ fn encodes_and_decodes_embedded_spec_generic_types() {
         decode_spec_arguments(&metadata, &encoded),
         vec![typed, opaque]
     );
+
+    // The bytes hold one value and nothing after it.
+    let padded = [
+        xdrs::cxs::encode(&1u64).unwrap(),
+        xdrs::cxs::encode(&[payload, vec![0]].concat()).unwrap(),
+    ]
+    .concat();
+    let index = build_type_def_index(&metadata.type_defs).unwrap();
+    let error = decode_spec_value(&metadata.method.args[0].ty, &padded, &index).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("1 unread byte(s) remain after the encoded value"),
+        "{error}"
+    );
+}
+
+/// `L{k}<T> { f: L{k+1}<(T, T)> }` doubles its argument at each step, so
+/// `L0<u8>` written out in full is about 2^17 types. Each value is read
+/// through the arguments in scope, so decoding a thousand of them costs
+/// about a thousand values, not a thousand copies of that type.
+#[test]
+fn decodes_generic_types_without_writing_out_their_instances() {
+    const DEPTH: usize = 17;
+    const VALUES: usize = 1_000;
+    let param = || ContractType::TypeParam {
+        type_param: spec_string("T"),
+    };
+    let type_defs: Vec<_> = (0..=DEPTH)
+        .map(|k| {
+            let f = if k == DEPTH {
+                ContractType::Option {
+                    option_inner: Box::new(param()),
+                }
+            } else {
+                let pair = ContractType::Tuple {
+                    tuple: vec![param(), param()].try_into().unwrap(),
+                };
+                generic_type(&format!("L{}", k + 1), vec![pair])
+            };
+            ContractTypeDef::TypeDefStruct {
+                struct_def: ContractStructDef {
+                    name: spec_id(&format!("L{k}")),
+                    type_params: vec![spec_string("T")].try_into().unwrap(),
+                    fields: vec![contract_field("f", f)].try_into().unwrap(),
+                },
+            }
+        })
+        .collect();
+    let ty = ContractType::Vector {
+        vector: ContractVectorType {
+            element: Box::new(generic_type("L0", vec![ContractType::U8])),
+            max_len: u32::MAX,
+        },
+    };
+    let bytes = xdrs::cxs::encode(&vec![None::<u32>; VALUES]).unwrap();
+    let index = build_type_def_index(&type_defs).unwrap();
+
+    let started = std::time::Instant::now();
+    let value = decode_spec_value(&ty, &bytes, &index).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    let nested = (0..=DEPTH).fold(json!(null), |inner, _| json!({ "f": inner }));
+    assert_eq!(value, json!(vec![nested; VALUES]));
 }
 
 #[test]

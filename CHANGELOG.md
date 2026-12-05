@@ -18,8 +18,9 @@ release that writes this format.
   written as the value of `T`, and as hex bytes when `T` is `Opaque`.
 - `thruput inspect` shows generic types with their arguments, such as
   `Operation<WalletRequest>` and `SignedToken<AnyOf<(Grant, Permit)>>`.
-- TypeScript bindings do not support generic types yet. `thruput build` warns,
-  and `thruput codegen ts` fails, for a spec that uses them.
+- TypeScript bindings do not support generic types, `Encoded` or `AnyOf` yet.
+  `thruput build` warns, and `thruput codegen ts` fails, for a spec that uses
+  them.
 
 ### hog-devnode 0.1.38-rc.1, protocol 0.72.0 and SDK 0.66.0
 
