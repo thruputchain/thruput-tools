@@ -61,6 +61,10 @@ declare module "@thruputchain/client/contract" {
     }[];
   }
   export type FixedBytes<N extends number> = Uint8Array & { readonly length: N };
+  /** A token payload of one of several types, by each member's declared name. */
+  export interface AnyOf<M extends Record<string, unknown>> {
+    readonly __members?: M;
+  }
   export type FixedArray<T, N extends number> = readonly T[] & { readonly length: N };
   export interface SignedToken<TPreimage = unknown> {
     readonly __preimage?: TPreimage;
@@ -109,4 +113,12 @@ declare module "@thruputchain/client/contract" {
     fields: readonly unknown[];
     codecs: unknown;
   }): ContractEvent<TName, TTopics, TFields, TFilter>;
+}
+
+declare module "@thruputchain/client/signed-op" {
+  import type { ContractSpec } from "@thruputchain/client/contract";
+
+  export function defineSignedOperation<TBody>(options: {
+    spec: ContractSpec;
+  }): { readonly __body?: TBody };
 }

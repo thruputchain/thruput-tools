@@ -14,6 +14,11 @@ import {
 } from "../escaped_names.js";
 import type { demo as merged } from "../namespace_merges.js";
 import type { demo, event, other } from "../shadowed_names.js";
+import {
+  signedOperation,
+  type SignedOp,
+  type demo as generic,
+} from "../generic_types.js";
 
 // Spec types named after what the bindings reach for still reach the originals.
 export const bytes: demo.v1.Uint8Array = { bytes: new Uint8Array() };
@@ -70,3 +75,16 @@ export const effects: readonly (ContractMethodEffect | null)[] = [
   ExampleContract.v0_1.update.effect,
   ExampleContract.v0_1.undeclared.effect,
 ];
+
+// A generic type takes its arguments, and `Encoded<T>` is the value of `T`.
+export const operation: SignedOp.v0_2.ExecuteSignedOpArgs["op"] = {
+  block_expiry_height: 1n,
+  nonce: 1n,
+  body: { amount: 1n },
+};
+export const either: generic.v1.Either<generic.v1.Request> = {
+  case: "R",
+  value: [[{ amount: 1n }]],
+};
+// The binding signs the request its SignedOp verifies.
+export const signer: { readonly __body?: generic.v1.Request } = signedOperation;
