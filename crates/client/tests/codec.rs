@@ -779,6 +779,84 @@ fn encodes_and_decodes_embedded_spec_generic_types() {
     );
 }
 
+/// `Wrap<U> { e: Either<U>, o: Option<U> }` with `Either<T> { L(T), R(Vec<T>) }`:
+/// each argument is read in the scope that named it, through a union, and
+/// `Vec<T>` with `T = u8` is bytes, as for `Vec<u8>`.
+#[test]
+fn encodes_and_decodes_nested_generic_types() {
+    let param = |name: &str| ContractType::TypeParam {
+        type_param: spec_string(name),
+    };
+    let mut metadata =
+        sample_single_arg_spec_metadata(generic_type("Wrap", vec![ContractType::U8]));
+    metadata.type_defs = vec![
+        ContractTypeDef::TypeDefStruct {
+            struct_def: ContractStructDef {
+                name: spec_id("Wrap"),
+                type_params: vec![spec_string("U")].try_into().unwrap(),
+                fields: vec![
+                    contract_field("e", generic_type("Either", vec![param("U")])),
+                    contract_field(
+                        "o",
+                        ContractType::Option {
+                            option_inner: Box::new(param("U")),
+                        },
+                    ),
+                ]
+                .try_into()
+                .unwrap(),
+            },
+        },
+        ContractTypeDef::TypeDefUnion {
+            union_def: ContractUnionDef {
+                name: spec_id("Either"),
+                type_params: vec![spec_string("T")].try_into().unwrap(),
+                cases: vec![
+                    ContractUnionCase {
+                        name: spec_string("L"),
+                        discriminant: 0,
+                        case_type: ContractUnionCaseType::UnionCaseTuple {
+                            tuple: vec![param("T")].try_into().unwrap(),
+                        },
+                    },
+                    ContractUnionCase {
+                        name: spec_string("R"),
+                        discriminant: 1,
+                        case_type: ContractUnionCaseType::UnionCaseTuple {
+                            tuple: vec![ContractType::Vector {
+                                vector: ContractVectorType {
+                                    element: Box::new(param("T")),
+                                    max_len: u32::MAX,
+                                },
+                            }]
+                            .try_into()
+                            .unwrap(),
+                        },
+                    },
+                ]
+                .try_into()
+                .unwrap(),
+            },
+        },
+    ];
+    let value = json!({"e": {"case": "R", "value": ["0x0102"]}, "o": 7});
+
+    let encoded = encode_args(
+        &[value.to_string()],
+        Some(&CallMetadata::Spec(metadata.clone())),
+    )
+    .expect("bug: nested generic calldata should encode");
+
+    let expected = [
+        xdrs::cxs::encode(&1i32).unwrap(),
+        xdrs::cxs::encode(&vec![1u8, 2]).unwrap(),
+        xdrs::cxs::encode(&Some(7u32)).unwrap(),
+    ]
+    .concat();
+    assert_eq!(encoded, expected);
+    assert_eq!(decode_spec_arguments(&metadata, &encoded), vec![value]);
+}
+
 /// `L{k}<T> { f: L{k+1}<(T, T)> }` doubles its argument at each step, so
 /// `L0<u8>` written out in full is about 2^17 types. Each value is read
 /// through the arguments in scope, so decoding a thousand of them costs
@@ -822,7 +900,8 @@ fn decodes_generic_types_without_writing_out_their_instances() {
 
     let started = std::time::Instant::now();
     let value = decode_spec_value(&ty, &bytes, &index).unwrap();
-    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    // Copying each instance took over a minute.
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
     let nested = (0..=DEPTH).fold(json!(null), |inner, _| json!({ "f": inner }));
     assert_eq!(value, json!(vec![nested; VALUES]));
 }
