@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.49.0
 
 ### hog-devnode 0.1.38-rc.1, protocol 0.72.0 and SDK 0.66.0
 
@@ -39,6 +39,15 @@ protocol's numeric enums. Wire format 14.8.0.
   removed. The JSON shape gets only the added field.
 - An unknown `source` is now kept whole as an unsupported value, as other
   tagged values are, and is no longer checked for `code`.
+
+### Other changes
+
+- Projects from `thruput new --template counter` test transactions that share
+  a block: increments all land, and decrements must fit the value the block
+  started with, so the runtime leaves out one that would not.
+- `thruput-signing` builds with `curve25519-dalek` 5.1.0, which fixes
+  RUSTSEC-2026-0620 (wrong scalar multiplication results in the AVX-512
+  backend).
 
 ## 0.48.1
 
