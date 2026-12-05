@@ -779,6 +779,28 @@ fn encodes_and_decodes_embedded_spec_generic_types() {
     );
 }
 
+/// An encoded value is one value against the event decoder's limit: the
+/// one inside it, or its bytes when the inner type is `Opaque`.
+#[test]
+fn an_encoded_value_counts_once_against_the_event_limit() {
+    let encoded = |inner| ContractType::Encoded {
+        encoded_inner: Box::new(inner),
+    };
+    let bytes = xdrs::cxs::encode(&xdrs::cxs::encode(&7u32).unwrap()).unwrap();
+    let index = build_type_def_index(&[]).unwrap();
+    for (ty, value) in [
+        (encoded(ContractType::U32), json!(7)),
+        (encoded(ContractType::Opaque), json!("0x07")),
+    ] {
+        let mut reader = xdrs::cxs::buf_reader::BufReader::new(&bytes);
+        let mut remaining = 1;
+        let decoded =
+            decode_event_spec_value_from_reader(&ty, &mut reader, &index, "field", &mut remaining)
+                .unwrap();
+        assert_eq!((decoded, remaining), (value, 0));
+    }
+}
+
 /// `Wrap<U> { e: Either<U>, o: Option<U> }` with `Either<T> { L(T), R(Vec<T>) }`:
 /// each argument is read in the scope that named it, through a union, and
 /// `Vec<T>` with `T = u8` is bytes, as for `Vec<u8>`.

@@ -476,8 +476,16 @@ fn decode_spec_value_from_reader_with_policy(
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
     let (ty, types) = types.resolve(ty)?;
-    if let ContractType::Option { option_inner } = ty {
-        return decode_option_value_from_reader(option_inner.as_ref(), reader, types, path, policy);
+    // An option and an encoded value are each one value: the one inside, or
+    // what stands in for it. Each charges for that value only.
+    match ty {
+        ContractType::Option { option_inner } => {
+            return decode_option_value_from_reader(option_inner, reader, types, path, policy);
+        }
+        ContractType::Encoded { encoded_inner } => {
+            return decode_encoded_value_from_reader(encoded_inner, reader, types, path, policy);
+        }
+        _ => {}
     }
     charge_decoded_values(policy, path, 1)?;
     if let Some(decoded) = decode_spec_scalar_value_from_reader(ty, reader, path) {
@@ -507,9 +515,6 @@ fn decode_spec_value_from_reader_with_policy(
         }
         ContractType::Array { array } => {
             decode_array_value_from_reader(array, reader, types, path, policy)
-        }
-        ContractType::Encoded { encoded_inner } => {
-            decode_encoded_value_from_reader(encoded_inner, reader, types, path, policy)
         }
         _ => Err(Error::SpecFailed(
             "contract spec contains an unsupported contract type".into(),
@@ -1726,6 +1731,7 @@ fn decode_encoded_value_from_reader(
         .read_opaque_variable_owned(u32::MAX)
         .map_err(|e| decode_value_error(path, format!("failed to decode encoded bytes: {e}")))?;
     if types.is_opaque(inner) {
+        charge_decoded_values(policy, path, 1)?;
         return Ok(hex_json_value(bytes));
     }
     let mut inner_reader = xdrs::cxs::buf_reader::BufReader::new(&bytes);
