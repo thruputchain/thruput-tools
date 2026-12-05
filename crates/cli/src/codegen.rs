@@ -153,10 +153,11 @@ fn escape_ts_name(name: &str) -> String {
 }
 
 /// [`escape_ts_name`] for a crate or interface name, which the bindings
-/// declare at top level. There the spec literal and the event decoder, which
-/// the generated code also declares, are escaped too.
+/// declare at top level. There the spec literal, the event decoder and the
+/// signed-operation helpers, which the generated code also declares, are
+/// escaped too.
 fn escape_ts_root(name: &str) -> String {
-    if ["spec", "decodeEvent"].contains(&name) {
+    if ["spec", "decodeEvent", "signedOperation"].contains(&name) {
         format!("${name}")
     } else {
         escape_ts_name(name)
@@ -309,11 +310,45 @@ fn ts_type_ref(ty: &ContractType) -> Result<String, CliError> {
             let items: Vec<String> = tuple.iter().map(ts_type_ref).collect::<Result<_, _>>()?;
             Ok(format!("readonly [{}]", items.join(", ")))
         }
-        ContractType::Named { named } => Ok(ts_id_path(&named.name)?.codegen_ref()),
+        ContractType::Named { named } => {
+            let path = ts_id_path(&named.name)?.codegen_ref();
+            if named.args.is_empty() {
+                return Ok(path);
+            }
+            let args: Vec<String> = named
+                .args
+                .iter()
+                .map(ts_type_arg)
+                .collect::<Result<_, _>>()?;
+            Ok(format!("{path}<{}>", args.join(", ")))
+        }
+        ContractType::TypeParam { type_param } => Ok(spec_string_text(type_param)?.to_owned()),
+        // A value of the inner type, carried as its encoding: the binding
+        // works with the value, or with the bytes when the type is unknown.
+        ContractType::Encoded { encoded_inner } => ts_type_arg(encoded_inner),
         ContractType::SignedToken {
             signed_token_payload,
         } => match signed_token_payload.as_ref() {
             ContractType::Opaque => Ok("__gh_client_contract.SignedToken".into()),
+            ContractType::AnyOf { any_of } => {
+                let mut members = Vec::new();
+                for member in any_of.iter() {
+                    let ContractType::Named { named } = member else {
+                        return Err(CliError::TsBindingsFailed(
+                            "an AnyOf payload member is not a named type".into(),
+                        ));
+                    };
+                    members.push(format!(
+                        "{}: {};",
+                        ts_property_key(spec_string_text(&named.name.declared)?)?,
+                        ts_type_ref(member)?
+                    ));
+                }
+                Ok(format!(
+                    "__gh_client_contract.SignedToken<__gh_client_contract.AnyOf<{{ {} }}>>",
+                    members.join(" ")
+                ))
+            }
             payload => Ok(format!(
                 "__gh_client_contract.SignedToken<{}>",
                 ts_type_ref(payload)?
@@ -322,6 +357,39 @@ fn ts_type_ref(ty: &ContractType) -> Result<String, CliError> {
         _ => Err(CliError::TsBindingsFailed(
             "contract spec contains an unsupported contract type".into(),
         )),
+    }
+}
+
+/// A type argument, or the inner type of `Encoded`: `Opaque`, a type the spec
+/// does not know, is the encoded bytes.
+fn ts_type_arg(ty: &ContractType) -> Result<String, CliError> {
+    match ty {
+        ContractType::Opaque => Ok("globalThis.Uint8Array".into()),
+        ty => ts_type_ref(ty),
+    }
+}
+
+/// A generic definition's parameter list, such as `<T>`; empty when it has
+/// none.
+fn ts_type_params(
+    params: &[thruput_contract_spec::ContractSpecString],
+) -> Result<String, CliError> {
+    if params.is_empty() {
+        return Ok(String::new());
+    }
+    let params: Vec<&str> = params
+        .iter()
+        .map(spec_string_text)
+        .collect::<Result<_, _>>()?;
+    Ok(format!("<{}>", params.join(", ")))
+}
+
+/// A definition's type parameters: none for an enum.
+fn type_def_params(def: &ContractTypeDef) -> &[thruput_contract_spec::ContractSpecString] {
+    match def {
+        ContractTypeDef::TypeDefStruct { struct_def } => &struct_def.type_params,
+        ContractTypeDef::TypeDefUnion { union_def } => &union_def.type_params,
+        _ => &[],
     }
 }
 
@@ -415,7 +483,8 @@ fn emit_struct(def: &ContractStructDef) -> Result<String, CliError> {
         }
         let _ = write!(fields, "{}: {ts_ty};", ts_property_key(field_name)?);
     }
-    Ok(format!("export interface {name} {{ {fields} }}"))
+    let params = ts_type_params(&def.type_params)?;
+    Ok(format!("export interface {name}{params} {{ {fields} }}"))
 }
 
 /// Emit the type of a contract enum's values, which its crate's value object
@@ -480,7 +549,8 @@ fn emit_union(def: &ContractUnionDef) -> Result<String, CliError> {
     }
     body.push(';');
 
-    Ok(format!("export type {name} ={body}"))
+    let params = ts_type_params(&def.type_params)?;
+    Ok(format!("export type {name}{params} ={body}"))
 }
 
 /// Format struct fields as inline TypeScript object type fields.
@@ -532,7 +602,7 @@ pub fn generate_ts_bindings(spec: &ContractSpec, source_name: &str) -> Result<St
     emit_header(&mut out, source_name, &interfaces);
 
     // 2. Imports
-    emit_imports(&mut out);
+    emit_imports(&mut out, signed_operation_request(spec).is_some());
 
     let _ = writeln!(out);
     let _ = writeln!(out, "const __gh_s = __gh_contract_spec.contractSpecString;");
@@ -576,16 +646,30 @@ pub fn generate_ts_bindings(spec: &ContractSpec, source_name: &str) -> Result<St
         emit_interface_object(&mut out, group, &public_method_names_by_interface)?;
     }
 
-    // 9. Enum values and event descriptors, one object per crate
+    // 9. Signing helpers for the request type a SignedOp contract verifies
+    if let Some(request) = signed_operation_request(spec) {
+        let _ = writeln!(out);
+        let _ = writeln!(
+            out,
+            "/** Sign the operations this contract's `SignedOp.execute_signed_op` verifies. */"
+        );
+        let _ = writeln!(
+            out,
+            "export const signedOperation = __gh_signed_op.defineSignedOperation<{}>({{ spec }});",
+            ts_type_ref(request)?
+        );
+    }
+
+    // 10. Enum values and event descriptors, one object per crate
     emit_value_objects(&mut out, spec)?;
 
-    // 10. Event union and combined decoder
+    // 11. Event union and combined decoder
     if !spec.events.is_empty() {
         let _ = writeln!(out);
         emit_decode_event(&mut out, spec)?;
     }
 
-    // 11. The names the namespaces refer to spec types through
+    // 12. The names the namespaces refer to spec types through
     emit_codegen_namespace(&mut out, spec)?;
 
     Ok(out)
@@ -634,11 +718,45 @@ fn emit_header(out: &mut String, source_name: &str, interfaces: &[(&str, &str)])
     let _ = writeln!(out, "// DO NOT EDIT. Re-run codegen to update.");
 }
 
-/// Emit the import block: every runtime module, whole, under its alias.
-fn emit_imports(out: &mut String) {
+/// Emit the import block: every runtime module, whole, under its alias, and
+/// the signed-operation module where the binding signs.
+fn emit_imports(out: &mut String, signs: bool) {
     let _ = writeln!(out);
     for (alias, module) in RUNTIME_MODULES {
         let _ = writeln!(out, "import * as {alias} from \"{module}\";");
+    }
+    if signs {
+        let _ = writeln!(
+            out,
+            "import * as __gh_signed_op from \"@thruputchain/client/signed-op\";"
+        );
+    }
+}
+
+/// `T` where the spec's `SignedOp.execute_signed_op` takes `op: Operation<T>`
+/// for a named `T`: the request a wallet's owner signs. The interface's own
+/// spec takes `Operation<Opaque>` and names none.
+fn signed_operation_request(spec: &ContractSpec) -> Option<&ContractType> {
+    // The first `SignedOp` interface, as the runtime's `defineSignedOperation`
+    // reads it.
+    let op = spec
+        .interfaces
+        .iter()
+        .find(|iface| spec_string_text(&iface.name).is_ok_and(|name| name == "SignedOp"))?
+        .methods
+        .iter()
+        .find(|method| {
+            spec_string_text(&method.name).is_ok_and(|name| name == "execute_signed_op")
+        })?
+        .args
+        .iter()
+        .find(|arg| spec_string_text(&arg.name).is_ok_and(|name| name == "op"))?;
+    match &op.ty {
+        ContractType::Named { named } => match named.args.as_slice() {
+            [request @ ContractType::Named { .. }] => Some(request),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -853,7 +971,11 @@ fn emit_spec_type_def_literal(out: &mut String, def: &ContractTypeDef) -> Result
             );
             let _ = writeln!(out, "      struct_def: {{");
             let _ = writeln!(out, "        name: {name},");
-            let _ = writeln!(out, "        type_params: [],");
+            let _ = writeln!(
+                out,
+                "        type_params: {},",
+                ts_type_params_literal(&struct_def.type_params)?
+            );
             let _ = writeln!(out, "        fields: [");
             for field in struct_def.fields.iter() {
                 let fname = spec_string_text(&field.name)?;
@@ -900,7 +1022,11 @@ fn emit_spec_type_def_literal(out: &mut String, def: &ContractTypeDef) -> Result
             );
             let _ = writeln!(out, "      union_def: {{");
             let _ = writeln!(out, "        name: {name},");
-            let _ = writeln!(out, "        type_params: [],");
+            let _ = writeln!(
+                out,
+                "        type_params: {},",
+                ts_type_params_literal(&union_def.type_params)?
+            );
             let _ = writeln!(out, "        cases: [");
             for case in union_def.cases.iter() {
                 let cname = spec_string_text(&case.name)?;
@@ -919,6 +1045,22 @@ fn emit_spec_type_def_literal(out: &mut String, def: &ContractTypeDef) -> Result
         }
     }
     Ok(())
+}
+
+/// A definition's `type_params` as a spec literal.
+fn ts_type_params_literal(
+    params: &[thruput_contract_spec::ContractSpecString],
+) -> Result<String, CliError> {
+    let params: Vec<String> = params
+        .iter()
+        .map(|param| {
+            Ok(format!(
+                "__gh_s({})",
+                ts_string_literal(spec_string_text(param)?)
+            ))
+        })
+        .collect::<Result<_, CliError>>()?;
+    Ok(format!("[{}]", params.join(", ")))
 }
 
 /// Emit a single union case inside the spec literal.
@@ -1079,6 +1221,24 @@ fn spec_type_to_ts_literal(ty: &ContractType) -> Result<String, CliError> {
             spec_type_to_ts_literal(signed_token_payload)?
         )),
         ContractType::Opaque => Ok("{ v: __gh_contract_spec.ContractTypeKind.Opaque }".into()),
+        ContractType::Encoded { encoded_inner } => Ok(format!(
+            "{{ v: __gh_contract_spec.ContractTypeKind.Encoded, encoded_inner: {} }}",
+            spec_type_to_ts_literal(encoded_inner)?
+        )),
+        ContractType::AnyOf { any_of } => {
+            let members: Vec<String> = any_of
+                .iter()
+                .map(spec_type_to_ts_literal)
+                .collect::<Result<_, _>>()?;
+            Ok(format!(
+                "{{ v: __gh_contract_spec.ContractTypeKind.AnyOf, any_of: [{}] }}",
+                members.join(", ")
+            ))
+        }
+        ContractType::TypeParam { type_param } => Ok(format!(
+            "{{ v: __gh_contract_spec.ContractTypeKind.TypeParam, type_param: __gh_s({}) }}",
+            ts_string_literal(spec_string_text(type_param)?)
+        )),
         _ => Err(CliError::TsBindingsFailed(
             "contract spec contains an unsupported contract type".into(),
         )),
@@ -1523,9 +1683,10 @@ fn emit_codegen_namespace(out: &mut String, spec: &ContractSpec) -> Result<(), C
     let _ = writeln!(out, "export namespace {CODEGEN_NAMESPACE} {{");
     for def in spec.type_defs.iter() {
         let path = ts_id_path(type_def_id(def)?)?;
+        let params = ts_type_params(type_def_params(def))?;
         let _ = writeln!(
             out,
-            "  export type {} = {};",
+            "  export type {}{params} = {}{params};",
             path.alias(),
             path.qualified()
         );
@@ -1601,6 +1762,9 @@ fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Re
     let mut generated = vec!["spec"];
     if has_events {
         generated.push("decodeEvent");
+    }
+    if signed_operation_request(spec).is_some() {
+        generated.push("signedOperation");
     }
     for name in generated {
         reserve_ts_value_name(
@@ -1977,16 +2141,14 @@ fn validate_type_def(
     def: &ContractTypeDef,
     defined_types: &BTreeSet<ContractSpecId>,
 ) -> Result<(), CliError> {
-    let generic = match def {
-        ContractTypeDef::TypeDefStruct { struct_def } => !struct_def.type_params.is_empty(),
-        ContractTypeDef::TypeDefUnion { union_def } => !union_def.type_params.is_empty(),
-        _ => false,
-    };
-    if generic {
-        return Err(CliError::TsBindingsFailed(format!(
-            "{} is generic, and TypeScript bindings do not support generic types yet",
-            type_def_label(def)?
-        )));
+    for param in type_def_params(def) {
+        let param = spec_string_text(param)?;
+        if !is_ts_identifier(param) || param.starts_with(RESERVED_PREFIX) {
+            return Err(CliError::TsBindingsFailed(format!(
+                "{} has type parameter \"{param}\", which is not a TypeScript type parameter name",
+                type_def_label(def)?
+            )));
+        }
     }
     match def {
         ContractTypeDef::TypeDefStruct { struct_def } => validate_fields(
@@ -2118,7 +2280,9 @@ fn validate_contract_type(
         | ContractType::I256
         | ContractType::String
         | ContractType::Bytes
-        | ContractType::Address => Ok(()),
+        | ContractType::Address
+        // The spec check has already scoped each parameter.
+        | ContractType::TypeParam { .. } => Ok(()),
         ContractType::Option { option_inner } => {
             validate_contract_type(option_inner, false, defined_types, location)
         }
@@ -2144,39 +2308,68 @@ fn validate_contract_type(
             // binding resolves it: a bare declared name matches types the
             // spec keeps apart.
             if !defined_types.contains(&named.name) {
-                Err(CliError::TsBindingsFailed(format!(
+                return Err(CliError::TsBindingsFailed(format!(
                     "{location} references unresolved named type \"{}\"",
                     thruput_client::codec::spec_id_text(&named.name)?
-                )))
-            } else if !named.args.is_empty() {
-                Err(CliError::TsBindingsFailed(format!(
-                    "{location} uses a generic type, and TypeScript bindings do not support \
-                     generic types yet"
-                )))
-            } else {
-                Ok(())
+                )));
             }
+            for (index, arg) in named.args.iter().enumerate() {
+                validate_type_arg(
+                    arg,
+                    defined_types,
+                    &format!("{location} type argument {index}"),
+                )?;
+            }
+            Ok(())
         }
+        ContractType::Encoded { encoded_inner } => validate_type_arg(
+            encoded_inner,
+            defined_types,
+            &format!("{location} encoded value"),
+        ),
         ContractType::SignedToken {
             signed_token_payload,
-        } => match signed_token_payload.as_ref() {
-            ContractType::Opaque => Ok(()),
-            payload => validate_contract_type(
-                payload,
-                false,
-                defined_types,
-                &format!("{location} signed-token payload"),
-            ),
-        },
-        ContractType::Encoded { .. } => Err(CliError::TsBindingsFailed(format!(
-            "{location} uses `Encoded`, which TypeScript bindings do not support yet"
-        ))),
-        ContractType::AnyOf { .. } => Err(CliError::TsBindingsFailed(format!(
-            "{location} uses `AnyOf`, which TypeScript bindings do not support yet"
-        ))),
+        } => {
+            let location = format!("{location} signed-token payload");
+            match signed_token_payload.as_ref() {
+                ContractType::AnyOf { any_of } => {
+                    // A returned token narrows to a member by declared name.
+                    let mut names = BTreeSet::new();
+                    for member in any_of.iter() {
+                        let ContractType::Named { named } = member else {
+                            return Err(CliError::TsBindingsFailed(format!(
+                                "{location} has a member that is not a named type"
+                            )));
+                        };
+                        let name = spec_string_text(&named.name.declared)?;
+                        if !names.insert(name) {
+                            return Err(CliError::TsBindingsFailed(format!(
+                                "{location} has two members named \"{name}\""
+                            )));
+                        }
+                        validate_contract_type(member, false, defined_types, &location)?;
+                    }
+                    Ok(())
+                }
+                payload => validate_type_arg(payload, defined_types, &location),
+            }
+        }
         _ => Err(CliError::TsBindingsFailed(format!(
             "{location} uses an unsupported contract type"
         ))),
+    }
+}
+
+/// A type argument, the inner type of `Encoded`, or a token payload: a value
+/// type, or `Opaque`, which the spec writes for a type it does not know.
+fn validate_type_arg(
+    ty: &ContractType,
+    defined_types: &BTreeSet<ContractSpecId>,
+    location: &str,
+) -> Result<(), CliError> {
+    match ty {
+        ContractType::Opaque => Ok(()),
+        ty => validate_contract_type(ty, false, defined_types, location),
     }
 }
 
@@ -2593,10 +2786,11 @@ mod tests {
         );
     }
 
-    /// Generic types, `Encoded` and `AnyOf` get a clear error until the
-    /// bindings support them.
+    /// A returned token narrows to an `AnyOf` member by declared name, so two
+    /// members may not share one; and a type parameter must be a name
+    /// TypeScript accepts.
     #[test]
-    fn rejects_kinds_the_bindings_do_not_support_yet() {
+    fn rejects_any_of_members_sharing_a_name_and_unusable_type_parameters() {
         let returning = |return_type| {
             counter_spec_with_methods(
                 vec![ContractSpecMethod {
@@ -2608,38 +2802,42 @@ mod tests {
                 false,
             )
         };
-        let mut generic = returning(ContractType::U32);
-        generic.type_defs = vec![ContractTypeDef::TypeDefStruct {
+        let mut shared_name = returning(ContractType::SignedToken {
+            signed_token_payload: Box::new(ContractType::AnyOf {
+                any_of: vec![
+                    named(spec_id_at("one", "one", "Grant")),
+                    named(spec_id_at("two", "two", "Grant")),
+                ]
+                .try_into()
+                .unwrap(),
+            }),
+        });
+        shared_name.type_defs = ["one", "two"]
+            .map(|krate| ContractTypeDef::TypeDefStruct {
+                struct_def: ContractStructDef {
+                    name: spec_id_at(krate, krate, "Grant"),
+                    type_params: vec![].try_into().unwrap(),
+                    fields: vec![].try_into().unwrap(),
+                },
+            })
+            .to_vec()
+            .try_into()
+            .unwrap();
+        let mut keyword_param = returning(ContractType::U32);
+        keyword_param.type_defs = vec![ContractTypeDef::TypeDefStruct {
             struct_def: ContractStructDef {
                 name: spec_id("Envelope"),
-                type_params: vec![spec_string("T")].try_into().unwrap(),
+                type_params: vec![spec_string("string")].try_into().unwrap(),
                 fields: vec![].try_into().unwrap(),
             },
         }]
         .try_into()
         .unwrap();
-        let encoded = returning(ContractType::Encoded {
-            encoded_inner: Box::new(ContractType::U32),
-        });
-        let any_of = returning(ContractType::SignedToken {
-            signed_token_payload: Box::new(ContractType::AnyOf {
-                any_of: vec![ContractType::U32, ContractType::U64]
-                    .try_into()
-                    .unwrap(),
-            }),
-        });
         for (spec, expected) in [
+            (shared_name, "has two members named \"Grant\""),
             (
-                generic,
-                "is generic, and TypeScript bindings do not support",
-            ),
-            (
-                encoded,
-                "uses `Encoded`, which TypeScript bindings do not support",
-            ),
-            (
-                any_of,
-                "uses `AnyOf`, which TypeScript bindings do not support",
+                keyword_param,
+                "has type parameter \"string\", which is not a TypeScript type parameter name",
             ),
         ] {
             let error = generate_ts_bindings(&spec, "demo.spec.xdr").unwrap_err();
@@ -5358,6 +5556,159 @@ export type Result =
         }
     }
 
+    /// A `SignedOp` wallet: `execute_signed_op(op: Operation<Request>)` mints a
+    /// token of one of two grant types, and `wrap` reaches a generic union
+    /// through a generic struct.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the snapshot fixture keeps its complete ABI shape visible in one place"
+    )]
+    fn generic_types_spec() -> ContractSpec {
+        let param = |name: &str| ContractType::TypeParam {
+            type_param: spec_string(name),
+        };
+        let generic = |declared: &str, args: Vec<ContractType>| ContractType::Named {
+            named: ContractNamedType {
+                name: spec_id(declared),
+                args: args.try_into().unwrap(),
+            },
+        };
+        let field = |name: &str, ty: ContractType| ContractField {
+            name: spec_string(name),
+            ty,
+        };
+        let structure = |declared: &str, params: &[&str], fields: Vec<ContractField>| {
+            ContractTypeDef::TypeDefStruct {
+                struct_def: ContractStructDef {
+                    name: spec_id(declared),
+                    type_params: params
+                        .iter()
+                        .map(|param| spec_string(param))
+                        .collect::<Vec<_>>()
+                        .try_into()
+                        .unwrap(),
+                    fields: fields.try_into().unwrap(),
+                },
+            }
+        };
+        let tuple_case = |name: &str, discriminant: i32, ty: ContractType| ContractUnionCase {
+            name: spec_string(name),
+            discriminant,
+            case_type: ContractUnionCaseType::UnionCaseTuple {
+                tuple: vec![ty].try_into().unwrap(),
+            },
+        };
+        let method = |name: &str, args: Vec<ContractField>, return_type| ContractSpecMethod {
+            name: spec_string(name),
+            args: args.try_into().unwrap(),
+            return_type,
+            effect: None,
+        };
+        ContractSpec {
+            interfaces: vec![
+                ContractSpecInterface {
+                    name: spec_string("SignedOp"),
+                    vers: spec_string("0.2.0"),
+                    throws: vec![].try_into().unwrap(),
+                    methods: vec![method(
+                        "execute_signed_op",
+                        vec![
+                            field("op", generic("Operation", vec![named(spec_id("Request"))])),
+                            field(
+                                "signature",
+                                ContractType::Array {
+                                    array: ContractArrayType {
+                                        element: Box::new(ContractType::U8),
+                                        len: 64,
+                                    },
+                                },
+                            ),
+                        ],
+                        ContractType::SignedToken {
+                            signed_token_payload: Box::new(ContractType::AnyOf {
+                                any_of: vec![named(spec_id("Grant")), named(spec_id("Revoke"))]
+                                    .try_into()
+                                    .unwrap(),
+                            }),
+                        },
+                    )]
+                    .try_into()
+                    .unwrap(),
+                },
+                ContractSpecInterface {
+                    name: spec_string("Wrapper"),
+                    vers: spec_string("0.1.0"),
+                    throws: vec![].try_into().unwrap(),
+                    methods: vec![method(
+                        "wrap",
+                        vec![field("value", generic("Wrap", vec![ContractType::U8]))],
+                        generic("Either", vec![named(spec_id("Request"))]),
+                    )]
+                    .try_into()
+                    .unwrap(),
+                },
+            ]
+            .try_into()
+            .unwrap(),
+            type_defs: vec![
+                structure(
+                    "Operation",
+                    &["T"],
+                    vec![
+                        field("block_expiry_height", ContractType::I64),
+                        field("nonce", ContractType::U64),
+                        field(
+                            "body",
+                            ContractType::Encoded {
+                                encoded_inner: Box::new(param("T")),
+                            },
+                        ),
+                    ],
+                ),
+                structure("Request", &[], vec![field("amount", ContractType::U64)]),
+                structure("Grant", &[], vec![field("amount", ContractType::U64)]),
+                structure("Revoke", &[], vec![field("id", ContractType::U64)]),
+                structure(
+                    "Wrap",
+                    &["U"],
+                    vec![
+                        field("e", generic("Either", vec![param("U")])),
+                        field(
+                            "o",
+                            ContractType::Option {
+                                option_inner: Box::new(param("U")),
+                            },
+                        ),
+                    ],
+                ),
+                ContractTypeDef::TypeDefUnion {
+                    union_def: ContractUnionDef {
+                        name: spec_id("Either"),
+                        type_params: vec![spec_string("T")].try_into().unwrap(),
+                        cases: vec![
+                            tuple_case("L", 0, param("T")),
+                            tuple_case(
+                                "R",
+                                1,
+                                ContractType::Vector {
+                                    vector: ContractVectorType {
+                                        element: Box::new(param("T")),
+                                        max_len: u32::MAX,
+                                    },
+                                },
+                            ),
+                        ]
+                        .try_into()
+                        .unwrap(),
+                    },
+                },
+            ]
+            .try_into()
+            .unwrap(),
+            events: vec![].try_into().unwrap(),
+        }
+    }
+
     /// A spec whose names the bindings escape: a reserved word as a module, a
     /// type and an interface name, and a crate named after the spec literal;
     /// and one interface at two majors.
@@ -5486,6 +5837,11 @@ export type Result =
                 "escaped_names",
                 "escaped_names.spec.xdr",
                 escaped_names_spec(),
+            ),
+            (
+                "generic_types",
+                "generic_types.spec.xdr",
+                generic_types_spec(),
             ),
         ] {
             let output = generate_ts_bindings(&spec, source_name).unwrap();
