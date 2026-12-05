@@ -89,7 +89,7 @@ pub const FINAL_SPEC_SECTION_PREFIX: &str = "thruputspecv";
 pub const LEGACY_FINAL_SPEC_SECTION_PREFIX: &str = "groundhogspecv";
 
 /// Name of the finalized contract-spec section this SDK generation writes.
-pub const FINAL_SPEC_SECTION: &str = "thruputspecv2";
+pub const FINAL_SPEC_SECTION: &str = "thruputspecv3";
 
 /// Section holding the syscall API version the guest was built against: one
 /// record of [`SYSCALL_API_RECORD_BYTES`] bytes, the major then the minor

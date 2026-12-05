@@ -76,7 +76,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       name: __gh_s("ExampleContract"),
       vers: __gh_s("0.1.0"),
       throws: [
-        { selector: 0x1234n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("ExampleError") } } },
+        { selector: 0x1234n, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("ExampleError") }, args: [] } } },
       ],
       methods: [
         {
@@ -117,6 +117,7 @@ export const spec: __gh_client_contract.ContractSpec = {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefUnion,
       union_def: {
         name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("ExampleError") },
+        type_params: [],
         cases: [
           {
             name: __gh_s("InvalidValue"),

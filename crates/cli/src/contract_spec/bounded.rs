@@ -1,8 +1,9 @@
 //! Resource preflight for the generated, recursive `ContractSpec` decoder.
 //!
 //! Keep the traversal in sync with protocol `contract_spec.x`. It visits only
-//! wire structure; named references are leaves, including recursive named types.
-//! The generated decoder remains responsible for constructing the actual spec.
+//! wire structure: it reads a named reference's type arguments but not its
+//! definition, so recursive named types end. The generated decoder remains
+//! responsible for constructing the actual spec.
 
 use thruput_contract_spec::{
     ContractEnumVariant, ContractMethodEffect, ContractSpecId, ContractSpecString,
@@ -104,23 +105,34 @@ impl<'a> Scan<'a> {
         let kind = self.read::<ContractTypeDefKind>()?;
         self.read::<ContractSpecId>()?;
         match kind {
-            ContractTypeDefKind::TypeDefStruct => self.list(Self::field),
+            ContractTypeDefKind::TypeDefStruct => {
+                self.list(Self::type_param)?;
+                self.list(Self::field)
+            }
             ContractTypeDefKind::TypeDefEnum => self.list(|scan| {
                 scan.read::<ContractEnumVariant>()?;
                 Ok(())
             }),
-            ContractTypeDefKind::TypeDefUnion => self.list(|scan| {
-                scan.read::<ContractSpecString>()?;
-                scan.read::<i32>()?;
-                match scan.read::<ContractUnionCaseKind>()? {
-                    ContractUnionCaseKind::UnionCaseVoid => Ok(()),
-                    ContractUnionCaseKind::UnionCaseTuple => scan.list(|scan| scan.ty(1)),
-                    ContractUnionCaseKind::UnionCaseStruct => scan.list(Self::field),
-                    kind => Err(Error::Discriminant("union case", kind.0)),
-                }
-            }),
+            ContractTypeDefKind::TypeDefUnion => {
+                self.list(Self::type_param)?;
+                self.list(|scan| {
+                    scan.read::<ContractSpecString>()?;
+                    scan.read::<i32>()?;
+                    match scan.read::<ContractUnionCaseKind>()? {
+                        ContractUnionCaseKind::UnionCaseVoid => Ok(()),
+                        ContractUnionCaseKind::UnionCaseTuple => scan.list(|scan| scan.ty(1)),
+                        ContractUnionCaseKind::UnionCaseStruct => scan.list(Self::field),
+                        kind => Err(Error::Discriminant("union case", kind.0)),
+                    }
+                })
+            }
             kind => Err(Error::Discriminant("type definition", kind.0)),
         }
+    }
+
+    fn type_param(&mut self) -> Result<(), Error> {
+        self.read::<ContractSpecString>()?;
+        Ok(())
     }
 
     fn event(&mut self) -> Result<(), Error> {
@@ -149,24 +161,24 @@ impl<'a> Scan<'a> {
             | ContractTypeKind::I256
             | ContractTypeKind::String
             | ContractTypeKind::Bytes
-            | ContractTypeKind::Address => Ok(()),
-            ContractTypeKind::Option => self.ty(depth + 1),
+            | ContractTypeKind::Address
+            | ContractTypeKind::Opaque => Ok(()),
+            ContractTypeKind::Option
+            | ContractTypeKind::SignedToken
+            | ContractTypeKind::Encoded => self.ty(depth + 1),
             ContractTypeKind::Vector | ContractTypeKind::Array => {
                 self.ty(depth + 1)?;
                 self.read::<u32>()?;
                 Ok(())
             }
-            ContractTypeKind::Tuple => self.list(|scan| scan.ty(depth + 1)),
+            ContractTypeKind::Tuple | ContractTypeKind::AnyOf => {
+                self.list(|scan| scan.ty(depth + 1))
+            }
             ContractTypeKind::Named => {
                 self.read::<ContractSpecId>()?;
-                Ok(())
+                self.list(|scan| scan.ty(depth + 1))
             }
-            ContractTypeKind::SignedToken => {
-                if self.reader.read_bool()? {
-                    self.ty(depth + 1)?;
-                }
-                Ok(())
-            }
+            ContractTypeKind::TypeParam => self.type_param(),
             kind => Err(Error::Discriminant("type", kind.0)),
         }
     }

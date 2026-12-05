@@ -5,6 +5,7 @@ use thruput_contract_spec::ContractArrayType;
 use thruput_contract_spec::ContractEnumDef;
 use thruput_contract_spec::ContractEnumVariant;
 use thruput_contract_spec::ContractField;
+use thruput_contract_spec::ContractNamedType;
 use thruput_contract_spec::ContractSpecId;
 use thruput_contract_spec::ContractSpecMethod;
 use thruput_contract_spec::ContractSpecString;
@@ -15,6 +16,7 @@ use thruput_contract_spec::ContractUnionCase;
 use thruput_contract_spec::ContractUnionCaseType;
 use thruput_contract_spec::ContractUnionDef;
 use thruput_contract_spec::ContractVectorType;
+use thruput_json_rpc_types::hex::prefixed_hex;
 
 use thruput_client::codec::*;
 
@@ -235,6 +237,7 @@ fn counter_error_type_defs() -> Vec<ContractTypeDef> {
     vec![ContractTypeDef::TypeDefUnion {
         union_def: ContractUnionDef {
             name: spec_id("CounterError"),
+            type_params: vec![].try_into().unwrap(),
             cases: vec![
                 ContractUnionCase {
                     name: spec_string("Underflow"),
@@ -268,9 +271,7 @@ fn throwing_spec_metadata() -> SpecMethodMetadata {
         type_defs: counter_error_type_defs(),
         throws: vec![thruput_contract_spec::ContractExceptionType {
             selector: COUNTER_ERROR_SELECTOR,
-            ty: ContractType::Named {
-                named: spec_id("CounterError"),
-            },
+            ty: named_type("CounterError"),
         }],
     }
 }
@@ -316,9 +317,7 @@ fn decode_abort_decodes_declared_spec_exception() {
     let expected = serde_json::json!({"case": "Bounds", "value": ["7"]});
     let bytes = encode_abort_bytes(
         COUNTER_ERROR_SELECTOR,
-        ContractType::Named {
-            named: spec_id("CounterError"),
-        },
+        named_type("CounterError"),
         counter_error_type_defs(),
         &expected.to_string(),
     );
@@ -364,9 +363,7 @@ fn decode_abort_reports_unknown_selector() {
     let metadata = CallMetadata::Spec(throwing_spec_metadata());
     let bytes = encode_abort_bytes(
         0x1234_5678_9abc_def0,
-        ContractType::Named {
-            named: spec_id("CounterError"),
-        },
+        named_type("CounterError"),
         counter_error_type_defs(),
         "Underflow",
     );
@@ -387,9 +384,7 @@ fn decode_abort_reports_trailing_bytes() {
     let metadata = CallMetadata::Spec(throwing_spec_metadata());
     let mut bytes = encode_abort_bytes(
         COUNTER_ERROR_SELECTOR,
-        ContractType::Named {
-            named: spec_id("CounterError"),
-        },
+        named_type("CounterError"),
         counter_error_type_defs(),
         "Underflow",
     );
@@ -723,6 +718,216 @@ fn encodes_and_decodes_embedded_spec_structured_arguments() {
     );
 }
 
+/// A generic type takes its arguments' values. `Encoded<T>` reads and writes
+/// as `T`, and as its bytes when `T` is `Opaque`: both forms share one encoding.
+#[test]
+fn encodes_and_decodes_embedded_spec_generic_types() {
+    let mut metadata = sample_structured_spec_metadata(
+        vec![
+            contract_field(
+                "typed",
+                generic_type("Operation", vec![named_type("Payload")]),
+            ),
+            contract_field(
+                "opaque",
+                generic_type("Operation", vec![ContractType::Opaque]),
+            ),
+        ],
+        ContractType::Void,
+    );
+    metadata.type_defs.push(operation_type_def());
+    // What the SDK writes: `Encoded::new` holds the value's CXS encoding,
+    // which travels as variable-length bytes.
+    let payload = [
+        xdrs::cxs::encode(&7u32).unwrap(),
+        xdrs::cxs::encode(&b"hi".to_vec()).unwrap(),
+    ]
+    .concat();
+    let operation = [
+        xdrs::cxs::encode(&1u64).unwrap(),
+        xdrs::cxs::encode(&payload).unwrap(),
+    ]
+    .concat();
+
+    let typed = json!({"nonce": "1", "body": {"count": 7, "bytes": "0x6869"}});
+    let opaque = json!({"nonce": "1", "body": prefixed_hex(&payload)});
+    let encoded = encode_args(
+        &[typed.to_string(), opaque.to_string()],
+        Some(&CallMetadata::Spec(metadata.clone())),
+    )
+    .expect("bug: generic calldata should encode");
+
+    assert_eq!(encoded, [operation.clone(), operation].concat());
+    assert_eq!(
+        decode_spec_arguments(&metadata, &encoded),
+        vec![typed, opaque]
+    );
+
+    // The bytes hold one value and nothing after it.
+    let padded = [
+        xdrs::cxs::encode(&1u64).unwrap(),
+        xdrs::cxs::encode(&[payload, vec![0]].concat()).unwrap(),
+    ]
+    .concat();
+    let index = build_type_def_index(&metadata.type_defs).unwrap();
+    let error = decode_spec_value(&metadata.method.args[0].ty, &padded, &index).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("1 unread byte(s) remain after the encoded value"),
+        "{error}"
+    );
+}
+
+/// An encoded value is one value against the event decoder's limit: the
+/// one inside it, or its bytes when the inner type is `Opaque`.
+#[test]
+fn an_encoded_value_counts_once_against_the_event_limit() {
+    let encoded = |inner| ContractType::Encoded {
+        encoded_inner: Box::new(inner),
+    };
+    let bytes = xdrs::cxs::encode(&xdrs::cxs::encode(&7u32).unwrap()).unwrap();
+    let index = build_type_def_index(&[]).unwrap();
+    for (ty, value) in [
+        (encoded(ContractType::U32), json!(7)),
+        (encoded(ContractType::Opaque), json!("0x07")),
+    ] {
+        let mut reader = xdrs::cxs::buf_reader::BufReader::new(&bytes);
+        let mut remaining = 1;
+        let decoded =
+            decode_event_spec_value_from_reader(&ty, &mut reader, &index, "field", &mut remaining)
+                .unwrap();
+        assert_eq!((decoded, remaining), (value, 0));
+    }
+}
+
+/// `Wrap<U> { e: Either<U>, o: Option<U> }` with `Either<T> { L(T), R(Vec<T>) }`:
+/// each argument is read in the scope that named it, through a union, and
+/// `Vec<T>` with `T = u8` is bytes, as for `Vec<u8>`.
+#[test]
+fn encodes_and_decodes_nested_generic_types() {
+    let param = |name: &str| ContractType::TypeParam {
+        type_param: spec_string(name),
+    };
+    let mut metadata =
+        sample_single_arg_spec_metadata(generic_type("Wrap", vec![ContractType::U8]));
+    metadata.type_defs = vec![
+        ContractTypeDef::TypeDefStruct {
+            struct_def: ContractStructDef {
+                name: spec_id("Wrap"),
+                type_params: vec![spec_string("U")].try_into().unwrap(),
+                fields: vec![
+                    contract_field("e", generic_type("Either", vec![param("U")])),
+                    contract_field(
+                        "o",
+                        ContractType::Option {
+                            option_inner: Box::new(param("U")),
+                        },
+                    ),
+                ]
+                .try_into()
+                .unwrap(),
+            },
+        },
+        ContractTypeDef::TypeDefUnion {
+            union_def: ContractUnionDef {
+                name: spec_id("Either"),
+                type_params: vec![spec_string("T")].try_into().unwrap(),
+                cases: vec![
+                    ContractUnionCase {
+                        name: spec_string("L"),
+                        discriminant: 0,
+                        case_type: ContractUnionCaseType::UnionCaseTuple {
+                            tuple: vec![param("T")].try_into().unwrap(),
+                        },
+                    },
+                    ContractUnionCase {
+                        name: spec_string("R"),
+                        discriminant: 1,
+                        case_type: ContractUnionCaseType::UnionCaseTuple {
+                            tuple: vec![ContractType::Vector {
+                                vector: ContractVectorType {
+                                    element: Box::new(param("T")),
+                                    max_len: u32::MAX,
+                                },
+                            }]
+                            .try_into()
+                            .unwrap(),
+                        },
+                    },
+                ]
+                .try_into()
+                .unwrap(),
+            },
+        },
+    ];
+    let value = json!({"e": {"case": "R", "value": ["0x0102"]}, "o": 7});
+
+    let encoded = encode_args(
+        &[value.to_string()],
+        Some(&CallMetadata::Spec(metadata.clone())),
+    )
+    .expect("bug: nested generic calldata should encode");
+
+    let expected = [
+        xdrs::cxs::encode(&1i32).unwrap(),
+        xdrs::cxs::encode(&vec![1u8, 2]).unwrap(),
+        xdrs::cxs::encode(&Some(7u32)).unwrap(),
+    ]
+    .concat();
+    assert_eq!(encoded, expected);
+    assert_eq!(decode_spec_arguments(&metadata, &encoded), vec![value]);
+}
+
+/// `L{k}<T> { f: L{k+1}<(T, T)> }` doubles its argument at each step, so
+/// `L0<u8>` written out in full is about 2^17 types. Each value is read
+/// through the arguments in scope, so decoding a thousand of them costs
+/// about a thousand values, not a thousand copies of that type.
+#[test]
+fn decodes_generic_types_without_writing_out_their_instances() {
+    const DEPTH: usize = 17;
+    const VALUES: usize = 1_000;
+    let param = || ContractType::TypeParam {
+        type_param: spec_string("T"),
+    };
+    let type_defs: Vec<_> = (0..=DEPTH)
+        .map(|k| {
+            let f = if k == DEPTH {
+                ContractType::Option {
+                    option_inner: Box::new(param()),
+                }
+            } else {
+                let pair = ContractType::Tuple {
+                    tuple: vec![param(), param()].try_into().unwrap(),
+                };
+                generic_type(&format!("L{}", k + 1), vec![pair])
+            };
+            ContractTypeDef::TypeDefStruct {
+                struct_def: ContractStructDef {
+                    name: spec_id(&format!("L{k}")),
+                    type_params: vec![spec_string("T")].try_into().unwrap(),
+                    fields: vec![contract_field("f", f)].try_into().unwrap(),
+                },
+            }
+        })
+        .collect();
+    let ty = ContractType::Vector {
+        vector: ContractVectorType {
+            element: Box::new(generic_type("L0", vec![ContractType::U8])),
+            max_len: u32::MAX,
+        },
+    };
+    let bytes = xdrs::cxs::encode(&vec![None::<u32>; VALUES]).unwrap();
+    let index = build_type_def_index(&type_defs).unwrap();
+
+    let started = std::time::Instant::now();
+    let value = decode_spec_value(&ty, &bytes, &index).unwrap();
+    // Copying each instance took over a minute.
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let nested = (0..=DEPTH).fold(json!(null), |inner, _| json!({ "f": inner }));
+    assert_eq!(value, json!(vec![nested; VALUES]));
+}
+
 #[test]
 fn encodes_and_decodes_embedded_spec_unions() {
     let metadata = sample_structured_spec_metadata(
@@ -1034,6 +1239,7 @@ fn sample_structured_spec_metadata(
             ContractTypeDef::TypeDefStruct {
                 struct_def: ContractStructDef {
                     name: spec_id("Payload"),
+                    type_params: vec![].try_into().unwrap(),
                     fields: vec![
                         contract_field("count", ContractType::U32),
                         contract_field(
@@ -1070,6 +1276,7 @@ fn sample_structured_spec_metadata(
             ContractTypeDef::TypeDefUnion {
                 union_def: ContractUnionDef {
                     name: spec_id("Envelope"),
+                    type_params: vec![].try_into().unwrap(),
                     cases: vec![
                         ContractUnionCase {
                             name: spec_string("Empty"),
@@ -1107,6 +1314,29 @@ fn sample_structured_spec_metadata(
     }
 }
 
+/// `Operation<T> { nonce: u64, body: Encoded<T> }`.
+fn operation_type_def() -> ContractTypeDef {
+    ContractTypeDef::TypeDefStruct {
+        struct_def: ContractStructDef {
+            name: spec_id("Operation"),
+            type_params: vec![spec_string("T")].try_into().unwrap(),
+            fields: vec![
+                contract_field("nonce", ContractType::U64),
+                contract_field(
+                    "body",
+                    ContractType::Encoded {
+                        encoded_inner: Box::new(ContractType::TypeParam {
+                            type_param: spec_string("T"),
+                        }),
+                    },
+                ),
+            ]
+            .try_into()
+            .unwrap(),
+        },
+    }
+}
+
 fn sample_numeric_name_spec_metadata(return_type: ContractType) -> SpecMethodMetadata {
     SpecMethodMetadata {
         interface_name: "Counter".into(),
@@ -1140,6 +1370,7 @@ fn sample_numeric_name_spec_metadata(return_type: ContractType) -> SpecMethodMet
             ContractTypeDef::TypeDefUnion {
                 union_def: ContractUnionDef {
                     name: spec_id("NumericUnion"),
+                    type_params: vec![].try_into().unwrap(),
                     cases: vec![
                         ContractUnionCase {
                             name: spec_string("1"),
@@ -1209,8 +1440,15 @@ fn decode_spec_arguments(metadata: &SpecMethodMetadata, encoded: &[u8]) -> Vec<s
 }
 
 fn named_type(name: &str) -> ContractType {
+    generic_type(name, vec![])
+}
+
+fn generic_type(name: &str, args: Vec<ContractType>) -> ContractType {
     ContractType::Named {
-        named: spec_id(name),
+        named: ContractNamedType {
+            name: spec_id(name),
+            args: args.try_into().unwrap(),
+        },
     }
 }
 
