@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### hog-devnode 0.1.38-rc.1, protocol 0.72.0 and SDK 0.66.0
+
+The managed runtime is now hog-devnode 0.1.38-rc.1. Tools move to protocol
+crates 0.72.0 and SDK 0.66.0 to match it.
+
+- `thruput node` installs 0.1.38-rc.1 on first start unless it runs offline.
+  A runtime pinned to 0.1.37 or earlier no longer starts, because it uses an
+  earlier protocol. Select 0.1.38-rc.1 with `thruput toolchain use`.
+- New projects pin SDK 0.66.0. It renames `CodeHash` to `ContractHash` and
+  adds the `GetContractHash` syscall, which returns the code hash of the
+  contract at an address.
+- The protocol raises the default maximum bytestring length from 1024 to
+  4096 bytes.
+
 ### Scheduler errors have names
 
 A `retry` or `dropped` transaction status now names its scheduler error, so an
