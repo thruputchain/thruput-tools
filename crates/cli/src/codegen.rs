@@ -2168,6 +2168,12 @@ fn validate_contract_type(
                 &format!("{location} signed-token payload"),
             ),
         },
+        ContractType::Encoded { .. } => Err(CliError::TsBindingsFailed(format!(
+            "{location} uses `Encoded`, which TypeScript bindings do not support yet"
+        ))),
+        ContractType::AnyOf { .. } => Err(CliError::TsBindingsFailed(format!(
+            "{location} uses `AnyOf`, which TypeScript bindings do not support yet"
+        ))),
         _ => Err(CliError::TsBindingsFailed(format!(
             "{location} uses an unsupported contract type"
         ))),
@@ -2585,6 +2591,60 @@ mod tests {
             ),
             "spec literal must carry the signed-token type:\n{output}"
         );
+    }
+
+    /// Generic types, `Encoded` and `AnyOf` get a clear error until the
+    /// bindings support them.
+    #[test]
+    fn rejects_kinds_the_bindings_do_not_support_yet() {
+        let returning = |return_type| {
+            counter_spec_with_methods(
+                vec![ContractSpecMethod {
+                    name: spec_string("get"),
+                    args: vec![].try_into().unwrap(),
+                    return_type,
+                    effect: None,
+                }],
+                false,
+            )
+        };
+        let mut generic = returning(ContractType::U32);
+        generic.type_defs = vec![ContractTypeDef::TypeDefStruct {
+            struct_def: ContractStructDef {
+                name: spec_id("Envelope"),
+                type_params: vec![spec_string("T")].try_into().unwrap(),
+                fields: vec![].try_into().unwrap(),
+            },
+        }]
+        .try_into()
+        .unwrap();
+        let encoded = returning(ContractType::Encoded {
+            encoded_inner: Box::new(ContractType::U32),
+        });
+        let any_of = returning(ContractType::SignedToken {
+            signed_token_payload: Box::new(ContractType::AnyOf {
+                any_of: vec![ContractType::U32, ContractType::U64]
+                    .try_into()
+                    .unwrap(),
+            }),
+        });
+        for (spec, expected) in [
+            (
+                generic,
+                "is generic, and TypeScript bindings do not support",
+            ),
+            (
+                encoded,
+                "uses `Encoded`, which TypeScript bindings do not support",
+            ),
+            (
+                any_of,
+                "uses `AnyOf`, which TypeScript bindings do not support",
+            ),
+        ] {
+            let error = generate_ts_bindings(&spec, "demo.spec.xdr").unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
     }
 
     #[test]
