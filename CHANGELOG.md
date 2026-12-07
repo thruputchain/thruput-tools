@@ -10,6 +10,9 @@ release that writes this format.
 
 - New projects pin SDK 0.67.0, the first release that writes this format.
   Tools move to protocol crates 0.73.0 and SDK 0.67.0 to read it.
+- The counter app pins `@thruputchain/client` 0.31.0, with
+  `@thruputchain/protocol` and `contract-spec` 0.22.0. Its generated bindings
+  use the new spec format, which earlier clients cannot type.
 - The managed runtime is now hog-devnode 0.1.38-rc.2, built on the matching
   protocol. `thruput node` installs it on first start unless it runs offline.
   A runtime pinned to 0.1.38-rc.1 or earlier no longer starts. Select
