@@ -155,7 +155,6 @@ libc = "0.2"
 # the current line so nothing here holds the old one once those move.
 getrandom = "0.4"
 signal-hook = "0.4"
-nix = { version = "0.31", default-features = false, features = ["process"] }
 
 # --- Test support ---
 insta = "1"
