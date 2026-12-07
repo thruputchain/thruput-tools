@@ -9,7 +9,11 @@ mod bounded;
 pub(crate) mod onchain;
 
 /// Canonical TXS/XDR `ContractSpec` schema embedded in RV32 v6 artifacts.
-pub const ARTIFACT_SPEC_SCHEMA_VERSION: u32 = 1;
+///
+/// Taken from the protocol so a `thruput-xdr` bump that changes the
+/// `ContractSpec` layout also changes the version the CLI writes and accepts,
+/// and the protocol's `contractSpec` digest covers it.
+pub const ARTIFACT_SPEC_SCHEMA_VERSION: u32 = thruput_xdr::contract::kRv32ContractSpecSchemaVersion;
 
 /// One registered interface in the contract spec.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -423,7 +427,7 @@ mod tests {
             0,
             64,
             Some(thruput_rv32_artifact::ArtifactSpec {
-                schema_version: 1,
+                schema_version: ARTIFACT_SPEC_SCHEMA_VERSION,
                 bytes: &bytes,
             }),
         )
@@ -670,7 +674,7 @@ mod tests {
                 0,
                 64,
                 Some(thruput_rv32_artifact::ArtifactSpec {
-                    schema_version: 1,
+                    schema_version: ARTIFACT_SPEC_SCHEMA_VERSION,
                     bytes: &bytes,
                 }),
             )

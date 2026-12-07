@@ -112,7 +112,7 @@ fn artifact_with_spec(spec: &thruput_contract_spec::ContractSpec) -> Vec<u8> {
         0,
         65536,
         Some(thruput_rv32_artifact::ArtifactSpec {
-            schema_version: 1,
+            schema_version: thruput_xdr::contract::kRv32ContractSpecSchemaVersion,
             bytes: &bytes,
         }),
     )
