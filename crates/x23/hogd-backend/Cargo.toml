@@ -16,7 +16,14 @@ description = "Shared hogd x23 backend adapters and XDR-to-JSON-RPC mapping for 
 [lints]
 workspace = true
 
+[features]
+test-support = ["dep:async-trait", "dep:rpc_driver"]
+
 [dependencies]
+async-trait = { workspace = true, optional = true }
+rpc_driver = { workspace = true, optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 sha2 = { workspace = true }
 thruput-json-rpc-server = { workspace = true }
 thruput-json-rpc-types = { workspace = true }
@@ -31,5 +38,4 @@ xdr-common = { workspace = true }
 xdrs = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 tokio = { workspace = true }

@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use rpc_driver::{ProgramError, RpcServer, ServiceMap};
+use thruput_hogd_backend::edge_calls::test_support::shape_dispatcher;
 use thruput_json_rpc_server::native::read::NativeSimulationPlane;
 use thruput_json_rpc_types::ContractAddress;
 use thruput_json_rpc_types::hex::HexBytes;
@@ -16,6 +17,7 @@ use thruput_view::{
     ViewGatewayPayload, ViewGatewayResult,
 };
 use thruput_xdr::PROTOCOL_VERSION;
+use thruput_xdr::shape_intro::{ProcedureShapeList, ShapeIntroResult};
 use thruput_xdr::transaction::InvocationFrameOutput;
 use thruput_xdr::view::TransactionViewQuery;
 use tokio::net::TcpListener;
@@ -94,6 +96,13 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
             },
         })
     }
+    async fn viewgateway_intro_shapes(
+        &self,
+        _: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn viewgateway_intro(
         &self,
         _arg0: Protocol,
@@ -166,12 +175,13 @@ async fn start_counting_fake_view_gateway(
         .expect("bug: test ViewGateway should have local addr");
     let views = std::sync::Arc::default();
     let mut services = ServiceMap::new();
-    services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
-        Box::new(FakeViewGateway {
+    services.add_service(shape_dispatcher(
+        ViewGateway_ViewGateway1_Dispatcher::new(Box::new(FakeViewGateway {
             mode,
             views: std::sync::Arc::clone(&views),
-        }),
-    )));
+        })),
+        mode != FakeViewGatewayMode::IntroRejected,
+    ));
     let server = RpcServer::new(listener, services);
     let handle = server.start().await;
     (addr, handle, views)

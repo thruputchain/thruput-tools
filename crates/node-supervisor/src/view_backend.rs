@@ -3,6 +3,7 @@
 use std::{fmt, net::SocketAddr, time::Duration, time::SystemTime};
 
 use async_trait::async_trait;
+use thruput_hogd_backend::edge_calls::{VIEW_GATEWAY_PROGRAM, shapes_for};
 use thruput_hogd_backend::{intro, view as shared_view};
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError};
 use thruput_json_rpc_types::protocol_token::protocol_from_text;
@@ -81,21 +82,26 @@ impl HogdDevViewBackend {
         .await
         .map_err(|source| NodeSupervisorError::ViewGatewayConnect { endpoint, source })?;
 
-        let protocol = protocol_from_text(protocol_version)?;
-        let intro_outcome = client.viewgateway_intro(&protocol).await.map_err(|e| {
-            NodeSupervisorError::ViewGatewayRpc {
-                op: "viewgateway_intro",
-                error: e.to_string(),
-            }
-        })?;
-        let intro = intro::view_gateway(intro_outcome);
-        if !intro.accepted() {
-            return Err(NodeSupervisorError::intro_rejected(
-                intro,
-                protocol_version,
-                expected_protocol,
-            ));
-        }
+        crate::shape_intro::negotiate(
+            "ViewGateway",
+            VIEW_GATEWAY_PROGRAM,
+            client
+                .viewgateway_intro_shapes(&shapes_for(VIEW_GATEWAY_PROGRAM))
+                .await,
+            protocol_version,
+            expected_protocol,
+            async {
+                let protocol = protocol_from_text(protocol_version)?;
+                let intro_outcome = client.viewgateway_intro(&protocol).await.map_err(|e| {
+                    NodeSupervisorError::ViewGatewayRpc {
+                        op: "viewgateway_intro",
+                        error: e.to_string(),
+                    }
+                })?;
+                Ok(intro::view_gateway(intro_outcome))
+            },
+        )
+        .await?;
 
         Ok(Self::Gateway {
             client,

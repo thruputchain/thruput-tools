@@ -9,7 +9,7 @@ use std::{
 
 use rpc_driver::{CanceledCallPolicy, ConnectionConfig, RpcSender};
 use thruput_db_gateway::DbGateway_DbGateway1_Client;
-use thruput_hogd_backend::{IntroOutcome, ShapeCheck, intro};
+use thruput_hogd_backend::{IntroOutcome, intro};
 use thruput_indexer::IndexerBlockExplorer_IndexerBlockExplorer1_Client;
 use thruput_json_rpc_types::protocol_token::{protocol_from_text, protocol_text};
 use thruput_node_rpc::sched_gateway::{
@@ -577,22 +577,10 @@ impl ShapeIntro {
             Err(rpc_driver::RpcError::InvalidProcedure) => return Self::Unsupported,
             Err(source) => return Self::Failed(source),
         };
-        match intro::shape_intro(program, GATEWAY_PROGRAM_VERSION, answer) {
-            ShapeCheck::Accepted => Self::Accepted,
-            ShapeCheck::Mismatched(reports) if reports.is_empty() => Self::Rejected(format!(
-                "{service} shape intro mismatch without a named procedure"
-            )),
-            ShapeCheck::Mismatched(reports) => Self::Rejected(format!(
-                "{service} shape intro mismatch: {}",
-                reports
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            )),
-            ShapeCheck::Unknown(code) => Self::Rejected(format!(
-                "{service} shape intro answered unknown outcome {code}"
-            )),
+        match intro::shape_intro(program, GATEWAY_PROGRAM_VERSION, answer).rejection_reason(service)
+        {
+            Some(reason) => Self::Rejected(reason),
+            None => Self::Accepted,
         }
     }
 

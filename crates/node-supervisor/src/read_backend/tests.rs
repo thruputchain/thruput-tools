@@ -10,6 +10,7 @@ use thruput_db_gateway::{
     DbGateway_DbGateway1, DbGateway_DbGateway1_Client, DbGateway_DbGateway1_Dispatcher,
     DbGatewayIntroOutcome, DbGatewayItemResult, DbGatewayPayload, DbGatewayResult,
 };
+use thruput_hogd_backend::edge_calls::test_support::shape_dispatcher;
 use thruput_indexer::{
     AddressTransactionQuery, EventPage as IdxEventPage, EventPageResult,
     IndexerBlockExplorer_IndexerBlockExplorer1, IndexerBlockExplorer_IndexerBlockExplorer1_Client,
@@ -20,6 +21,7 @@ use thruput_indexer::{
 use thruput_json_rpc_server::native::read::{NativeStatePlane, StateKey};
 use thruput_json_rpc_server::native::transaction::NativeTransactionReadPlane;
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError};
+use thruput_xdr::shape_intro::{ProcedureShapeList, ShapeIntroResult};
 
 use thruput_json_rpc_types::protocol_token::protocol_text;
 use thruput_json_rpc_types::{
@@ -89,6 +91,13 @@ struct FakeScheduler {
 
 #[allow(refining_impl_trait)]
 impl SchedGateway_SchedGateway1 for FakeScheduler {
+    async fn schedgateway_intro_shapes(
+        &self,
+        _: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn schedgateway_intro(
         &self,
         _protocol: Protocol,
@@ -191,12 +200,14 @@ async fn start_counting_fake_scheduler(
         .expect("bug: test scheduler should have local addr");
     let lookups = Arc::new(AtomicUsize::new(0));
     let mut services = ServiceMap::new();
-    services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
-        Box::new(FakeScheduler {
+    let shapes_available = !matches!(mode, FakeSchedulerMode::RpcFail);
+    services.add_service(shape_dispatcher(
+        SchedGateway_SchedGateway1_Dispatcher::new(Box::new(FakeScheduler {
             mode,
             lookups: lookups.clone(),
-        }),
-    )));
+        })),
+        shapes_available,
+    ));
     let server = RpcServer::new(listener, services);
     let handle = server.start().await;
     (addr, handle, lookups)
@@ -251,6 +262,13 @@ impl FakeIndexer {
 
 #[allow(refining_impl_trait)]
 impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
+    async fn indexer_block_explorer_intro_shapes(
+        &self,
+        _: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn indexer_block_explorer_intro(
         &self,
         _arg0: Protocol,
@@ -394,10 +412,11 @@ async fn start_fake_indexer(
         .local_addr()
         .expect("bug: test indexer should have local addr");
     let mut services = ServiceMap::new();
-    services.add_service(Box::new(
+    services.add_service(shape_dispatcher(
         IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(FakeIndexer::new(
             mode,
         ))),
+        mode != FakeIndexerMode::RpcFail,
     ));
     let server = RpcServer::new(listener, services);
     let handle = server.start().await;
@@ -448,6 +467,13 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
             error: thruput_node_rpc::RPCError::kRPCUnimplemented,
         })
     }
+    async fn dbgateway_intro_shapes(
+        &self,
+        _: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn dbgateway_intro(
         &self,
         _arg0: Protocol,
@@ -550,12 +576,13 @@ async fn start_recording_fake_db_gateway(
         .expect("bug: test DbGateway should have local addr");
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut services = ServiceMap::new();
-    services.add_service(Box::new(DbGateway_DbGateway1_Dispatcher::new(Box::new(
-        FakeDbGateway {
+    services.add_service(shape_dispatcher(
+        DbGateway_DbGateway1_Dispatcher::new(Box::new(FakeDbGateway {
             mode,
             requests: Arc::clone(&requests),
-        },
-    ))));
+        })),
+        mode != FakeDbGatewayMode::RpcFail,
+    ));
     let server = RpcServer::new(listener, services);
     let handle = server.start().await;
     (addr, handle, requests)

@@ -1128,7 +1128,7 @@ exec "$THRUPUT_UI_REAL_DEVNODE" "$@"
         .env_remove("RUST_LOG");
     match mode {
         "failure" => {
-            command.args(["--hogd-protocol", "hogp/wrong"]);
+            command.env("THRUPUT_FAKE_HOGD_DEV_MODE", "shape-mismatch");
         }
         "verbose" => {
             command.arg("--verbose");

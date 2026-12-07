@@ -19,6 +19,7 @@ mod read_backend;
 mod request_deadline;
 mod rpc_backend;
 pub mod server;
+mod shape_intro;
 mod stub_backend;
 mod submit_batcher;
 mod view_backend;

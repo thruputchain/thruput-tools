@@ -230,7 +230,7 @@ fn runtime_identity_rejects_non_bootstrap_network() {
         parse_readiness_line("hogd-dev", &line).expect("bug: readiness should parse");
     readiness.network_hash = thruput_json_rpc_types::NetworkHashText::from([0xff; 32]);
 
-    let err = validate_runtime_identity(&readiness, "hogp/test00000000000", &[0; 32].into())
+    let err = validate_runtime_identity(&readiness, &[0; 32].into())
         .expect_err("bug: a non-bootstrap network should fail closed");
     assert!(matches!(
         err,
@@ -252,30 +252,12 @@ fn configured_network_hash_reaches_bootstrap_and_readiness_validation() {
         let line = manifest_readiness_line(MANIFEST_SCHEDULER_ENDPOINTS, r"[]");
         let mut readiness = parse_readiness_line("hogd-dev", &line).unwrap();
         readiness.network_hash = network_hash.clone();
-        validate_runtime_identity(&readiness, "hogp/test00000000000", &network_hash).unwrap();
+        validate_runtime_identity(&readiness, &network_hash).unwrap();
         assert!(matches!(
-            validate_runtime_identity(&readiness, "hogp/test00000000000", &[0xff; 32].into()),
+            validate_runtime_identity(&readiness, &[0xff; 32].into()),
             Err(NodeSupervisorError::RuntimeNetworkHashMismatch { .. })
         ));
-        assert!(matches!(
-            validate_runtime_identity(&readiness, "hogp/expected0000000", &network_hash),
-            Err(NodeSupervisorError::RuntimeProtocolMismatch { .. })
-        ));
     }
-}
-
-#[test]
-fn runtime_identity_rejects_protocol_mismatch() {
-    let line = manifest_readiness_line(MANIFEST_SCHEDULER_ENDPOINTS, r"[]");
-    let readiness = parse_readiness_line("hogd-dev", &line).expect("bug: readiness should parse");
-
-    let err = validate_runtime_identity(&readiness, "hogp/expected0000000", &[0; 32].into())
-        .expect_err("bug: a protocol mismatch should fail closed");
-    assert!(matches!(
-        err,
-        NodeSupervisorError::RuntimeProtocolMismatch { expected, observed }
-            if expected == "hogp/expected0000000" && observed.as_deref() == Some("hogp/test00000000000")
-    ));
 }
 
 #[test]

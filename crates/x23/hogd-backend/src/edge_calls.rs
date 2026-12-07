@@ -1,6 +1,6 @@
-//! The procedures this gateway calls on hogd, and their shape digests.
+//! The procedures the gateway and node supervisor call on hogd, and their shape digests.
 //!
-//! `edge-calls.json` lists every procedure the gateway binary calls on the
+//! `edge-calls.json` lists every procedure these clients call on the
 //! four hogd gateway programs. The release publishes the same file, so
 //! packaging compares exactly the digests the gateway checks at intro.
 
@@ -10,24 +10,24 @@ use serde::Deserialize;
 use thruput_xdr::program_digests;
 use thruput_xdr::shape_intro::{ProcedureShape, ProcedureShapeList};
 
-pub(crate) const SCHED_GATEWAY_PROGRAM: u32 = 0x7ee7_aaaa;
-pub(crate) const INDEXER_BLOCK_EXPLORER_PROGRAM: u32 = 0x4321_aaaa;
-pub(crate) const DB_GATEWAY_PROGRAM: u32 = 0x4442_4757;
-pub(crate) const VIEW_GATEWAY_PROGRAM: u32 = 0x5647_5759;
+pub const SCHED_GATEWAY_PROGRAM: u32 = 0x7ee7_aaaa;
+pub const INDEXER_BLOCK_EXPLORER_PROGRAM: u32 = 0x4321_aaaa;
+pub const DB_GATEWAY_PROGRAM: u32 = 0x4442_4757;
+pub const VIEW_GATEWAY_PROGRAM: u32 = 0x5647_5759;
 /// All four gateway programs serve version 1.
-pub(crate) const GATEWAY_PROGRAM_VERSION: u32 = 1;
+pub const GATEWAY_PROGRAM_VERSION: u32 = 1;
 
 const FORMAT: &str = "thruput-edge-calls-v1";
 const EDGE_CALLS_JSON: &str = include_str!("../edge-calls.json");
 
-/// One procedure the gateway calls on hogd.
+/// One procedure these clients call on hogd.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct EdgeCall {
-    pub(crate) program: u32,
-    pub(crate) version: u32,
-    pub(crate) procedure: u32,
-    pub(crate) name: String,
+pub struct EdgeCall {
+    pub program: u32,
+    pub version: u32,
+    pub procedure: u32,
+    pub name: String,
 }
 
 #[derive(Deserialize)]
@@ -47,14 +47,14 @@ static EDGE_CALLS: LazyLock<Vec<EdgeCall>> = LazyLock::new(|| {
     file.calls
 });
 
-/// Every procedure the gateway calls on the four hogd gateway programs.
-pub(crate) fn edge_calls() -> &'static [EdgeCall] {
+/// Every procedure these clients call on the four hogd gateway programs.
+pub fn edge_calls() -> &'static [EdgeCall] {
     &EDGE_CALLS
 }
 
 /// The `(procedure, digest)` pairs this build sends in `program`'s shape
 /// intro: every listed call on that program, with this build's digests.
-pub(crate) fn shapes_for(program: u32) -> ProcedureShapeList {
+pub fn shapes_for(program: u32) -> ProcedureShapeList {
     edge_calls()
         .iter()
         .filter(|call| call.program == program)
@@ -72,8 +72,8 @@ pub(crate) fn shapes_for(program: u32) -> ProcedureShapeList {
 }
 
 /// Fakes for the hogd gateway programs.
-#[cfg(test)]
-pub(crate) mod test_support {
+#[cfg(feature = "test-support")]
+pub mod test_support {
     use rpc_driver::{ProgVers, ProgramError, RpcError, RpcHandler};
     use thruput_xdr::program_digests;
     use thruput_xdr::shape_intro::ShapeIntroResult;
@@ -81,7 +81,7 @@ pub(crate) mod test_support {
     /// The shape intro of a fake that models a hogd without it. Register the
     /// fake through [`without_shape_intro`], so the gateway gets the
     /// `PROC_UNAVAIL` such a hogd answers and this is never reached.
-    pub(crate) fn predates_shape_intro() -> Result<ShapeIntroResult, ProgramError> {
+    pub fn predates_shape_intro() -> Result<ShapeIntroResult, ProgramError> {
         Err(ProgramError::msg(
             "bug: this fake predates the shape intro; register it through without_shape_intro",
         ))
@@ -89,10 +89,20 @@ pub(crate) mod test_support {
 
     /// Serve `dispatcher` as a hogd that predates the shape intro: its
     /// `*_intro_shapes` procedure answers `PROC_UNAVAIL`.
-    pub(crate) fn without_shape_intro(
-        dispatcher: impl RpcHandler + 'static,
-    ) -> Box<dyn RpcHandler> {
+    pub fn without_shape_intro(dispatcher: impl RpcHandler + 'static) -> Box<dyn RpcHandler> {
         Box::new(WithoutShapeIntro(Box::new(dispatcher)))
+    }
+
+    /// Register a fake with the shape procedure enabled or absent on the wire.
+    pub fn shape_dispatcher(
+        dispatcher: impl RpcHandler + 'static,
+        available: bool,
+    ) -> Box<dyn RpcHandler> {
+        if available {
+            Box::new(dispatcher)
+        } else {
+            without_shape_intro(dispatcher)
+        }
     }
 
     struct WithoutShapeIntro(Box<dyn RpcHandler>);
@@ -182,7 +192,13 @@ mod tests {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         collect_sources(&manifest.join("src"), &mut files);
-        collect_sources(&manifest.join("../json-rpc-server/src"), &mut files);
+        for dir in [
+            "../../json-rpc/json-rpc-gateway/src",
+            "../../json-rpc/json-rpc-server/src",
+            "../../node-supervisor/src",
+        ] {
+            collect_sources(&manifest.join(dir), &mut files);
+        }
         assert!(!files.is_empty());
 
         let mut missing = BTreeSet::new();

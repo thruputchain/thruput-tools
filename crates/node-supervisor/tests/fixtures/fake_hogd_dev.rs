@@ -20,6 +20,7 @@ use thruput_db_gateway::{
     DbGateway_DbGateway1, DbGateway_DbGateway1_Dispatcher, DbGatewayIntroOutcome,
     DbGatewayItemResult, DbGatewayPayload, DbGatewayResult,
 };
+use thruput_hogd_backend::edge_calls::test_support::shape_dispatcher;
 use thruput_indexer::{
     AddressTransactionQuery, EventPage, EventPageResult, EventQuery,
     IndexerBlockExplorer_IndexerBlockExplorer1,
@@ -45,6 +46,7 @@ use thruput_xdr::genesis::GenesisConfiguration;
 use thruput_xdr::header::{ProposalContext, ProposalHeader};
 use thruput_xdr::network::ProtocolCommit;
 use thruput_xdr::network_config::NetworkConfig;
+use thruput_xdr::shape_intro::{ProcedureShapeList, ShapeIntroResult};
 use thruput_xdr::storage_item::WireStorageItem;
 use thruput_xdr::transaction::{
     OptSignedTransactionBatch, SignedTransactionHashBatch, TransactionHash, TransactionHashBatch,
@@ -125,9 +127,13 @@ extern "C" fn handle_sigterm(_: i32) {
     TERMINATED.store(true, Ordering::SeqCst);
 }
 
+const DIFFERENT_PROTOCOL_SHAPES: &str = "different-protocol-shapes";
+const DIFFERENT_PROTOCOL_LEGACY: &str = "different-protocol-legacy";
+const SHAPE_MISMATCH: &str = "shape-mismatch";
+
 fn main() {
     match env::var(MODE_ENV).as_deref() {
-        Ok("ready") => run_ready(),
+        Ok("ready" | DIFFERENT_PROTOCOL_LEGACY | SHAPE_MISMATCH) => run_ready(),
         Ok("dead-scheduler") => run_dead_scheduler(),
         Ok("scheduler-get-tip-error") => run_ready_with_scheduler(FakeSchedulerMode::GetTipError),
         Ok("dead-scheduler-gateway") => run_dead_scheduler_gateway(),
@@ -194,22 +200,14 @@ fn main() {
             }
         }
         Ok("timeout-record-term-ignore") => run_record_term_then_ignore(),
-        Ok("oversized-readiness") => {
-            io::stdout()
-                .write_all(&vec![b'x'; 70_000])
-                .expect("bug: fake child stdout should be writable");
-            io::stdout()
-                .flush()
-                .expect("bug: fake child stdout should flush");
-            loop {
-                thread::sleep(Duration::from_mins(1));
-            }
-        }
+        Ok("oversized-readiness") => run_oversized_readiness(),
         Ok("exit-7") => process::exit(7),
         Ok("hang") => loop {
             thread::sleep(Duration::from_mins(1));
         },
-        Ok("ready-with-indexer") => run_with_indexer(FakeIndexerMode::Normal),
+        Ok("ready-with-indexer" | DIFFERENT_PROTOCOL_SHAPES) => {
+            run_with_indexer(FakeIndexerMode::Normal);
+        }
         Ok("ready-with-indexer-no-gateway") => run_with_indexer_no_gateway(FakeIndexerMode::Normal),
         Ok("ready-with-gateway") => run_with_db_gateway_no_indexer(FakeDbGatewayMode::Normal),
         Ok("indexer-connect-fail") => run_indexer_connect_fail(),
@@ -225,6 +223,18 @@ fn main() {
             FakeDbGatewayMode::IntroRejected,
         ),
         _ => {}
+    }
+}
+
+fn run_oversized_readiness() -> ! {
+    io::stdout()
+        .write_all(&vec![b'x'; 70_000])
+        .expect("bug: fake child stdout should be writable");
+    io::stdout()
+        .flush()
+        .expect("bug: fake child stdout should flush");
+    loop {
+        thread::sleep(Duration::from_mins(1));
     }
 }
 
@@ -260,6 +270,13 @@ fn run_ready_ignore_term_helper() {
     println!("ready");
     io::stdout().flush().expect("bug: helper readiness flush");
     run_ignore_term_loop();
+}
+
+fn fake_protocol() -> ProtocolCommit {
+    match env::var(MODE_ENV).as_deref() {
+        Ok(DIFFERENT_PROTOCOL_SHAPES | DIFFERENT_PROTOCOL_LEGACY) => *b"hogp/different000000",
+        _ => PROTOCOL_VERSION,
+    }
 }
 
 fn run_ready() {
@@ -651,7 +668,7 @@ fn runtime_manifest(endpoints: &Value, config: &FakeStartupConfig) -> Value {
         "kind": "hogd-dev-runtime",
         "chainState": "fresh",
         "networkHash": config.network_hash,
-        "protocol": protocol_text(&PROTOCOL_VERSION),
+        "protocol": protocol_text(&fake_protocol()),
         "producer": Value::Object(producer),
         "endpoints": endpoints,
         "bootstrapAccounts": config.accounts,
@@ -783,9 +800,11 @@ fn start_fake_scheduler(mode: FakeSchedulerMode) -> FakeSchedulerRuntime {
         let server = RpcServer::new(listener, services);
         let _server_handle = server.start().await;
         let mut gateway_services = ServiceMap::new();
-        gateway_services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
-            Box::new(FakeSchedulerGateway(scheduler)),
-        )));
+        gateway_services.add_service(shape_dispatcher(
+            SchedGateway_SchedGateway1_Dispatcher::new(Box::new(FakeSchedulerGateway(scheduler))),
+            mode != FakeSchedulerMode::GatewayIntroRejected
+                && env::var(MODE_ENV).as_deref() != Ok(DIFFERENT_PROTOCOL_LEGACY),
+        ));
         let gateway_server = RpcServer::new(gateway_listener, gateway_services);
         let _gateway_server_handle = gateway_server.start().await;
         (addr, gateway_addr)
@@ -1277,11 +1296,33 @@ struct FakeSchedulerGateway(FakeScheduler);
 
 #[allow(refining_impl_trait)]
 impl SchedGateway_SchedGateway1 for FakeSchedulerGateway {
+    async fn schedgateway_intro_shapes(
+        &self,
+        shapes: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        if env::var(MODE_ENV).as_deref() == Ok(SHAPE_MISMATCH) {
+            let tip = shapes
+                .iter()
+                .find(|s| s.procedure == 2)
+                .expect("bug: scheduler intro includes get_tip");
+            return Ok(ShapeIntroResult::SHAPE_INTRO_MISMATCHED {
+                mismatches: vec![thruput_xdr::shape_intro::ShapeMismatch {
+                    procedure: tip.procedure,
+                    client_digest: tip.digest,
+                    server_digest: Some([0xab; 32]),
+                }]
+                .try_into()
+                .expect("bug: one mismatch fits"),
+            });
+        }
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn schedgateway_intro(
         &self,
-        _protocol: ProtocolCommit,
+        protocol: ProtocolCommit,
     ) -> Result<SchedGatewayIntroOutcome, ProgramError> {
-        if self.0.mode == FakeSchedulerMode::GatewayIntroRejected {
+        if self.0.mode == FakeSchedulerMode::GatewayIntroRejected || protocol != fake_protocol() {
             Ok(SchedGatewayIntroOutcome::SchedGatewayIntroMismatchedProtocol)
         } else {
             Ok(SchedGatewayIntroOutcome::SchedGatewayIntroSuccess)
@@ -1398,9 +1439,10 @@ fn start_fake_db_gateway(
             .local_addr()
             .expect("bug: fake DbGateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(DbGateway_DbGateway1_Dispatcher::new(Box::new(
-            FakeDbGateway { mode, tip },
-        ))));
+        services.add_service(shape_dispatcher(
+            DbGateway_DbGateway1_Dispatcher::new(Box::new(FakeDbGateway { mode, tip })),
+            mode == FakeDbGatewayMode::Normal,
+        ));
         let server = RpcServer::new(listener, services);
         let _server_handle = server.start().await;
         addr
@@ -1457,11 +1499,21 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
             },
         })
     }
+    async fn dbgateway_intro_shapes(
+        &self,
+        _: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn dbgateway_intro(
         &self,
-        _arg0: ProtocolCommit,
+        protocol: ProtocolCommit,
     ) -> Result<DbGatewayIntroOutcome, ProgramError> {
         match self.mode {
+            FakeDbGatewayMode::Normal if protocol != fake_protocol() => {
+                return Ok(DbGatewayIntroOutcome::DbGatewayIntroMismatchedProtocol);
+            }
             FakeDbGatewayMode::Normal => {}
             FakeDbGatewayMode::RpcFail => return Err(ProgramError::msg("fake DbGateway rpc-fail")),
             FakeDbGatewayMode::IntroRejected => {
@@ -1525,10 +1577,14 @@ fn start_fake_indexer(mode: FakeIndexerMode) -> FakeIndexerRuntime {
             .local_addr()
             .expect("bug: fake indexer should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(
+        services.add_service(shape_dispatcher(
             IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(FakeIndexer::new(
                 mode,
             ))),
+            !matches!(
+                mode,
+                FakeIndexerMode::IntroRejected | FakeIndexerMode::RpcFail
+            ),
         ));
         let server = RpcServer::new(listener, services);
         let _server_handle = server.start().await;
@@ -1576,14 +1632,21 @@ impl FakeIndexer {
 #[allow(refining_impl_trait)]
 impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
     #[tracing::instrument(skip_all)]
+    async fn indexer_block_explorer_intro_shapes(
+        &self,
+        _: ProcedureShapeList,
+    ) -> Result<ShapeIntroResult, ProgramError> {
+        Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED)
+    }
+
     async fn indexer_block_explorer_intro(
         &self,
-        _arg0: ProtocolCommit,
+        protocol: ProtocolCommit,
     ) -> Result<IndexerBlockExplorerIntroOutcome, ProgramError> {
         if self.mode == FakeIndexerMode::RpcFail {
             return Err(ProgramError::msg("fake indexer rpc-fail mode"));
         }
-        if self.mode == FakeIndexerMode::IntroRejected {
+        if self.mode == FakeIndexerMode::IntroRejected || protocol != fake_protocol() {
             return Ok(IndexerBlockExplorerIntroOutcome::IntroMismatchedProtocol);
         }
         // RuntimeRpcFail: intro succeeds, data-plane RPCs fail.

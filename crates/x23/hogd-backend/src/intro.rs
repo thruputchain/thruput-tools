@@ -228,6 +228,29 @@ pub enum ShapeCheck {
     Unknown(i32),
 }
 
+impl ShapeCheck {
+    /// Explain a rejected shape intro, including every reported procedure.
+    pub fn rejection_reason(&self, service: &str) -> Option<String> {
+        match self {
+            Self::Accepted => None,
+            Self::Mismatched(reports) if reports.is_empty() => Some(format!(
+                "{service} shape intro mismatch without a named procedure"
+            )),
+            Self::Mismatched(reports) => Some(format!(
+                "{service} shape intro mismatch: {}",
+                reports
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )),
+            Self::Unknown(code) => Some(format!(
+                "{service} shape intro answered unknown outcome {code}"
+            )),
+        }
+    }
+}
+
 /// Classify a `*_intro_shapes` answer from the service serving `program` at
 /// `version`, naming each mismatched procedure from this build's protocol.
 pub fn shape_intro(program: u32, version: u32, result: ShapeIntroResult) -> ShapeCheck {
