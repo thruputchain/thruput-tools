@@ -1304,6 +1304,7 @@ async fn probe_optional_backend<C: Clone, O>(
     match probe_intro {
         ProbeIntro::Shape(ShapeIntro::Accepted) => ok_probe(),
         ProbeIntro::Shape(ShapeIntro::Rejected(reason)) => {
+            *target.slot.write().await = None;
             failed_probe(format!("{} intro rejected: {reason}", names.service))
         }
         ProbeIntro::Shape(ShapeIntro::Failed(err)) => {
@@ -4038,7 +4039,10 @@ mod tests {
             Arc::new(RwLock::new(None)),
             Arc::new(RwLock::new(Some(view_gateway))),
             Arc::new(RwLock::new(None)),
-            Arc::new(GatewayConfig::default()),
+            Arc::new(GatewayConfig {
+                view_gateway_address: Some(addr.to_string()),
+                ..GatewayConfig::default()
+            }),
             GatewayMetrics::for_tests(),
         );
         let mut timeout_streak = 0;
@@ -4068,7 +4072,17 @@ mod tests {
             error.contains("ViewGateway shape intro mismatch: viewgateway_view (procedure 1)"),
             "{error}"
         );
-        // A shape mismatch is a protocol answer, not a dead connection.
-        assert!(ctx.view_gateway.read().await.is_some());
+        let backend = GatewayBackend::new(Arc::new(ctx));
+        let result = backend
+            .simulate(
+                RpcRequestContext::unbounded(),
+                lifecycle_simulation_request(),
+                1_000,
+            )
+            .await;
+        assert!(
+            matches!(&result, Err(RpcServerError::BackendUnavailable(reason)) if reason == "view_gateway not connected"),
+            "{result:?}"
+        );
     }
 }
