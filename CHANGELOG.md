@@ -8,6 +8,8 @@ The CLI reads the contract spec format that records generic types, so a
 `SignedOp` contract's spec names its request and grant types. Build with an SDK
 release that writes this format.
 
+- New projects pin SDK 0.67.0, the first release that writes this format.
+  Tools move to protocol crates 0.73.0 and SDK 0.67.0 to read it.
 - `thruput build` reads raw spec format 6 and writes the finalized spec section
   `thruputspecv3`. The artifact's embedded spec schema is now 2. `thruput
   inspect` reports a contract deployed with schema 1 as `unsupportedSchema`
