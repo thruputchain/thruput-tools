@@ -6,9 +6,10 @@ use thruput_json_rpc_types::hex::{FixedHexError, decode_fixed_hex, prefixed_hex}
 
 use serde_json::Value;
 use thruput_contract_spec::{
-    ContractArrayType, ContractEnumDef, ContractExceptionType, ContractField, ContractSpecId,
-    ContractSpecMethod, ContractSpecString, ContractStructDef, ContractType, ContractTypeDef,
-    ContractUnionCase, ContractUnionCaseType, ContractUnionDef, ContractVectorType,
+    ContractArrayType, ContractEnumDef, ContractExceptionType, ContractField, ContractNamedType,
+    ContractSpecId, ContractSpecMethod, ContractSpecString, ContractStructDef, ContractType,
+    ContractTypeDef, ContractUnionCase, ContractUnionCaseType, ContractUnionDef,
+    ContractVectorType,
 };
 use thruput_xdr::contract::ContractEntrypointID;
 use thruput_xdr::types::{ContractAddress, Ed25519PublicKey, SHA256Hash};
@@ -296,7 +297,9 @@ pub fn decode_abort_payload(
     payload: &[u8],
 ) -> Result<DecodedAbort, AbortDecodeError> {
     let exception = match ty {
-        ContractType::Named { named } => spec_string_text(&named.declared).ok().map(str::to_owned),
+        ContractType::Named { named } => spec_string_text(&named.name.declared)
+            .ok()
+            .map(str::to_owned),
         _ => None,
     };
     let bad_decode = |detail: String| AbortDecodeError::BadDecode {
@@ -381,6 +384,10 @@ pub fn spec_string_text(value: &ContractSpecString) -> Result<&str, Error> {
 }
 
 /// Build an index of named embedded type definitions.
+///
+/// The codec checks only what the values it reads reach. Check a spec read
+/// from untrusted bytes with `thruput_spec_tool::check_spec_types` first, as
+/// the CLI does.
 pub fn build_type_def_index(type_defs: &[ContractTypeDef]) -> Result<TypeDefIndex<'_>, Error> {
     let mut index = BTreeMap::new();
 
@@ -427,7 +434,7 @@ pub fn decode_spec_value_from_reader(
     decode_spec_value_from_reader_with_policy(
         ty,
         reader,
-        type_defs,
+        Types::new(type_defs),
         path,
         &mut DecodePolicy {
             strict_enums: false,
@@ -447,7 +454,7 @@ pub fn decode_event_spec_value_from_reader(
     decode_spec_value_from_reader_with_policy(
         ty,
         reader,
-        type_defs,
+        Types::new(type_defs),
         path,
         &mut DecodePolicy {
             strict_enums: true,
@@ -464,18 +471,21 @@ struct DecodePolicy<'a> {
 fn decode_spec_value_from_reader_with_policy(
     ty: &ContractType,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
-    if let ContractType::Option { option_inner } = ty {
-        return decode_option_value_from_reader(
-            option_inner.as_ref(),
-            reader,
-            type_defs,
-            path,
-            policy,
-        );
+    let (ty, types) = types.resolve(ty)?;
+    // An option and an encoded value are each one value: the one inside, or
+    // what stands in for it. Each charges for that value only.
+    match ty {
+        ContractType::Option { option_inner } => {
+            return decode_option_value_from_reader(option_inner, reader, types, path, policy);
+        }
+        ContractType::Encoded { encoded_inner } => {
+            return decode_encoded_value_from_reader(encoded_inner, reader, types, path, policy);
+        }
+        _ => {}
     }
     charge_decoded_values(policy, path, 1)?;
     if let Some(decoded) = decode_spec_scalar_value_from_reader(ty, reader, path) {
@@ -484,7 +494,7 @@ fn decode_spec_value_from_reader_with_policy(
 
     match ty {
         ContractType::Vector { vector } => {
-            decode_vector_value_from_reader(vector, reader, type_defs, path, policy)
+            decode_vector_value_from_reader(vector, reader, types, path, policy)
         }
         ContractType::Tuple { tuple } => {
             ensure_decoded_values(policy, path, tuple.len())?;
@@ -493,7 +503,7 @@ fn decode_spec_value_from_reader_with_policy(
                 values.push(decode_spec_value_from_reader_with_policy(
                     item,
                     reader,
-                    type_defs,
+                    types,
                     &index_path(path, index),
                     policy,
                 )?);
@@ -501,10 +511,10 @@ fn decode_spec_value_from_reader_with_policy(
             Ok(Value::Array(values))
         }
         ContractType::Named { named } => {
-            decode_named_value_from_reader(named, reader, type_defs, path, policy)
+            decode_named_value_from_reader(named, reader, types, path, policy)
         }
         ContractType::Array { array } => {
-            decode_array_value_from_reader(array, reader, type_defs, path, policy)
+            decode_array_value_from_reader(array, reader, types, path, policy)
         }
         _ => Err(Error::SpecFailed(
             "contract spec contains an unsupported contract type".into(),
@@ -555,12 +565,13 @@ fn encode_spec_typed_args(
     }
 
     let type_defs = build_type_def_index(&metadata.type_defs)?;
+    let types = Types::new(&type_defs);
     let mut encoded = Vec::new();
 
     for (index, (arg, field)) in args.iter().zip(metadata.method.args.iter()).enumerate() {
         let field_name = spec_string_text(&field.name)?;
         let path = format!("argument {} (`{field_name}`)", index + 1);
-        encoded.extend(encode_cli_spec_value(&field.ty, arg, &type_defs, &path)?);
+        encoded.extend(encode_cli_spec_value(&field.ty, arg, types, &path)?);
     }
 
     Ok(encoded)
@@ -600,25 +611,113 @@ fn spec_type_def_id(type_def: &ContractTypeDef) -> Result<&ContractSpecId, Error
     }
 }
 
-fn resolve_named_type_def<'a>(
-    named: &ContractSpecId,
-    type_defs: &'a TypeDefIndex<'a>,
-) -> Result<&'a ContractTypeDef, Error> {
-    match type_defs.get(named).copied() {
-        Some(type_def) => Ok(type_def),
-        None => Err(Error::SpecFailed(format!(
-            "contract spec is missing `{}`",
-            spec_id_text(named)?
-        ))),
+/// The definitions a spec declares, and the type arguments in scope while a
+/// generic type's fields are encoded or decoded.
+#[derive(Clone, Copy)]
+struct Types<'a> {
+    defs: &'a TypeDefIndex<'a>,
+    scope: Option<&'a Scope<'a>>,
+}
+
+/// One generic instance's type arguments. An argument is read in the scope
+/// that named it, so nothing is copied, and the work follows the values
+/// rather than the size of the instance, which type arguments can make far
+/// larger than the spec.
+struct Scope<'a> {
+    params: &'a [ContractSpecString],
+    args: &'a [ContractType],
+    outer: Types<'a>,
+}
+
+impl<'a> Types<'a> {
+    fn new(defs: &'a TypeDefIndex<'a>) -> Self {
+        Self { defs, scope: None }
+    }
+
+    /// `ty` with any type parameter replaced by its argument, and the scope
+    /// the result is read in.
+    fn resolve(self, mut ty: &'a ContractType) -> Result<(&'a ContractType, Self), Error> {
+        let mut types = self;
+        while let ContractType::TypeParam { type_param } = ty {
+            let (scope, index) = types
+                .scope
+                .and_then(|scope| {
+                    let index = scope.params.iter().position(|param| param == type_param)?;
+                    Some((scope, index))
+                })
+                .ok_or_else(|| {
+                    Error::SpecFailed(format!(
+                        "contract spec uses type parameter `{}` outside a definition that declares it",
+                        String::from_utf8_lossy(type_param.as_ref())
+                    ))
+                })?;
+            ty = &scope.args[index];
+            types = scope.outer;
+        }
+        Ok((ty, types))
+    }
+
+    /// Whether `ty` is `u8`, once type parameters are resolved.
+    fn is_u8(self, ty: &'a ContractType) -> bool {
+        self.resolve(ty)
+            .is_ok_and(|(ty, _)| matches!(ty, ContractType::U8))
+    }
+
+    /// Whether `ty` is `Opaque`, once type parameters are resolved.
+    fn is_opaque(self, ty: &'a ContractType) -> bool {
+        self.resolve(ty)
+            .is_ok_and(|(ty, _)| matches!(ty, ContractType::Opaque))
+    }
+
+    /// The definition `named` refers to, and the scope of type arguments its
+    /// fields are read in. A definition with no type parameters has none.
+    fn named(
+        self,
+        named: &'a ContractNamedType,
+    ) -> Result<(&'a ContractTypeDef, Option<Scope<'a>>), Error> {
+        let Some(type_def) = self.defs.get(&named.name).copied() else {
+            return Err(Error::SpecFailed(format!(
+                "contract spec is missing `{}`",
+                spec_id_text(&named.name)?
+            )));
+        };
+        let params: &[ContractSpecString] = match type_def {
+            ContractTypeDef::TypeDefStruct { struct_def } => &struct_def.type_params,
+            ContractTypeDef::TypeDefUnion { union_def } => &union_def.type_params,
+            _ => &[],
+        };
+        if params.len() != named.args.len() {
+            return Err(Error::SpecFailed(format!(
+                "`{}` takes {} type argument(s), but the contract spec passes {}",
+                spec_id_text(&named.name)?,
+                params.len(),
+                named.args.len()
+            )));
+        }
+        let scope = (!params.is_empty()).then_some(Scope {
+            params,
+            args: &named.args,
+            outer: self,
+        });
+        Ok((type_def, scope))
+    }
+
+    /// The types a definition's fields are read in: `scope`, or none.
+    fn enter(self, scope: Option<&'a Scope<'a>>) -> Self {
+        Self {
+            defs: self.defs,
+            scope,
+        }
     }
 }
 
 fn encode_cli_spec_value(
     ty: &ContractType,
     argument: &str,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
+    let (ty, types) = types.resolve(ty)?;
     match ty {
         ContractType::Void => Err(encode_value_error(
             path,
@@ -631,13 +730,13 @@ fn encode_cli_spec_value(
                 encoded.extend(encode_cli_spec_value(
                     option_inner.as_ref(),
                     argument,
-                    type_defs,
+                    types,
                     path,
                 )?);
             }
             Ok(encoded)
         }
-        ContractType::Vector { vector } if vector_contains_u8(&vector.element) => {
+        ContractType::Vector { vector } if types.is_u8(&vector.element) => {
             let bytes = parse_bytes_argument(argument, path)?;
             if bytes.len() > vector.max_len as usize {
                 return Err(encode_value_error(
@@ -651,7 +750,7 @@ fn encode_cli_spec_value(
             }
             encode_variable_bytes(bytes, path)
         }
-        ContractType::Array { array } if vector_contains_u8(&array.element) => {
+        ContractType::Array { array } if types.is_u8(&array.element) => {
             let bytes = parse_bytes_argument(argument, path)?;
             if bytes.len() != array.len as usize {
                 return Err(encode_value_error(
@@ -667,23 +766,34 @@ fn encode_cli_spec_value(
         }
         ContractType::Tuple { .. } | ContractType::Vector { .. } | ContractType::Array { .. } => {
             let json = parse_json_argument(argument, path)?;
-            encode_json_spec_value(ty, &json, type_defs, path)
+            encode_json_spec_value(ty, &json, types, path)
         }
-        ContractType::Named { named } => match resolve_named_type_def(named, type_defs)? {
-            ContractTypeDef::TypeDefStruct { .. } => {
-                let json = parse_json_argument(argument, path)?;
-                encode_json_spec_value(ty, &json, type_defs, path)
+        ContractType::Named { named } => {
+            let (type_def, scope) = types.named(named)?;
+            match type_def {
+                ContractTypeDef::TypeDefStruct { .. } => {
+                    let json = parse_json_argument(argument, path)?;
+                    encode_json_spec_value(ty, &json, types, path)
+                }
+                ContractTypeDef::TypeDefEnum { enum_def } => {
+                    encode_enum_cli_value(enum_def, argument, path)
+                }
+                ContractTypeDef::TypeDefUnion { union_def } => {
+                    encode_union_cli_value(union_def, argument, types.enter(scope.as_ref()), path)
+                }
+                _ => Err(Error::SpecFailed(
+                    "contract spec contains an unsupported type definition kind".into(),
+                )),
             }
-            ContractTypeDef::TypeDefEnum { enum_def } => {
-                encode_enum_cli_value(enum_def, argument, path)
-            }
-            ContractTypeDef::TypeDefUnion { union_def } => {
-                encode_union_cli_value(union_def, argument, type_defs, path)
-            }
-            _ => Err(Error::SpecFailed(
-                "contract spec contains an unsupported type definition kind".into(),
-            )),
-        },
+        }
+        ContractType::Encoded { encoded_inner } => {
+            let bytes = if types.is_opaque(encoded_inner) {
+                parse_bytes_argument(argument, path)?
+            } else {
+                encode_cli_spec_value(encoded_inner, argument, types, path)?
+            };
+            encode_variable_bytes(bytes, path)
+        }
         _ => encode_scalar_cli_value(ty, argument, path),
     }
 }
@@ -691,21 +801,30 @@ fn encode_cli_spec_value(
 fn encode_json_spec_value(
     ty: &ContractType,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
+    let (ty, types) = types.resolve(ty)?;
     if let Some(encoded) = encode_json_scalar_value(ty, value, path) {
         return encoded;
     }
 
     match ty {
         ContractType::Option { option_inner } => {
-            encode_option_json_value(option_inner.as_ref(), value, type_defs, path)
+            encode_option_json_value(option_inner.as_ref(), value, types, path)
         }
-        ContractType::Vector { vector } => encode_vector_json_value(vector, value, type_defs, path),
-        ContractType::Tuple { tuple } => encode_tuple_json_items(tuple, value, type_defs, path),
-        ContractType::Named { named } => encode_named_json_value(named, value, type_defs, path),
-        ContractType::Array { array } => encode_array_json_value(array, value, type_defs, path),
+        ContractType::Vector { vector } => encode_vector_json_value(vector, value, types, path),
+        ContractType::Tuple { tuple } => encode_tuple_json_items(tuple, value, types, path),
+        ContractType::Named { named } => encode_named_json_value(named, value, types, path),
+        ContractType::Array { array } => encode_array_json_value(array, value, types, path),
+        ContractType::Encoded { encoded_inner } => {
+            let bytes = if types.is_opaque(encoded_inner) {
+                parse_bytes_json_value(value, path)?
+            } else {
+                encode_json_spec_value(encoded_inner, value, types, path)?
+            };
+            encode_variable_bytes(bytes, path)
+        }
         _ => Err(Error::SpecFailed(
             "contract spec contains an unsupported contract type".into(),
         )),
@@ -777,13 +896,13 @@ fn encode_json_scalar_value(
 fn encode_option_json_value(
     inner: &ContractType,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     let mut encoded =
         encode_xdr_value(!value.is_null()).map_err(|e| encode_value_error(path, e.to_string()))?;
     if !value.is_null() {
-        encoded.extend(encode_json_spec_value(inner, value, type_defs, path)?);
+        encoded.extend(encode_json_spec_value(inner, value, types, path)?);
     }
     Ok(encoded)
 }
@@ -791,11 +910,11 @@ fn encode_option_json_value(
 fn encode_vector_json_value(
     vector: &ContractVectorType,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     let inner = vector.element.as_ref();
-    if vector_contains_u8(inner) {
+    if types.is_u8(inner) {
         let bytes = parse_bytes_json_value(value, path)?;
         if bytes.len() > vector.max_len as usize {
             return Err(encode_value_error(
@@ -831,7 +950,7 @@ fn encode_vector_json_value(
         encoded.extend(encode_json_spec_value(
             inner,
             item,
-            type_defs,
+            types,
             &index_path(path, index),
         )?);
     }
@@ -839,18 +958,20 @@ fn encode_vector_json_value(
 }
 
 fn encode_named_json_value(
-    named: &ContractSpecId,
+    named: &ContractNamedType,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
-    match resolve_named_type_def(named, type_defs)? {
+    let (type_def, scope) = types.named(named)?;
+    let types = types.enter(scope.as_ref());
+    match type_def {
         ContractTypeDef::TypeDefStruct { struct_def } => {
-            encode_struct_json_value(struct_def, value, type_defs, path)
+            encode_struct_json_value(struct_def, value, types, path)
         }
         ContractTypeDef::TypeDefEnum { enum_def } => encode_enum_json_value(enum_def, value, path),
         ContractTypeDef::TypeDefUnion { union_def } => {
-            encode_union_json_value(union_def, value, type_defs, path)
+            encode_union_json_value(union_def, value, types, path)
         }
         _ => Err(Error::SpecFailed(
             "contract spec contains an unsupported type definition kind".into(),
@@ -861,11 +982,11 @@ fn encode_named_json_value(
 fn encode_array_json_value(
     array: &ContractArrayType,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     let inner = array.element.as_ref();
-    if vector_contains_u8(inner) {
+    if types.is_u8(inner) {
         let bytes = parse_bytes_json_value(value, path)?;
         if bytes.len() != array.len as usize {
             return Err(encode_value_error(
@@ -893,7 +1014,7 @@ fn encode_array_json_value(
         encoded.extend(encode_json_spec_value(
             inner,
             item,
-            type_defs,
+            types,
             &index_path(path, index),
         )?);
     }
@@ -903,16 +1024,16 @@ fn encode_array_json_value(
 fn encode_struct_json_value(
     struct_def: &ContractStructDef,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
-    encode_field_list(struct_def.fields.iter(), value, type_defs, path)
+    encode_field_list(struct_def.fields.iter(), value, types, path)
 }
 
 fn encode_field_list<'a>(
     fields: impl ExactSizeIterator<Item = &'a ContractField>,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     let fields = fields.collect::<Vec<_>>();
@@ -934,7 +1055,7 @@ fn encode_field_list<'a>(
                 encoded.extend(encode_json_spec_value(
                     &field.ty,
                     value,
-                    type_defs,
+                    types,
                     &index_path(path, index),
                 )?);
             }
@@ -963,7 +1084,7 @@ fn encode_field_list<'a>(
                 encoded.extend(encode_json_spec_value(
                     &field.ty,
                     field_value,
-                    type_defs,
+                    types,
                     &field_path(path, field_name),
                 )?);
             }
@@ -976,7 +1097,7 @@ fn encode_field_list<'a>(
 fn encode_tuple_json_items(
     tuple: &[ContractType],
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     let items = parse_json_array(value, path)?;
@@ -996,7 +1117,7 @@ fn encode_tuple_json_items(
         encoded.extend(encode_json_spec_value(
             ty,
             item,
-            type_defs,
+            types,
             &index_path(path, index),
         )?);
     }
@@ -1052,21 +1173,21 @@ fn encode_enum_json_value(
 fn encode_union_cli_value(
     union_def: &ContractUnionDef,
     argument: &str,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     if let Ok(json) = serde_json::from_str::<Value>(argument) {
-        return encode_union_json_value(union_def, &json, type_defs, path);
+        return encode_union_json_value(union_def, &json, types, path);
     }
 
     let case = resolve_union_case(union_def, &Value::String(argument.to_owned()), path)?;
-    encode_union_case(union_def, case, None, type_defs, path)
+    encode_union_case(union_def, case, None, types, path)
 }
 
 fn encode_union_json_value(
     union_def: &ContractUnionDef,
     value: &Value,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     match value {
@@ -1081,11 +1202,11 @@ fn encode_union_json_value(
                     )
                 })?;
             let case = resolve_union_case(union_def, case_value, &field_path(path, "case"))?;
-            encode_union_case(union_def, case, object.get("value"), type_defs, path)
+            encode_union_case(union_def, case, object.get("value"), types, path)
         }
         Value::String(_) | Value::Number(_) => {
             let case = resolve_union_case(union_def, value, path)?;
-            encode_union_case(union_def, case, None, type_defs, path)
+            encode_union_case(union_def, case, None, types, path)
         }
         _ => Err(encode_value_error(
             path,
@@ -1149,7 +1270,7 @@ fn encode_union_case(
     union_def: &ContractUnionDef,
     case: &ContractUnionCase,
     payload: Option<&Value>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
 ) -> Result<Vec<u8>, Error> {
     let mut encoded =
@@ -1179,7 +1300,7 @@ fn encode_union_case(
             encoded.extend(encode_tuple_json_items(
                 tuple,
                 payload,
-                type_defs,
+                types,
                 &field_path(path, "value"),
             )?);
         }
@@ -1194,7 +1315,7 @@ fn encode_union_case(
             encoded.extend(encode_field_list(
                 struct_fields.iter(),
                 payload,
-                type_defs,
+                types,
                 &field_path(path, "value"),
             )?);
         }
@@ -1419,10 +1540,6 @@ fn parse_byte_string(value: &str, path: &str) -> Result<Vec<u8>, Error> {
     Ok(value.as_bytes().to_vec())
 }
 
-fn vector_contains_u8(element: &ContractType) -> bool {
-    matches!(element, ContractType::U8)
-}
-
 fn encode_value_error(path: &str, message: impl Into<String>) -> Error {
     Error::CallEncode {
         path: path.to_owned(),
@@ -1528,12 +1645,12 @@ fn decode_spec_scalar_value_from_reader(
 fn decode_option_value_from_reader(
     inner: &ContractType,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
     if read_xdr_value::<bool>(reader, path)? {
-        decode_spec_value_from_reader_with_policy(inner, reader, type_defs, path, policy)
+        decode_spec_value_from_reader_with_policy(inner, reader, types, path, policy)
     } else {
         charge_decoded_values(policy, path, 1)?;
         Ok(Value::Null)
@@ -1543,12 +1660,12 @@ fn decode_option_value_from_reader(
 fn decode_vector_value_from_reader(
     vector: &ContractVectorType,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
     let inner = vector.element.as_ref();
-    if vector_contains_u8(inner) {
+    if types.is_u8(inner) {
         return reader
             .read_opaque_variable_owned(vector.max_len)
             .map(hex_json_value)
@@ -1568,7 +1685,7 @@ fn decode_vector_value_from_reader(
         values.push(decode_spec_value_from_reader_with_policy(
             inner,
             reader,
-            type_defs,
+            types,
             &index_path(path, index),
             policy,
         )?);
@@ -1577,21 +1694,23 @@ fn decode_vector_value_from_reader(
 }
 
 fn decode_named_value_from_reader(
-    named: &ContractSpecId,
+    named: &ContractNamedType,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
-    match resolve_named_type_def(named, type_defs)? {
+    let (type_def, scope) = types.named(named)?;
+    let types = types.enter(scope.as_ref());
+    match type_def {
         ContractTypeDef::TypeDefStruct { struct_def } => {
-            decode_struct_value(struct_def, reader, type_defs, path, policy)
+            decode_struct_value(struct_def, reader, types, path, policy)
         }
         ContractTypeDef::TypeDefEnum { enum_def } => {
             decode_enum_value(enum_def, reader, path, policy.strict_enums)
         }
         ContractTypeDef::TypeDefUnion { union_def } => {
-            decode_union_value(union_def, reader, type_defs, path, policy)
+            decode_union_value(union_def, reader, types, path, policy)
         }
         _ => Err(Error::SpecFailed(
             "contract spec contains an unsupported type definition kind".into(),
@@ -1599,15 +1718,46 @@ fn decode_named_value_from_reader(
     }
 }
 
+/// `Encoded<T>` decodes to the value of `T` its bytes hold, or to the bytes
+/// themselves when `T` is `Opaque`.
+fn decode_encoded_value_from_reader(
+    inner: &ContractType,
+    reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
+    types: Types<'_>,
+    path: &str,
+    policy: &mut DecodePolicy<'_>,
+) -> Result<Value, Error> {
+    let bytes = reader
+        .read_opaque_variable_owned(u32::MAX)
+        .map_err(|e| decode_value_error(path, format!("failed to decode encoded bytes: {e}")))?;
+    if types.is_opaque(inner) {
+        charge_decoded_values(policy, path, 1)?;
+        return Ok(hex_json_value(bytes));
+    }
+    let mut inner_reader = xdrs::cxs::buf_reader::BufReader::new(&bytes);
+    let value =
+        decode_spec_value_from_reader_with_policy(inner, &mut inner_reader, types, path, policy)?;
+    if inner_reader.remaining() != 0 {
+        return Err(decode_value_error(
+            path,
+            format!(
+                "{} unread byte(s) remain after the encoded value",
+                inner_reader.remaining()
+            ),
+        ));
+    }
+    Ok(value)
+}
+
 fn decode_array_value_from_reader(
     array: &ContractArrayType,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
     let inner = array.element.as_ref();
-    if vector_contains_u8(inner) {
+    if types.is_u8(inner) {
         return reader
             .read_opaque_fixed_owned(array.len)
             .map(hex_json_value)
@@ -1620,7 +1770,7 @@ fn decode_array_value_from_reader(
         values.push(decode_spec_value_from_reader_with_policy(
             inner,
             reader,
-            type_defs,
+            types,
             &index_path(path, index),
             policy,
         )?);
@@ -1631,17 +1781,17 @@ fn decode_array_value_from_reader(
 fn decode_struct_value(
     struct_def: &ContractStructDef,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
-    decode_field_values(struct_def.fields.iter(), reader, type_defs, path, policy)
+    decode_field_values(struct_def.fields.iter(), reader, types, path, policy)
 }
 
 fn decode_field_values<'a>(
     fields: impl ExactSizeIterator<Item = &'a ContractField>,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
@@ -1654,7 +1804,7 @@ fn decode_field_values<'a>(
             let value = decode_spec_value_from_reader_with_policy(
                 &field.ty,
                 reader,
-                type_defs,
+                types,
                 &field_path(path, field_name),
                 policy,
             )?;
@@ -1667,7 +1817,7 @@ fn decode_field_values<'a>(
             values.push(decode_spec_value_from_reader_with_policy(
                 &field.ty,
                 reader,
-                type_defs,
+                types,
                 &index_path(path, index),
                 policy,
             )?);
@@ -1711,7 +1861,7 @@ fn decode_enum_value(
 fn decode_union_value(
     union_def: &ContractUnionDef,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
+    types: Types<'_>,
     path: &str,
     policy: &mut DecodePolicy<'_>,
 ) -> Result<Value, Error> {
@@ -1741,7 +1891,7 @@ fn decode_union_value(
                         tuple: tuple.clone(),
                     },
                     reader,
-                    type_defs,
+                    types,
                     &field_path(path, "value"),
                     policy,
                 )?,
@@ -1754,7 +1904,7 @@ fn decode_union_value(
                 decode_field_values(
                     struct_fields.iter(),
                     reader,
-                    type_defs,
+                    types,
                     &field_path(path, "value"),
                     policy,
                 )?,

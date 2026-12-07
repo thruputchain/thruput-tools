@@ -1606,6 +1606,7 @@ mod tests {
         spec.type_defs.0.push(ContractTypeDef::TypeDefStruct {
             struct_def: ContractStructDef {
                 name,
+                type_params: vec![].try_into().unwrap(),
                 fields: vec![].try_into().unwrap(),
             },
         });

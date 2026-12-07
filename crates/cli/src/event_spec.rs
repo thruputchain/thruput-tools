@@ -539,8 +539,11 @@ fn validate_type(
             }
             Ok(values)
         }
+        ContractType::Named { named } if !named.args.is_empty() => Err(SpecError::Unsupported {
+            construct: "generic types in event payloads",
+        }),
         ContractType::Named { named } => validate_named_type(
-            named,
+            &named.name,
             type_defs,
             visiting,
             remaining_visits,
@@ -873,8 +876,9 @@ fn invalid_spec(path: &str, message: &str) -> CliError {
 #[cfg(test)]
 mod tests {
     use thruput_contract_spec::{
-        ContractEnumDef, ContractEnumVariant, ContractEventDef, ContractField, ContractSpec,
-        ContractSpecId, ContractSpecString, ContractStructDef, ContractType, ContractTypeDef,
+        ContractEnumDef, ContractEnumVariant, ContractEventDef, ContractField, ContractNamedType,
+        ContractSpec, ContractSpecId, ContractSpecString, ContractStructDef, ContractType,
+        ContractTypeDef,
     };
     use thruput_json_rpc_types::events::{EmittedEvent, IdentifiedEvent};
     use thruput_json_rpc_types::hex::{HexBytes, Topic};
@@ -902,6 +906,15 @@ mod tests {
         }
     }
 
+    fn named(name: ContractSpecId) -> ContractType {
+        ContractType::Named {
+            named: ContractNamedType {
+                name,
+                args: vec![].try_into().unwrap(),
+            },
+        }
+    }
+
     fn field(name: &str, ty: ContractType) -> ContractField {
         ContractField {
             name: spec_string(name),
@@ -923,22 +936,19 @@ mod tests {
     }
 
     fn named_chain(definitions: usize) -> ContractSpec {
-        let mut spec = event_spec(ContractType::Named {
-            named: spec_id("Type0"),
-        });
+        let mut spec = event_spec(named(spec_id("Type0")));
         spec.type_defs = VecM(
             (0..definitions)
                 .map(|index| ContractTypeDef::TypeDefStruct {
                     struct_def: ContractStructDef {
                         name: spec_id(&format!("Type{index}")),
+                        type_params: vec![].try_into().unwrap(),
                         fields: VecM(vec![field(
                             "value",
                             if index + 1 == definitions {
                                 ContractType::U64
                             } else {
-                                ContractType::Named {
-                                    named: spec_id(&format!("Type{}", index + 1)),
-                                }
+                                named(spec_id(&format!("Type{}", index + 1)))
                             },
                         )]),
                     },
@@ -1056,9 +1066,7 @@ mod tests {
 
     #[test]
     fn event_decoding_rejects_unknown_enum_but_call_codec_remains_permissive() {
-        let enum_type = ContractType::Named {
-            named: spec_id("Mode"),
-        };
+        let enum_type = named(spec_id("Mode"));
         let mut contract_spec = event_spec(enum_type.clone());
         contract_spec.type_defs = VecM(vec![ContractTypeDef::TypeDefEnum {
             enum_def: ContractEnumDef {
@@ -1159,9 +1167,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_unresolved_types_and_duplicate_field_names() {
-        let unresolved = event_spec(ContractType::Named {
-            named: spec_id("Missing"),
-        });
+        let unresolved = event_spec(named(spec_id("Missing")));
         assert!(matches!(
             validate_spec(&unresolved).unwrap_err(),
             SpecError::UnresolvedType { name } if name == "demo::Missing (demo@1)"
@@ -1303,9 +1309,7 @@ mod tests {
         let ContractTypeDef::TypeDefStruct { struct_def } = &mut spec.type_defs.0[1] else {
             unreachable!()
         };
-        struct_def.fields.0[0].ty = ContractType::Named {
-            named: spec_id("Type0"),
-        };
+        struct_def.fields.0[0].ty = named(spec_id("Type0"));
 
         assert!(matches!(
             validate_spec(&spec).unwrap_err(),
