@@ -66,6 +66,7 @@ reqwest = { workspace = true, features = ["json"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+thruput-hogd-backend = { workspace = true, features = ["test-support"] }
 thruput-trace = { workspace = true }
 hex = { workspace = true }
 sha2 = { workspace = true }

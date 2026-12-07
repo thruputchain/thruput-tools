@@ -2492,6 +2492,46 @@ async fn start_rolls_back_hogd_dev_when_db_gateway_rpc_fail_at_startup() {
 }
 
 #[tokio::test]
+async fn different_readiness_protocol_starts_with_matching_override() {
+    let config = supervisor_config(fake_hogd("different-protocol-shapes"))
+        .with_hogd_protocol_override("hogp/different000000");
+    let (handle, _) = start_fake_supervisor(config).await;
+    assert_ne!(
+        handle.hogd_readiness().protocol.as_deref(),
+        Some(protocol_text(&PROTOCOL_VERSION).as_str())
+    );
+    handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn different_readiness_protocol_fails_before_backend_intros() {
+    for mode in ["different-protocol-shapes", "different-protocol-legacy"] {
+        let err = start_fake_supervisor_expect_error(mode).await;
+        assert!(
+            matches!(err, NodeSupervisorError::RuntimeProtocolMismatch { expected, observed }
+            if expected == protocol_text(&PROTOCOL_VERSION) && observed.as_deref() == Some("hogp/different000000"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn shape_mismatch_reports_procedure_and_digests() {
+    let err = start_fake_supervisor_expect_error("shape-mismatch").await;
+    let NodeSupervisorError::ShapeIntroRejected { reason } = err else {
+        panic!("unexpected error: {err}")
+    };
+    assert!(reason.contains("schedgateway_get_tip (procedure 2)"));
+    let tip = thruput_xdr::program_digests::procedure(
+        thruput_hogd_backend::edge_calls::SCHED_GATEWAY_PROGRAM,
+        1,
+        2,
+    )
+    .unwrap();
+    assert!(reason.contains(&hex::encode(tip.digest)));
+    assert!(reason.contains(&"ab".repeat(32)));
+}
+
+#[tokio::test]
 async fn start_rolls_back_hogd_dev_when_db_gateway_intro_rejected() {
     let err = start_fake_supervisor_expect_error("db-gateway-intro-rejected").await;
 

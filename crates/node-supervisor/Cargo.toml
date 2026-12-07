@@ -54,6 +54,7 @@ xdr-common = { workspace = true }
 xdrs = { workspace = true }
 
 [dev-dependencies]
+thruput-hogd-backend = { workspace = true, features = ["test-support"] }
 reqwest = { workspace = true }
 tracing-subscriber = { workspace = true }
 thruput-json-rpc-client = { workspace = true }

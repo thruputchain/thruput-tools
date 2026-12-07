@@ -3,6 +3,7 @@ mod airdrop;
 mod backend;
 mod config;
 mod context;
+use thruput_hogd_backend::edge_calls;
 mod handlers;
 mod health;
 mod heap_profiling;

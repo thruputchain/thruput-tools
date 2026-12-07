@@ -238,6 +238,7 @@ pub(crate) fn validate_runtime_identity(
             observed: readiness.network_hash.clone(),
         });
     }
+    // Remove this exact-protocol check when SchedulerCoord gains a shape intro.
     if readiness.protocol.as_deref() != Some(expected_protocol) {
         return Err(NodeSupervisorError::RuntimeProtocolMismatch {
             expected: expected_protocol.to_string(),

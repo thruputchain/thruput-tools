@@ -532,6 +532,17 @@ pub enum NodeSupervisorError {
         error: String,
     },
 
+    /// An x23 service rejected the procedure shapes this supervisor uses.
+    #[error("{reason}")]
+    ShapeIntroRejected { reason: String },
+
+    /// Calling a service's shape intro failed.
+    #[error("{service} shape intro failed: {source}")]
+    ShapeIntroFailed {
+        service: &'static str,
+        source: rpc_driver::RpcError,
+    },
+
     /// An x23 service rejected the intro handshake with protocol details.
     #[error(
         "{}",

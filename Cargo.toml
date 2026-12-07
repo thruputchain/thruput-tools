@@ -90,13 +90,13 @@ thruput-cli-macros = { path = "crates/cli-macros", version = "=0.49.0" }
 # These crates define or encode the protocol schema. Keep them exact and update
 # them as one qualified release family so published binaries cannot float to an
 # incompatible patch release.
-thruput-xdr = { version = "=0.73.0", features = ["serde", "xdrs", "schema"] }
-thruput-indexer = { version = "=0.73.0", features = ["serde"] }
-thruput-node-rpc = { version = "=0.73.0" }
-thruput-db-gateway = { version = "=0.73.0" }
-thruput-view = { version = "=0.73.0" }
-thruput-scp = { version = "=0.73.0" }
-thruput-trace = { version = "=0.73.0" }
+thruput-xdr = { version = "=0.74.0", features = ["serde", "xdrs", "schema"] }
+thruput-indexer = { version = "=0.74.0", features = ["serde"] }
+thruput-node-rpc = { version = "=0.74.0" }
+thruput-db-gateway = { version = "=0.74.0" }
+thruput-view = { version = "=0.74.0" }
+thruput-scp = { version = "=0.74.0" }
+thruput-trace = { version = "=0.74.0" }
 # --- sdk-rs (crates.io) ---
 # The SDK crates release as one version line, and the standard interfaces as
 # another. Keep each exact and move it as a family.

@@ -22,6 +22,7 @@ use thruput_x23_transport::{
     try_connect_with_canceled_call_policy,
 };
 use thruput_xdr::PROTOCOL_VERSION;
+use thruput_xdr::shape_intro::{ProcedureShapeList, ShapeIntroResult};
 use tokio::{
     sync::{RwLock, Semaphore},
     task::{AbortHandle, JoinHandle},
@@ -30,6 +31,10 @@ use tokio::{
 use tracing::Instrument;
 
 use crate::config::{GatewayConfig, HealthBackend, X23MultiplexConnections};
+use crate::edge_calls::{
+    DB_GATEWAY_PROGRAM, GATEWAY_PROGRAM_VERSION, INDEXER_BLOCK_EXPLORER_PROGRAM,
+    SCHED_GATEWAY_PROGRAM, VIEW_GATEWAY_PROGRAM, shapes_for,
+};
 use crate::metrics::{BackendRequestOutcome, GatewayMetrics};
 use crate::storage_batcher::{DbGatewaySink, StorageReadBatcher, StorageReadSink};
 use crate::submitter::{BatchSubmitter, SchedulerSink, SubmitSink};
@@ -433,7 +438,9 @@ pub(crate) struct QuarantinedScheduler {
 }
 
 /// Connect the scheduler's three pools: submission and tip, transaction
-/// lookup, and the one-connection health probe.
+/// lookup, and the one-connection health probe; then run the shape intro, or
+/// the protocol hash intro against a scheduler that predates it.
+#[allow(clippy::too_many_lines)]
 pub(crate) async fn connect_optional_scheduler(
     connections: X23MultiplexConnections,
     address: &str,
@@ -478,6 +485,34 @@ pub(crate) async fn connect_optional_scheduler(
         return Ok(None);
     };
     let client = SchedulerClient::new(client, lookup_client, probe_client);
+
+    let started_at = Instant::now();
+    let shape_intro = ShapeIntro::decide(
+        "SchedGateway",
+        SCHED_GATEWAY_PROGRAM,
+        client
+            .probe_client()
+            .schedgateway_intro_shapes(&shapes_for(SCHED_GATEWAY_PROGRAM))
+            .instrument(crate::telemetry::backend_span(
+                "scheduler",
+                "schedgateway_intro_shapes",
+            ))
+            .await,
+    );
+    if let Some(metrics) = metrics {
+        metrics.observe_backend_request(
+            HealthBackend::Scheduler,
+            "schedgateway_intro_shapes",
+            shape_intro.request_outcome(),
+            started_at.elapsed(),
+        );
+    }
+    match shape_intro.at_startup("scheduler_gateway", "schedgateway_intro_shapes", address)? {
+        ShapeStartup::Accepted => return Ok(Some(client)),
+        ShapeStartup::Degraded => return Ok(None),
+        ShapeStartup::FallBack => {}
+    }
+
     let protocol_version = protocol_text(&protocol);
     let started_at = Instant::now();
     let intro_result = client
@@ -518,6 +553,95 @@ pub(crate) async fn connect_optional_scheduler(
             Ok(None)
         }
     }
+}
+
+/// What one `*_intro_shapes` call decided.
+#[derive(Debug)]
+pub(crate) enum ShapeIntro {
+    /// Every procedure this gateway calls has the same shape on the backend.
+    Accepted,
+    /// The shapes differ; the reason names each procedure and both digests.
+    Rejected(String),
+    /// The backend predates the shape intro (`PROC_UNAVAIL`); run the
+    /// protocol hash intro instead.
+    Unsupported,
+    /// The call itself failed.
+    Failed(rpc_driver::RpcError),
+}
+
+impl ShapeIntro {
+    /// Decide a shape intro answer from `service`, which serves `program`.
+    pub(crate) fn decide(service: &str, program: u32, result: ShapeIntroCall) -> Self {
+        let answer = match result {
+            Ok(answer) => answer,
+            Err(rpc_driver::RpcError::InvalidProcedure) => return Self::Unsupported,
+            Err(source) => return Self::Failed(source),
+        };
+        match intro::shape_intro(program, GATEWAY_PROGRAM_VERSION, answer).rejection_reason(service)
+        {
+            Some(reason) => Self::Rejected(reason),
+            None => Self::Accepted,
+        }
+    }
+
+    /// Act on a startup shape intro: connect, fall back to the protocol hash
+    /// intro, degrade, or reject startup. `service` names the backend in a
+    /// rejection; `rpc` names the shape intro procedure in logs.
+    fn at_startup(
+        self,
+        service: &'static str,
+        rpc: &'static str,
+        address: &str,
+    ) -> Result<ShapeStartup, ConnectError> {
+        match self {
+            Self::Accepted => {
+                tracing::info!(
+                    addr = address,
+                    service = rpc,
+                    "backend accepted the shape intro"
+                );
+                Ok(ShapeStartup::Accepted)
+            }
+            Self::Rejected(reason) => Err(ConnectError::StartupRejected {
+                service,
+                addr: address.to_string(),
+                reason,
+            }),
+            Self::Unsupported => {
+                tracing::info!(
+                    addr = address,
+                    service = rpc,
+                    "backend does not serve the shape intro, falling back to the protocol hash intro"
+                );
+                Ok(ShapeStartup::FallBack)
+            }
+            Self::Failed(source) => {
+                tracing::warn!(
+                    addr = address,
+                    service = rpc,
+                    error = %source,
+                    "backend shape intro failed, starting in degraded mode"
+                );
+                Ok(ShapeStartup::Degraded)
+            }
+        }
+    }
+
+    pub(crate) fn request_outcome(&self) -> BackendRequestOutcome {
+        match self {
+            Self::Accepted => BackendRequestOutcome::Ok,
+            Self::Rejected(_) | Self::Unsupported => BackendRequestOutcome::Rejected,
+            Self::Failed(_) => BackendRequestOutcome::Error,
+        }
+    }
+}
+
+/// What a startup shape intro leaves the connect path to do.
+enum ShapeStartup {
+    Accepted,
+    /// The backend predates the shape intro; run the protocol hash intro.
+    FallBack,
+    Degraded,
 }
 
 /// Explain why a hogd service rejected the protocol this gateway speaks.
@@ -605,6 +729,11 @@ pub(crate) struct OptionalBackendNames {
     pub(crate) probe_service: &'static str,
     /// Intro RPC name, as metrics and logs report it.
     pub(crate) intro_service: &'static str,
+    /// Shape intro RPC name, as metrics and logs report it.
+    pub(crate) shapes_service: &'static str,
+    /// The x23 program, as its protocol definition names it.
+    pub(crate) program_name: &'static str,
+    pub(crate) program: u32,
 }
 
 pub(crate) const INDEXER_NAMES: OptionalBackendNames = OptionalBackendNames {
@@ -612,6 +741,9 @@ pub(crate) const INDEXER_NAMES: OptionalBackendNames = OptionalBackendNames {
     service: "indexer",
     probe_service: "indexer_health",
     intro_service: "indexer_block_explorer_intro",
+    shapes_service: "indexer_block_explorer_intro_shapes",
+    program_name: "IndexerBlockExplorer",
+    program: INDEXER_BLOCK_EXPLORER_PROGRAM,
 };
 
 pub(crate) const DB_GATEWAY_NAMES: OptionalBackendNames = OptionalBackendNames {
@@ -619,6 +751,9 @@ pub(crate) const DB_GATEWAY_NAMES: OptionalBackendNames = OptionalBackendNames {
     service: "db_gateway",
     probe_service: "db_gateway_health",
     intro_service: "dbgateway_intro",
+    shapes_service: "dbgateway_intro_shapes",
+    program_name: "DbGateway",
+    program: DB_GATEWAY_PROGRAM,
 };
 
 pub(crate) const VIEW_GATEWAY_NAMES: OptionalBackendNames = OptionalBackendNames {
@@ -626,7 +761,13 @@ pub(crate) const VIEW_GATEWAY_NAMES: OptionalBackendNames = OptionalBackendNames
     service: "view_gateway",
     probe_service: "view_gateway_health",
     intro_service: "viewgateway_intro",
+    shapes_service: "viewgateway_intro_shapes",
+    program_name: "ViewGateway",
+    program: VIEW_GATEWAY_PROGRAM,
 };
+
+/// One `*_intro_shapes` call's raw answer.
+pub(crate) type ShapeIntroCall = Result<ShapeIntroResult, rpc_driver::RpcError>;
 
 /// How one optional backend is pooled and introduced.
 struct OptionalBackend<F> {
@@ -637,17 +778,20 @@ struct OptionalBackend<F> {
 }
 
 /// Connect an optional backend's pools and run its intro handshake within
-/// `startup_timeout`.
+/// `startup_timeout`: the shape intro first, and the protocol hash intro only
+/// when the backend predates the shape intro (`PROC_UNAVAIL`).
 ///
 /// `Ok(None)` is degraded mode: the address is unset, the pools could not
-/// be opened, or the intro RPC itself failed. A rejected intro is a hard
+/// be opened, or an intro RPC itself failed. A rejected intro is a hard
 /// error, because it means this gateway speaks the wrong protocol.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn connect_optional_backend<C, F, O>(
     spec: OptionalBackend<F>,
     address: Option<&str>,
     protocol_override: Option<ProtocolCommit>,
     startup_timeout: Duration,
     metrics: Option<&GatewayMetrics>,
+    shapes: impl AsyncFnOnce(&C, &ProcedureShapeList) -> ShapeIntroCall,
     intro: impl AsyncFnOnce(&C, &ProtocolCommit) -> Result<O, rpc_driver::RpcError>,
     classify: fn(O) -> IntroOutcome,
 ) -> Result<Option<BackendClient<C>>, ConnectError>
@@ -674,6 +818,51 @@ where
             service = names.intro_service,
             timeout = ?startup_timeout,
             "optional backend connect consumed startup timeout, starting in degraded mode"
+        );
+        return Err(timed_out());
+    };
+
+    let shape_started_at = Instant::now();
+    let shape_result = tokio::time::timeout(
+        intro_timeout,
+        shapes(client.probe_client(), &shapes_for(names.program)),
+    )
+    .instrument(crate::telemetry::backend_span(
+        names.backend.as_str(),
+        names.shapes_service,
+    ))
+    .await
+    .map(|result| ShapeIntro::decide(names.program_name, names.program, result));
+    if let Some(metrics) = metrics {
+        metrics.observe_backend_request(
+            names.backend,
+            names.shapes_service,
+            shape_result
+                .as_ref()
+                .map_or(BackendRequestOutcome::Timeout, ShapeIntro::request_outcome),
+            shape_started_at.elapsed(),
+        );
+    }
+    let Ok(shape_intro) = shape_result else {
+        tracing::warn!(
+            addr = address,
+            service = names.shapes_service,
+            timeout = ?startup_timeout,
+            "optional backend shape intro timed out, starting in degraded mode"
+        );
+        return Err(timed_out());
+    };
+    match shape_intro.at_startup(names.service, names.shapes_service, address)? {
+        ShapeStartup::Accepted => return Ok(Some(client)),
+        ShapeStartup::Degraded => return Ok(None),
+        ShapeStartup::FallBack => {}
+    }
+    let Some(intro_timeout) = intro_timeout.checked_sub(shape_started_at.elapsed()) else {
+        tracing::warn!(
+            addr = address,
+            service = names.intro_service,
+            timeout = ?startup_timeout,
+            "optional backend shape intro consumed startup timeout, starting in degraded mode"
         );
         return Err(timed_out());
     };
@@ -751,6 +940,7 @@ pub(crate) async fn connect_optional_indexer(
         protocol_override,
         startup_timeout,
         metrics,
+        async |client, shapes| client.indexer_block_explorer_intro_shapes(shapes).await,
         async |client, protocol| client.indexer_block_explorer_intro(protocol).await,
         intro::indexer_block_explorer,
     )
@@ -775,6 +965,7 @@ pub(crate) async fn connect_optional_db_gateway(
         protocol_override,
         startup_timeout,
         metrics,
+        async |client, shapes| client.dbgateway_intro_shapes(shapes).await,
         async |client, protocol| client.dbgateway_intro(protocol).await,
         intro::db_gateway,
     )
@@ -799,6 +990,7 @@ pub(crate) async fn connect_optional_view_gateway(
         protocol_override,
         startup_timeout,
         metrics,
+        async |client, shapes| client.viewgateway_intro_shapes(shapes).await,
         async |client, protocol| client.viewgateway_intro(protocol).await,
         intro::view_gateway,
     )
@@ -831,6 +1023,7 @@ mod tests {
     use thruput_view::{
         ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayResult,
     };
+    use thruput_xdr::shape_intro::ShapeMismatch;
     use thruput_xdr::transaction::{
         OptSignedTransactionBatch, TransactionHash, TransactionHashBatch,
     };
@@ -874,6 +1067,70 @@ mod tests {
         Expect(&'static str),
         Slow,
         RpcFail,
+        /// Serves the shape intro and accepts; its hash intro rejects, so a
+        /// gateway that reaches it fails.
+        ShapesAccept,
+        /// Serves the shape intro and reports the first non-intro procedure's
+        /// digest as different; its hash intro rejects.
+        ShapesMismatch,
+        /// Predates the shape intro (`PROC_UNAVAIL`); its hash intro accepts.
+        ShapesUnavailable,
+    }
+
+    impl IntroMode {
+        fn serves_shapes(self) -> bool {
+            matches!(self, Self::ShapesAccept | Self::ShapesMismatch)
+        }
+
+        /// Register `dispatcher` with or without the shape intro, per mode.
+        fn register(
+            self,
+            dispatcher: impl rpc_driver::RpcHandler + 'static,
+        ) -> Box<dyn rpc_driver::RpcHandler> {
+            if self.serves_shapes() {
+                Box::new(dispatcher)
+            } else {
+                crate::edge_calls::test_support::without_shape_intro(dispatcher)
+            }
+        }
+
+        fn shape_answer(
+            self,
+            shapes: &ProcedureShapeList,
+        ) -> Result<ShapeIntroResult, ProgramError> {
+            match self {
+                Self::ShapesAccept => Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED),
+                Self::ShapesMismatch => {
+                    let shape = shapes
+                        .iter()
+                        .find(|shape| shape.procedure != 0)
+                        .expect("bug: the gateway lists a non-intro procedure");
+                    Ok(ShapeIntroResult::SHAPE_INTRO_MISMATCHED {
+                        mismatches: vec![ShapeMismatch {
+                            procedure: shape.procedure,
+                            client_digest: shape.digest,
+                            server_digest: Some(mismatched_digest(shape.digest)),
+                        }]
+                        .try_into()
+                        .expect("bug: one mismatch fits the list bound"),
+                    })
+                }
+                _ => crate::edge_calls::test_support::predates_shape_intro(),
+            }
+        }
+    }
+
+    fn mismatched_digest(mut digest: [u8; 32]) -> [u8; 32] {
+        digest[0] ^= 0xff;
+        digest
+    }
+
+    fn hex(digest: [u8; 32]) -> String {
+        use std::fmt::Write as _;
+        digest.iter().fold(String::new(), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
     }
     struct TestIndexer {
         mode: IntroMode,
@@ -891,6 +1148,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl SchedGateway_SchedGateway1 for TestSchedulerGateway {
+        async fn schedgateway_intro_shapes(
+            &self,
+            shapes: ProcedureShapeList,
+        ) -> Result<ShapeIntroResult, ProgramError> {
+            self.mode.shape_answer(&shapes)
+        }
+
         async fn schedgateway_intro(
             &self,
             protocol: Protocol,
@@ -901,8 +1165,14 @@ mod tests {
                 {
                     Ok(SchedGatewayIntroOutcome::SchedGatewayIntroSuccess)
                 }
-                IntroMode::Reject | IntroMode::Expect(_) => {
+                IntroMode::Reject
+                | IntroMode::Expect(_)
+                | IntroMode::ShapesAccept
+                | IntroMode::ShapesMismatch => {
                     Ok(SchedGatewayIntroOutcome::SchedGatewayIntroMismatchedProtocol)
+                }
+                IntroMode::ShapesUnavailable => {
+                    Ok(SchedGatewayIntroOutcome::SchedGatewayIntroSuccess)
                 }
                 IntroMode::Slow => {
                     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -946,6 +1216,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl ViewGateway_ViewGateway1 for IntroRejectedViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn viewgateway_view_batch(
             &self,
             _: thruput_view::ViewGatewayBatchQuery,
@@ -969,18 +1246,28 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl IndexerBlockExplorer_IndexerBlockExplorer1 for TestIndexer {
+        async fn indexer_block_explorer_intro_shapes(
+            &self,
+            shapes: ProcedureShapeList,
+        ) -> Result<ShapeIntroResult, ProgramError> {
+            self.mode.shape_answer(&shapes)
+        }
+
         async fn indexer_block_explorer_intro(
             &self,
             arg0: Protocol,
         ) -> Result<IndexerBlockExplorerIntroOutcome, ProgramError> {
             match self.mode {
-                IntroMode::Reject => Ok(IndexerBlockExplorerIntroOutcome::IntroMismatchedProtocol),
+                IntroMode::ShapesUnavailable => Ok(IndexerBlockExplorerIntroOutcome::IntroSuccess),
                 IntroMode::Expect(expected)
                     if protocol_from_text(expected).is_ok_and(|want| arg0 == want) =>
                 {
                     Ok(IndexerBlockExplorerIntroOutcome::IntroSuccess)
                 }
-                IntroMode::Expect(_) => {
+                IntroMode::Reject
+                | IntroMode::Expect(_)
+                | IntroMode::ShapesAccept
+                | IntroMode::ShapesMismatch => {
                     Ok(IndexerBlockExplorerIntroOutcome::IntroMismatchedProtocol)
                 }
                 IntroMode::Slow => {
@@ -1033,6 +1320,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl DbGateway_DbGateway1 for TestDbGateway {
+        async fn dbgateway_intro_shapes(
+            &self,
+            shapes: ProcedureShapeList,
+        ) -> Result<ShapeIntroResult, ProgramError> {
+            self.mode.shape_answer(&shapes)
+        }
+
         async fn dbgateway_get_contract(
             &self,
             _: thruput_xdr::types::SHA256Hash,
@@ -1056,9 +1350,13 @@ mod tests {
                 {
                     Ok(DbGatewayIntroOutcome::DbGatewayIntroSuccess)
                 }
-                IntroMode::Reject | IntroMode::Expect(_) => {
+                IntroMode::Reject
+                | IntroMode::Expect(_)
+                | IntroMode::ShapesAccept
+                | IntroMode::ShapesMismatch => {
                     Ok(DbGatewayIntroOutcome::DbGatewayIntroMismatchedProtocol)
                 }
+                IntroMode::ShapesUnavailable => Ok(DbGatewayIntroOutcome::DbGatewayIntroSuccess),
                 IntroMode::Slow => {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                     Ok(DbGatewayIntroOutcome::DbGatewayIntroSuccess)
@@ -1077,6 +1375,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl ViewGateway_ViewGateway1 for ProtocolCheckingViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn viewgateway_view_batch(
             &self,
             _: thruput_view::ViewGatewayBatchQuery,
@@ -1104,6 +1409,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl ViewGateway_ViewGateway1 for SlowIntroViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn viewgateway_view_batch(
             &self,
             _: thruput_view::ViewGatewayBatchQuery,
@@ -1137,9 +1449,9 @@ mod tests {
             .local_addr()
             .expect("bug: test ViewGateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
-            Box::new(IntroRejectedViewGateway),
-        )));
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            ViewGateway_ViewGateway1_Dispatcher::new(Box::new(IntroRejectedViewGateway)),
+        ));
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle)
@@ -1158,7 +1470,7 @@ mod tests {
             .local_addr()
             .expect("bug: test indexer should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(
+        services.add_service(mode.register(
             IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(TestIndexer {
                 mode,
             })),
@@ -1181,9 +1493,11 @@ mod tests {
             .local_addr()
             .expect("bug: test scheduler gateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
-            Box::new(TestSchedulerGateway { mode }),
-        )));
+        services.add_service(
+            mode.register(SchedGateway_SchedGateway1_Dispatcher::new(Box::new(
+                TestSchedulerGateway { mode },
+            ))),
+        );
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle)
@@ -1202,7 +1516,7 @@ mod tests {
             .local_addr()
             .expect("bug: test DbGateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(DbGateway_DbGateway1_Dispatcher::new(Box::new(
+        services.add_service(mode.register(DbGateway_DbGateway1_Dispatcher::new(Box::new(
             TestDbGateway { mode },
         ))));
         let server = RpcServer::new(listener, services);
@@ -1223,9 +1537,11 @@ mod tests {
             .local_addr()
             .expect("bug: test ViewGateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
-            Box::new(ProtocolCheckingViewGateway { expected }),
-        )));
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            ViewGateway_ViewGateway1_Dispatcher::new(Box::new(ProtocolCheckingViewGateway {
+                expected,
+            })),
+        ));
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle)
@@ -1242,9 +1558,9 @@ mod tests {
             .local_addr()
             .expect("bug: test ViewGateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
-            Box::new(SlowIntroViewGateway),
-        )));
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            ViewGateway_ViewGateway1_Dispatcher::new(Box::new(SlowIntroViewGateway)),
+        ));
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle)
@@ -1589,5 +1905,98 @@ mod tests {
 
         assert!(indexer.is_none());
         assert!(db_gateway.is_none());
+    }
+
+    /// Connect the scheduler, indexer and `DbGateway` fakes in `mode`.
+    async fn connect_three_in(mode: IntroMode) -> [(&'static str, Result<bool, ConnectError>); 3] {
+        let (scheduler_addr, _scheduler) = start_test_scheduler_gateway(mode).await;
+        let (indexer_addr, _indexer) = start_test_indexer(mode).await;
+        let (db_addr, _db) = start_test_db_gateway(mode).await;
+        let scheduler = connect_optional_scheduler(
+            X23MultiplexConnections::default(),
+            &scheduler_addr.to_string(),
+            PROTOCOL_VERSION,
+            None,
+        )
+        .await
+        .map(|client| client.is_some());
+        let indexer = connect_optional_indexer(
+            X23MultiplexConnections::default(),
+            Some(&indexer_addr.to_string()),
+            None,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .map(|client| client.is_some());
+        let db_gateway = connect_optional_db_gateway(
+            X23MultiplexConnections::default(),
+            Some(&db_addr.to_string()),
+            None,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .map(|client| client.is_some());
+        [
+            ("SchedGateway", scheduler),
+            ("IndexerBlockExplorer", indexer),
+            ("DbGateway", db_gateway),
+        ]
+    }
+
+    #[tokio::test]
+    async fn accepted_shape_intro_connects_without_hash_intro() {
+        // The fakes' hash intros reject in this mode, so reaching one fails.
+        for (service, result) in connect_three_in(IntroMode::ShapesAccept).await {
+            assert!(
+                result.expect("accepted shape intro should pass startup"),
+                "{service} should be connected"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn mismatched_shape_intro_rejects_startup_naming_procedure_and_digests() {
+        for (service, result) in connect_three_in(IntroMode::ShapesMismatch).await {
+            let program = match service {
+                "SchedGateway" => SCHED_GATEWAY_PROGRAM,
+                "IndexerBlockExplorer" => INDEXER_BLOCK_EXPLORER_PROGRAM,
+                _ => DB_GATEWAY_PROGRAM,
+            };
+            let shape = shapes_for(program)
+                .iter()
+                .find(|shape| shape.procedure != 0)
+                .cloned()
+                .expect("bug: the gateway lists a non-intro procedure");
+            let name = thruput_xdr::program_digests::procedure(program, 1, shape.procedure)
+                .expect("bug: listed procedures have digests")
+                .name;
+            match result {
+                Err(ConnectError::StartupRejected { reason, .. }) => {
+                    assert!(
+                        reason.starts_with(&format!("{service} shape intro mismatch: ")),
+                        "{reason}"
+                    );
+                    assert!(reason.contains(name), "{reason}");
+                    assert!(reason.contains(&hex(shape.digest)), "{reason}");
+                    assert!(
+                        reason.contains(&hex(mismatched_digest(shape.digest))),
+                        "{reason}"
+                    );
+                }
+                other => panic!("{service}: expected StartupRejected, got {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn unavailable_shape_intro_falls_back_to_hash_intro() {
+        for (service, result) in connect_three_in(IntroMode::ShapesUnavailable).await {
+            assert!(
+                result.expect("a hogd without the shape intro should pass the hash intro"),
+                "{service} should be connected"
+            );
+        }
     }
 }

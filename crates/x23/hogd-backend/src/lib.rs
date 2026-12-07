@@ -32,6 +32,7 @@
 //! binary's diagnostics use.
 
 pub mod db_gateway;
+pub mod edge_calls;
 pub mod event;
 pub mod indexer;
 pub mod intro;
@@ -43,7 +44,7 @@ pub mod view;
 
 /// Re-exported because it appears in consumers' own error types; everything
 /// else is reached through its module.
-pub use intro::IntroOutcome;
+pub use intro::{IntroOutcome, ShapeCheck, ShapeMismatchReport};
 
 /// Strict native read and simulation projections.
 pub mod native;
