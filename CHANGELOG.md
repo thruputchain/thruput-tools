@@ -10,6 +10,10 @@ release that writes this format.
 
 - New projects pin SDK 0.67.0, the first release that writes this format.
   Tools move to protocol crates 0.73.0 and SDK 0.67.0 to read it.
+- The managed runtime is now hog-devnode 0.1.38-rc.2, built on the matching
+  protocol. `thruput node` installs it on first start unless it runs offline.
+  A runtime pinned to 0.1.38-rc.1 or earlier no longer starts. Select
+  0.1.38-rc.2 with `thruput toolchain use`.
 - `thruput build` reads raw spec format 6 and writes the finalized spec section
   `thruputspecv3`. The artifact's embedded spec schema is now 2. `thruput
   inspect` reports a contract deployed with schema 1 as `unsupportedSchema`
