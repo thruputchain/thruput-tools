@@ -303,6 +303,17 @@ pub enum NodeSupervisorError {
         observed: NetworkHashText,
     },
 
+    /// The runtime manifest advertised a different protocol token than requested.
+    #[error(
+        "hogd-dev runtime manifest protocol mismatch: supervisor requested {expected}, runtime advertised {observed:?}"
+    )]
+    RuntimeProtocolMismatch {
+        /// Protocol token requested by the supervisor.
+        expected: String,
+        /// Protocol token advertised by the runtime manifest, if present.
+        observed: Option<String>,
+    },
+
     /// The supervisor could not signal the child process group.
     #[cfg(unix)]
     #[error("failed to send {signal} to child process group `{program}`: {source}")]

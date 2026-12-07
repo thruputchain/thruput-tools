@@ -195,14 +195,19 @@ impl NodeSupervisorHandle {
         let mut hogd =
             HogdDevProcess::start_with_inherited_file(&config.hogd_dev, inherited_file).await?;
 
-        // Older backends require the protocol token in their hash intro.
+        // Text, not the wire array: this is checked against the runtime
+        // manifest's `protocol` JSON field and carried in error messages.
         let default_protocol = protocol_text(&PROTOCOL_VERSION);
         let protocol_version = config
             .hogd_protocol_override
             .as_deref()
             .unwrap_or(&default_protocol);
 
-        match validate_runtime_identity(hogd.readiness(), hogd.expected_network_hash()) {
+        match validate_runtime_identity(
+            hogd.readiness(),
+            protocol_version,
+            hogd.expected_network_hash(),
+        ) {
             Ok(()) => {}
             Err(error) => {
                 if let Err(stop_err) = hogd.stop().await {
