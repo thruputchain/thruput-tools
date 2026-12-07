@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### TypeScript bindings for generic types
+
+`thruput codegen ts` generates bindings for a spec that uses generic types,
+`Encoded` or `AnyOf`, which 0.49.0 rejects.
+
+- TypeScript bindings declare generic types as TypeScript generics, such as
+  `Operation<T>`, and write `Encoded<T>` as `T` (`Uint8Array` when `T` is
+  `Opaque`). A token of one of several payload types is
+  `SignedToken<AnyOf<{ Grant: Grant; Revoke: Revoke }>>`; narrow a returned
+  one with `returnedToken(call).as("Grant")`.
+- A binding for a contract whose `SignedOp.execute_signed_op` takes
+  `op: Operation<T>` exports `signedOperation`, which signs a `T` request with
+  no type name or definitions passed by hand.
+- `thruput build` no longer warns about a spec that uses them.
+
 ## 0.49.0
 
 ### hog-devnode 0.1.38-rc.2, protocol 0.73.0 and SDK 0.67.0
@@ -35,14 +52,9 @@ release that writes this format.
   written as the value of `T`, and as hex bytes when `T` is `Opaque`.
 - `thruput inspect` shows generic types with their arguments, such as
   `Operation<WalletRequest>` and `SignedToken<AnyOf<(Grant, Permit)>>`.
-- TypeScript bindings declare generic types as TypeScript generics, such as
-  `Operation<T>`, and write `Encoded<T>` as `T` (`Uint8Array` when `T` is
-  `Opaque`). A token of one of several payload types is
-  `SignedToken<AnyOf<{ Grant: Grant; Revoke: Revoke }>>`; narrow a returned
-  one with `returnedToken(call).as("Grant")`.
-- A binding for a contract whose `SignedOp.execute_signed_op` takes
-  `op: Operation<T>` exports `signedOperation`, which signs a `T` request with
-  no type name or definitions passed by hand.
+- TypeScript bindings do not support generic types, `Encoded` or `AnyOf` yet.
+  `thruput build` warns, and `thruput codegen ts` fails, for a spec that uses
+  them.
 
 ### Scheduler errors have names
 
