@@ -3,6 +3,7 @@ mod airdrop;
 mod backend;
 mod config;
 mod context;
+mod edge_calls;
 mod handlers;
 mod health;
 mod heap_profiling;

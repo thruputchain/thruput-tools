@@ -337,6 +337,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
+        async fn indexer_block_explorer_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn indexer_block_explorer_intro(
             &self,
             _arg0: Protocol,
@@ -466,6 +473,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl SchedGateway_SchedGateway1 for FakeScheduler {
+        async fn schedgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn schedgateway_intro(
             &self,
             _arg0: Protocol,
@@ -607,7 +621,7 @@ mod tests {
             .local_addr()
             .expect("bug: test indexer should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
             IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(FakeIndexer {
                 results: std::sync::Mutex::new(results.into()),
                 calls,
@@ -631,9 +645,9 @@ mod tests {
             .local_addr()
             .expect("bug: test scheduler should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
-            Box::new(FakeScheduler { mode }),
-        )));
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            SchedGateway_SchedGateway1_Dispatcher::new(Box::new(FakeScheduler { mode })),
+        ));
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle)

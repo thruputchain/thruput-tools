@@ -297,12 +297,24 @@ jobs:
             "package/${archive_base}-debuginfo" "artifacts/${archive_base}-debuginfo.tar.gz"
           tar -czf "artifacts/$archive_base.tar.gz" -C package "$archive_base"
 
+      # The procedures the gateway calls on hogd; packaging compares their
+      # shape digests to admit hogd on another protocol commit. Taken from the
+      # tree this job verified and built, not from a second checkout.
+      - name: Stage gateway edge calls
+        if: matrix.platform == 'linux' && matrix.architecture == 'x86_64'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_COMMIT"
+          cp crates/json-rpc/json-rpc-gateway/edge-calls.json artifacts/edge-calls.json
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["format"]=="thruput-edge-calls-v1" and d["calls"]' artifacts/edge-calls.json
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact_name }}
           path: |
             artifacts/*.tar.gz
+            artifacts/edge-calls.json
           if-no-files-found: error
 
   assemble:
@@ -338,7 +350,8 @@ jobs:
           for archive in "${archives[@]}"; do
             test -s "$archive"
           done
-          sha256sum -- "${archives[@]}" > SHA256SUMS
+          test -s edge-calls.json
+          sha256sum -- "${archives[@]}" edge-calls.json > SHA256SUMS
 
       - name: Upload assembled release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -346,6 +359,7 @@ jobs:
           name: groundhog-rpc-release-artifacts
           path: |
             artifacts/*.tar.gz
+            artifacts/edge-calls.json
             artifacts/SHA256SUMS
           if-no-files-found: error
 
@@ -368,6 +382,7 @@ jobs:
         with:
           files: |
             artifacts/*.tar.gz
+            artifacts/edge-calls.json
             artifacts/SHA256SUMS
           generate_release_notes: true
           tag_name: ${{ inputs.release-ref }}
