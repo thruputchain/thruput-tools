@@ -1309,7 +1309,7 @@ impl SchedGateway_SchedGateway1 for FakeSchedulerGateway {
                 mismatches: vec![thruput_xdr::shape_intro::ShapeMismatch {
                     procedure: tip.procedure,
                     client_digest: tip.digest,
-                    server_digest: Some([0xab; 32]),
+                    server_digest: Some([0xab; 32].into()),
                 }]
                 .try_into()
                 .expect("bug: one mismatch fits"),

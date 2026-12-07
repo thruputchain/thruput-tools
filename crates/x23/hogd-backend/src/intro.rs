@@ -12,7 +12,7 @@ use thruput_indexer::IndexerBlockExplorerIntroOutcome;
 use thruput_node_rpc::SchedGatewayIntroOutcome;
 use thruput_view::ViewGatewayIntroOutcome;
 use thruput_xdr::program_digests;
-use thruput_xdr::shape_intro::ShapeIntroResult;
+use thruput_xdr::shape_intro::{ShapeDigest, ShapeIntroResult};
 
 /// One service's answer to the protocol intro handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,8 +263,8 @@ pub fn shape_intro(program: u32, version: u32, result: ShapeIntroResult) -> Shap
                     procedure: mismatch.procedure,
                     name: program_digests::procedure(program, version, mismatch.procedure)
                         .map(|digest| digest.name),
-                    client_digest: mismatch.client_digest,
-                    server_digest: mismatch.server_digest,
+                    client_digest: mismatch.client_digest.into_inner(),
+                    server_digest: mismatch.server_digest.map(ShapeDigest::into_inner),
                 })
                 .collect(),
         ),
@@ -294,12 +294,12 @@ mod shape_tests {
             mismatches: vec![
                 ShapeMismatch {
                     procedure: 2,
-                    client_digest: [0xab; 32],
-                    server_digest: Some([0xcd; 32]),
+                    client_digest: [0xab; 32].into(),
+                    server_digest: Some([0xcd; 32].into()),
                 },
                 ShapeMismatch {
                     procedure: 99,
-                    client_digest: [0x01; 32],
+                    client_digest: [0x01; 32].into(),
                     server_digest: None,
                 },
             ]

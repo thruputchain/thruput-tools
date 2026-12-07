@@ -1023,7 +1023,7 @@ mod tests {
     use thruput_view::{
         ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayResult,
     };
-    use thruput_xdr::shape_intro::ShapeMismatch;
+    use thruput_xdr::shape_intro::{ShapeDigest, ShapeMismatch};
     use thruput_xdr::transaction::{
         OptSignedTransactionBatch, TransactionHash, TransactionHashBatch,
     };
@@ -1120,12 +1120,12 @@ mod tests {
         }
     }
 
-    fn mismatched_digest(mut digest: [u8; 32]) -> [u8; 32] {
+    fn mismatched_digest(mut digest: ShapeDigest) -> ShapeDigest {
         digest[0] ^= 0xff;
         digest
     }
 
-    fn hex(digest: [u8; 32]) -> String {
+    fn hex(digest: ShapeDigest) -> String {
         use std::fmt::Write as _;
         digest.iter().fold(String::new(), |mut out, byte| {
             let _ = write!(out, "{byte:02x}");
