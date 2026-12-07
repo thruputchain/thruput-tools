@@ -1,0 +1,28 @@
+{
+  "format": "thruput-edge-calls-v1",
+  "calls": [
+    {"program": 1126279850, "version": 1, "procedure": 0, "name": "indexer_block_explorer_intro"},
+    {"program": 1126279850, "version": 1, "procedure": 1, "name": "get_transaction_info"},
+    {"program": 1126279850, "version": 1, "procedure": 2, "name": "get_block_by_height"},
+    {"program": 1126279850, "version": 1, "procedure": 3, "name": "get_events"},
+    {"program": 1126279850, "version": 1, "procedure": 5, "name": "get_transactions_by_address"},
+    {"program": 1126279850, "version": 1, "procedure": 6, "name": "get_transactions_by_block"},
+    {"program": 1126279850, "version": 1, "procedure": 7, "name": "indexer_block_explorer_intro_shapes"},
+    {"program": 1145194327, "version": 1, "procedure": 0, "name": "dbgateway_intro"},
+    {"program": 1145194327, "version": 1, "procedure": 1, "name": "dbgateway_get_items"},
+    {"program": 1145194327, "version": 1, "procedure": 2, "name": "dbgateway_get_config"},
+    {"program": 1145194327, "version": 1, "procedure": 3, "name": "dbgateway_get_contract"},
+    {"program": 1145194327, "version": 1, "procedure": 4, "name": "dbgateway_intro_shapes"},
+    {"program": 1447515993, "version": 1, "procedure": 0, "name": "viewgateway_intro"},
+    {"program": 1447515993, "version": 1, "procedure": 1, "name": "viewgateway_view"},
+    {"program": 1447515993, "version": 1, "procedure": 2, "name": "viewgateway_view_batch"},
+    {"program": 1447515993, "version": 1, "procedure": 3, "name": "viewgateway_intro_shapes"},
+    {"program": 2129111722, "version": 1, "procedure": 0, "name": "schedgateway_intro"},
+    {"program": 2129111722, "version": 1, "procedure": 1, "name": "schedgateway_submit_tx_batch"},
+    {"program": 2129111722, "version": 1, "procedure": 2, "name": "schedgateway_get_tip"},
+    {"program": 2129111722, "version": 1, "procedure": 3, "name": "schedgateway_lookup_tx"},
+    {"program": 2129111722, "version": 1, "procedure": 4, "name": "schedgateway_pending_tx_count"},
+    {"program": 2129111722, "version": 1, "procedure": 5, "name": "schedgateway_lookup_transaction_outcomes"},
+    {"program": 2129111722, "version": 1, "procedure": 6, "name": "schedgateway_intro_shapes"}
+  ]
+}

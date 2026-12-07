@@ -16,10 +16,11 @@ use crate::{
     config::{GatewayConfig, HealthBackend},
     context::{
         BackendClient, DB_GATEWAY_NAMES, GatewayContext, INDEXER_NAMES, OptionalBackendNames,
-        QuarantinedScheduler, VIEW_GATEWAY_NAMES, clear_scheduler_if_current,
-        connect_optional_db_gateway, connect_optional_indexer, connect_optional_scheduler,
-        connect_optional_view_gateway,
+        QuarantinedScheduler, ShapeIntro, ShapeIntroCall, VIEW_GATEWAY_NAMES,
+        clear_scheduler_if_current, connect_optional_db_gateway, connect_optional_indexer,
+        connect_optional_scheduler, connect_optional_view_gateway,
     },
+    edge_calls::shapes_for,
     handlers::SCHEDULER,
     metrics::{BackendReconnectOutcome, BackendRequestOutcome},
 };
@@ -1217,17 +1218,20 @@ struct OptionalSlot<'a, C> {
     slot: &'a RwLock<Option<BackendClient<C>>>,
 }
 
-/// Re-run an optional backend's intro handshake as its liveness probe.
+/// Re-run an optional backend's intro handshake as its liveness probe: the
+/// shape intro, or the protocol hash intro against a backend that predates it.
 ///
 /// A transport failure drops the client so the reconnect loop replaces
 /// it; a timeout does so only once it repeats, since one slow answer is
 /// not evidence the connection is gone.
+#[allow(clippy::too_many_arguments)]
 async fn probe_optional_backend<C: Clone, O>(
     ctx: &GatewayContext,
     target: OptionalSlot<'_, C>,
     protocol: &Protocol,
     probe_timeout: Duration,
     timeout_streak: &mut u8,
+    shapes: impl AsyncFnOnce(&C, &thruput_xdr::shape_intro::ProcedureShapeList) -> ShapeIntroCall,
     intro: impl AsyncFnOnce(&C, &Protocol) -> Result<O, rpc_driver::RpcError>,
     classify: fn(O) -> IntroOutcome,
 ) -> ProbeResult {
@@ -1237,56 +1241,95 @@ async fn probe_optional_backend<C: Clone, O>(
         *timeout_streak = 0;
         return failed_probe(format!("{} not connected", names.service));
     };
-    let started_at = Instant::now();
-    let rpc_result = tokio::time::timeout(probe_timeout, intro(client.probe_client(), protocol))
-        .instrument(crate::telemetry::backend_span(
-            names.backend.as_str(),
-            names.intro_service,
-        ))
-        .await
-        .map(|result| result.map(classify));
-    let outcome = match &rpc_result {
-        Err(_) => BackendRequestOutcome::Timeout,
-        Ok(Ok(outcome)) if outcome.accepted() => BackendRequestOutcome::Ok,
-        Ok(Ok(_)) => BackendRequestOutcome::Rejected,
-        Ok(Err(_)) => BackendRequestOutcome::Error,
-    };
-    ctx.metrics.observe_backend_request(
-        names.backend,
-        names.intro_service,
-        outcome,
-        started_at.elapsed(),
-    );
-    match rpc_result {
-        Ok(Ok(outcome)) if outcome.accepted() => {
-            *timeout_streak = 0;
-            ok_probe()
+    let probe = async {
+        let started_at = Instant::now();
+        let shape_intro = ShapeIntro::decide(
+            names.program_name,
+            names.program,
+            shapes(client.probe_client(), &shapes_for(names.program))
+                .instrument(crate::telemetry::backend_span(
+                    names.backend.as_str(),
+                    names.shapes_service,
+                ))
+                .await,
+        );
+        ctx.metrics.observe_backend_request(
+            names.backend,
+            names.shapes_service,
+            shape_intro.request_outcome(),
+            started_at.elapsed(),
+        );
+        if !matches!(shape_intro, ShapeIntro::Unsupported) {
+            return ProbeIntro::Shape(shape_intro);
         }
-        Ok(Ok(outcome)) => {
-            *timeout_streak = 0;
-            failed_probe(format!(
-                "{} intro rejected: {}",
-                names.service,
-                outcome.name()
+        let started_at = Instant::now();
+        let result = intro(client.probe_client(), protocol)
+            .instrument(crate::telemetry::backend_span(
+                names.backend.as_str(),
+                names.intro_service,
             ))
+            .await
+            .map(classify);
+        let outcome = match &result {
+            Ok(outcome) if outcome.accepted() => BackendRequestOutcome::Ok,
+            Ok(_) => BackendRequestOutcome::Rejected,
+            Err(_) => BackendRequestOutcome::Error,
+        };
+        ctx.metrics.observe_backend_request(
+            names.backend,
+            names.intro_service,
+            outcome,
+            started_at.elapsed(),
+        );
+        ProbeIntro::Hash(result)
+    };
+    let Ok(probe_intro) = tokio::time::timeout(probe_timeout, probe).await else {
+        ctx.metrics.observe_backend_request(
+            names.backend,
+            names.shapes_service,
+            BackendRequestOutcome::Timeout,
+            probe_timeout,
+        );
+        let reconnecting = repeated_probe_timeout(timeout_streak);
+        if reconnecting {
+            *target.slot.write().await = None;
         }
-        Ok(Err(err)) => {
-            *timeout_streak = 0;
+        return failed_probe(if reconnecting {
+            format!("{} probe repeatedly timed out; reconnecting", names.service)
+        } else {
+            format!("{} probe timed out", names.service)
+        });
+    };
+    *timeout_streak = 0;
+    match probe_intro {
+        ProbeIntro::Shape(ShapeIntro::Accepted) => ok_probe(),
+        ProbeIntro::Shape(ShapeIntro::Rejected(reason)) => {
+            failed_probe(format!("{} intro rejected: {reason}", names.service))
+        }
+        ProbeIntro::Shape(ShapeIntro::Failed(err)) => {
+            *target.slot.write().await = None;
+            failed_probe(format!("{} shape intro failed: {err}", names.service))
+        }
+        ProbeIntro::Shape(ShapeIntro::Unsupported) => {
+            unreachable!("bug: an unsupported shape intro falls back to the hash intro")
+        }
+        ProbeIntro::Hash(Ok(outcome)) if outcome.accepted() => ok_probe(),
+        ProbeIntro::Hash(Ok(outcome)) => failed_probe(format!(
+            "{} intro rejected: {}",
+            names.service,
+            outcome.name()
+        )),
+        ProbeIntro::Hash(Err(err)) => {
             *target.slot.write().await = None;
             failed_probe(format!("{} intro failed: {err}", names.service))
         }
-        Err(_) => {
-            let reconnecting = repeated_probe_timeout(timeout_streak);
-            if reconnecting {
-                *target.slot.write().await = None;
-            }
-            failed_probe(if reconnecting {
-                format!("{} probe repeatedly timed out; reconnecting", names.service)
-            } else {
-                format!("{} probe timed out", names.service)
-            })
-        }
     }
+}
+
+/// Which intro answered an optional backend's liveness probe.
+enum ProbeIntro {
+    Shape(ShapeIntro),
+    Hash(Result<IntroOutcome, rpc_driver::RpcError>),
 }
 
 async fn probe_indexer(
@@ -1304,6 +1347,7 @@ async fn probe_indexer(
         protocol,
         probe_timeout,
         timeout_streak,
+        async |client, shapes| client.indexer_block_explorer_intro_shapes(shapes).await,
         async |client, protocol| client.indexer_block_explorer_intro(protocol).await,
         intro::indexer_block_explorer,
     )
@@ -1382,6 +1426,7 @@ async fn probe_view_gateway(
         protocol,
         probe_timeout,
         timeout_streak,
+        async |client, shapes| client.viewgateway_intro_shapes(shapes).await,
         async |client, protocol| client.viewgateway_intro(protocol).await,
         intro::view_gateway,
     )
@@ -1624,6 +1669,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl IndexerBlockExplorer_IndexerBlockExplorer1 for SaturatedIndexer {
+        async fn indexer_block_explorer_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn indexer_block_explorer_intro(
             &self,
             _protocol: Protocol,
@@ -1674,6 +1726,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl DbGateway_DbGateway1 for SaturatedDbGateway {
+        async fn dbgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn dbgateway_get_contract(
             &self,
             _: thruput_xdr::types::SHA256Hash,
@@ -1706,6 +1765,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl ViewGateway_ViewGateway1 for SaturatedViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn viewgateway_view_batch(
             &self,
             _: thruput_view::ViewGatewayBatchQuery,
@@ -1903,6 +1969,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl SchedGateway_SchedGateway1 for TestScheduler {
+        async fn schedgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn schedgateway_intro(
             &self,
             _protocol: Protocol,
@@ -1978,6 +2051,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl IndexerBlockExplorer_IndexerBlockExplorer1 for LifecycleIndexer {
+        async fn indexer_block_explorer_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn indexer_block_explorer_intro(
             &self,
             _protocol: Protocol,
@@ -2031,6 +2111,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl DbGateway_DbGateway1 for LifecycleDbGateway {
+        async fn dbgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn dbgateway_get_contract(
             &self,
             _: thruput_xdr::types::SHA256Hash,
@@ -2074,6 +2161,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl ViewGateway_ViewGateway1 for LifecycleViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn viewgateway_view_batch(
             &self,
             _: thruput_view::ViewGatewayBatchQuery,
@@ -2169,28 +2263,38 @@ mod tests {
                     };
 
                     let mut scheduler_services = ServiceMap::new();
-                    scheduler_services.add_service(Box::new(
-                        SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestScheduler {
-                            calls: SchedulerCallCounts::default(),
-                            tip_behavior: TipBehavior::Ready,
-                            null_behavior: NullBehavior::Ready,
-                            lookup_gate: None,
-                        })),
-                    ));
+                    scheduler_services.add_service(
+                        crate::edge_calls::test_support::without_shape_intro(
+                            SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestScheduler {
+                                calls: SchedulerCallCounts::default(),
+                                tip_behavior: TipBehavior::Ready,
+                                null_behavior: NullBehavior::Ready,
+                                lookup_gate: None,
+                            })),
+                        ),
+                    );
                     let mut indexer_services = ServiceMap::new();
-                    indexer_services.add_service(Box::new(
-                        IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(
-                            LifecycleIndexer,
-                        )),
-                    ));
+                    indexer_services.add_service(
+                        crate::edge_calls::test_support::without_shape_intro(
+                            IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(
+                                LifecycleIndexer,
+                            )),
+                        ),
+                    );
                     let mut db_gateway_services = ServiceMap::new();
-                    db_gateway_services.add_service(Box::new(
-                        DbGateway_DbGateway1_Dispatcher::new(Box::new(LifecycleDbGateway)),
-                    ));
+                    db_gateway_services.add_service(
+                        crate::edge_calls::test_support::without_shape_intro(
+                            DbGateway_DbGateway1_Dispatcher::new(Box::new(LifecycleDbGateway)),
+                        ),
+                    );
                     let mut view_gateway_services = ServiceMap::new();
-                    view_gateway_services.add_service(Box::new(
-                        ViewGateway_ViewGateway1_Dispatcher::new(Box::new(LifecycleViewGateway)),
-                    ));
+                    view_gateway_services.add_service(
+                        crate::edge_calls::test_support::without_shape_intro(
+                            ViewGateway_ViewGateway1_Dispatcher::new(Box::new(
+                                LifecycleViewGateway,
+                            )),
+                        ),
+                    );
 
                     let mut handles = vec![
                         RpcServer::new(scheduler_listener, scheduler_services)
@@ -2259,6 +2363,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl IndexerBlockExplorer_IndexerBlockExplorer1 for SlowIntroIndexer {
+        async fn indexer_block_explorer_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn indexer_block_explorer_intro(
             &self,
             _protocol: Protocol,
@@ -2323,7 +2434,7 @@ mod tests {
         let mut services = ServiceMap::new();
         let intros = Arc::new(AtomicUsize::new(0));
         let release = Arc::new(tokio::sync::Notify::new());
-        services.add_service(Box::new(
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
             IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(
                 SlowIntroIndexer {
                     intros: intros.clone(),
@@ -2349,7 +2460,7 @@ mod tests {
             .expect("bug: test indexer should have a local address");
         let gate = HandlerGate::default();
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
             IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(SaturatedIndexer(
                 gate.clone(),
             ))),
@@ -2373,12 +2484,12 @@ mod tests {
             .expect("bug: test db_gateway should have a local address");
         let gate = HandlerGate::default();
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(DbGateway_DbGateway1_Dispatcher::new(Box::new(
-            SaturatedDbGateway {
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            DbGateway_DbGateway1_Dispatcher::new(Box::new(SaturatedDbGateway {
                 gate: gate.clone(),
                 block_config,
-            },
-        ))));
+            })),
+        ));
         let handle = RpcServer::new(listener, services).start().await;
         (addr, handle, gate)
     }
@@ -2396,9 +2507,9 @@ mod tests {
             .expect("bug: test view_gateway should have a local address");
         let gate = HandlerGate::default();
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
-            Box::new(SaturatedViewGateway(gate.clone())),
-        )));
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            ViewGateway_ViewGateway1_Dispatcher::new(Box::new(SaturatedViewGateway(gate.clone()))),
+        ));
         let handle = RpcServer::new(listener, services).start().await;
         (addr, handle, gate)
     }
@@ -2452,14 +2563,14 @@ mod tests {
             .expect("test scheduler should have a local address");
         let mut services = ServiceMap::new();
         let calls = SchedulerCallCounts::default();
-        services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
-            Box::new(TestScheduler {
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestScheduler {
                 calls: calls.clone(),
                 tip_behavior,
                 null_behavior,
                 lookup_gate,
-            }),
-        )));
+            })),
+        ));
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle, calls)
@@ -3842,5 +3953,122 @@ mod tests {
 
         assert_eq!(stale.status(), HealthStatus::Error);
         assert!(stale.snapshot_age_ms >= 31);
+    }
+
+    /// A `ViewGateway` that serves the shape intro and answers it from a
+    /// switch, so one connection can be accepted and later probed as
+    /// mismatched. Its hash intro rejects, so reaching it fails the probe.
+    struct ShapeSwitchViewGateway(Arc<std::sync::atomic::AtomicBool>);
+
+    #[allow(refining_impl_trait)]
+    impl ViewGateway_ViewGateway1 for ShapeSwitchViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, ProgramError> {
+            use thruput_xdr::shape_intro::{ShapeIntroResult, ShapeMismatch};
+            if !self.0.load(Ordering::SeqCst) {
+                return Ok(ShapeIntroResult::SHAPE_INTRO_ACCEPTED);
+            }
+            let shape = shapes
+                .iter()
+                .find(|shape| shape.procedure == 1)
+                .expect("bug: the gateway lists viewgateway_view");
+            let mut server_digest = shape.digest;
+            server_digest[0] ^= 0xff;
+            Ok(ShapeIntroResult::SHAPE_INTRO_MISMATCHED {
+                mismatches: VecM(vec![ShapeMismatch {
+                    procedure: shape.procedure,
+                    client_digest: shape.digest,
+                    server_digest: Some(server_digest),
+                }]),
+            })
+        }
+
+        async fn viewgateway_view_batch(
+            &self,
+            _: thruput_view::ViewGatewayBatchQuery,
+        ) -> Result<thruput_view::ViewGatewayBatchResult, ProgramError> {
+            panic!("bug: shape probe test should not issue view RPC")
+        }
+
+        async fn viewgateway_intro(
+            &self,
+            _protocol: Protocol,
+        ) -> Result<ViewGatewayIntroOutcome, ProgramError> {
+            Ok(ViewGatewayIntroOutcome::ViewGatewayIntroMismatchedProtocol)
+        }
+
+        async fn viewgateway_view(
+            &self,
+            _query: TransactionViewQuery,
+        ) -> Result<ViewGatewayResult, ProgramError> {
+            panic!("bug: shape probe test should not issue view RPC")
+        }
+    }
+
+    #[tokio::test]
+    async fn shape_mismatch_on_probe_fails_naming_the_procedure() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bug: test ViewGateway should bind");
+        let addr = listener
+            .local_addr()
+            .expect("bug: test ViewGateway should have local addr");
+        let mismatch = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut services = ServiceMap::new();
+        services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
+            Box::new(ShapeSwitchViewGateway(mismatch.clone())),
+        )));
+        let _server = RpcServer::new(listener, services).start().await;
+
+        let view_gateway = connect_optional_view_gateway(
+            X23MultiplexConnections::default(),
+            Some(&addr.to_string()),
+            None,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .expect("accepted shape intro should pass startup")
+        .expect("configured ViewGateway should be connected");
+        let ctx = GatewayContext::assemble(
+            PROTOCOL_VERSION,
+            Arc::new(RwLock::new(None)),
+            Arc::new(RwLock::new(None)),
+            Arc::new(RwLock::new(Some(view_gateway))),
+            Arc::new(RwLock::new(None)),
+            Arc::new(GatewayConfig::default()),
+            GatewayMetrics::for_tests(),
+        );
+        let mut timeout_streak = 0;
+
+        let accepted = probe_view_gateway(
+            &ctx,
+            &PROTOCOL_VERSION,
+            Duration::from_secs(1),
+            &mut timeout_streak,
+        )
+        .await;
+        assert!(accepted.up, "{:?}", accepted.error);
+
+        mismatch.store(true, Ordering::SeqCst);
+        let rejected = probe_view_gateway(
+            &ctx,
+            &PROTOCOL_VERSION,
+            Duration::from_secs(1),
+            &mut timeout_streak,
+        )
+        .await;
+        assert!(!rejected.up);
+        let error = rejected
+            .error
+            .expect("bug: a failed probe carries an error");
+        assert!(
+            error.contains("ViewGateway shape intro mismatch: viewgateway_view (procedure 1)"),
+            "{error}"
+        );
+        // A shape mismatch is a protocol answer, not a dead connection.
+        assert!(ctx.view_gateway.read().await.is_some());
     }
 }

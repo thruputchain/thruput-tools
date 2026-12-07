@@ -204,6 +204,13 @@ mod tests {
 
     #[allow(refining_impl_trait)]
     impl ViewGateway_ViewGateway1 for FakeViewGateway {
+        async fn viewgateway_intro_shapes(
+            &self,
+            _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+        ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+            crate::edge_calls::test_support::predates_shape_intro()
+        }
+
         async fn viewgateway_view_batch(
             &self,
             query: thruput_view::ViewGatewayBatchQuery,
@@ -332,9 +339,9 @@ mod tests {
             .local_addr()
             .expect("bug: test ViewGateway should have local addr");
         let mut services = ServiceMap::new();
-        services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
-            Box::new(FakeViewGateway { mode }),
-        )));
+        services.add_service(crate::edge_calls::test_support::without_shape_intro(
+            ViewGateway_ViewGateway1_Dispatcher::new(Box::new(FakeViewGateway { mode })),
+        ));
         let server = RpcServer::new(listener, services);
         let handle = server.start().await;
         (addr, handle)

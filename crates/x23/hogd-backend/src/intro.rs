@@ -11,6 +11,8 @@ use thruput_db_gateway::DbGatewayIntroOutcome;
 use thruput_indexer::IndexerBlockExplorerIntroOutcome;
 use thruput_node_rpc::SchedGatewayIntroOutcome;
 use thruput_view::ViewGatewayIntroOutcome;
+use thruput_xdr::program_digests;
+use thruput_xdr::shape_intro::ShapeIntroResult;
 
 /// One service's answer to the protocol intro handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,4 +156,150 @@ pub fn view_gateway(outcome: ViewGatewayIntroOutcome) -> IntroOutcome {
             unknown: "UnknownViewGatewayIntroOutcome",
         },
     )
+}
+
+/// One procedure whose XDR shape differs between this build and the service
+/// that answered a shape intro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShapeMismatchReport {
+    procedure: u32,
+    name: Option<&'static str>,
+    client_digest: [u8; 32],
+    server_digest: Option<[u8; 32]>,
+}
+
+impl ShapeMismatchReport {
+    /// The procedure number within the program.
+    pub const fn procedure(&self) -> u32 {
+        self.procedure
+    }
+
+    /// The procedure's name, when this build's protocol knows it.
+    pub const fn name(&self) -> Option<&'static str> {
+        self.name
+    }
+
+    /// The digest this build sent.
+    pub const fn client_digest(&self) -> [u8; 32] {
+        self.client_digest
+    }
+
+    /// The service's digest, or `None` when the service does not serve the
+    /// procedure at all.
+    pub const fn server_digest(&self) -> Option<[u8; 32]> {
+        self.server_digest
+    }
+}
+
+impl std::fmt::Display for ShapeMismatchReport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.name {
+            Some(name) => write!(f, "{name} (procedure {})", self.procedure)?,
+            None => write!(f, "procedure {}", self.procedure)?,
+        }
+        write!(f, ": gateway digest {}, ", Hex(&self.client_digest))?;
+        match &self.server_digest {
+            Some(digest) => write!(f, "hogd digest {}", Hex(digest)),
+            None => f.write_str("hogd does not serve it"),
+        }
+    }
+}
+
+struct Hex<'a>(&'a [u8; 32]);
+
+impl std::fmt::Display for Hex<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for byte in self.0 {
+            write!(f, "{byte:02x}")?;
+        }
+        Ok(())
+    }
+}
+
+/// A service's answer to a shape intro.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShapeCheck {
+    /// Every procedure the client listed has the same shape on the service.
+    Accepted,
+    /// The listed procedures whose shapes differ. Always a rejection, even
+    /// if the service names no procedure.
+    Mismatched(Vec<ShapeMismatchReport>),
+    /// A discriminant this build does not know; treat it as a rejection.
+    Unknown(i32),
+}
+
+/// Classify a `*_intro_shapes` answer from the service serving `program` at
+/// `version`, naming each mismatched procedure from this build's protocol.
+pub fn shape_intro(program: u32, version: u32, result: ShapeIntroResult) -> ShapeCheck {
+    match result {
+        ShapeIntroResult::SHAPE_INTRO_ACCEPTED => ShapeCheck::Accepted,
+        ShapeIntroResult::SHAPE_INTRO_MISMATCHED { mismatches } => ShapeCheck::Mismatched(
+            mismatches
+                .iter()
+                .map(|mismatch| ShapeMismatchReport {
+                    procedure: mismatch.procedure,
+                    name: program_digests::procedure(program, version, mismatch.procedure)
+                        .map(|digest| digest.name),
+                    client_digest: mismatch.client_digest,
+                    server_digest: mismatch.server_digest,
+                })
+                .collect(),
+        ),
+        other => ShapeCheck::Unknown(other.outcome().0),
+    }
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use thruput_xdr::shape_intro::ShapeMismatch;
+
+    use super::*;
+
+    const SCHED_GATEWAY: u32 = 0x7ee7_aaaa;
+
+    #[test]
+    fn accepted_is_accepted() {
+        assert_eq!(
+            shape_intro(SCHED_GATEWAY, 1, ShapeIntroResult::SHAPE_INTRO_ACCEPTED),
+            ShapeCheck::Accepted
+        );
+    }
+
+    #[test]
+    fn mismatch_names_procedure_and_both_digests() {
+        let result = ShapeIntroResult::SHAPE_INTRO_MISMATCHED {
+            mismatches: vec![
+                ShapeMismatch {
+                    procedure: 2,
+                    client_digest: [0xab; 32],
+                    server_digest: Some([0xcd; 32]),
+                },
+                ShapeMismatch {
+                    procedure: 99,
+                    client_digest: [0x01; 32],
+                    server_digest: None,
+                },
+            ]
+            .try_into()
+            .expect("bug: two mismatches fit the list bound"),
+        };
+        let ShapeCheck::Mismatched(reports) = shape_intro(SCHED_GATEWAY, 1, result) else {
+            panic!("bug: a mismatched answer should classify as mismatched");
+        };
+        assert_eq!(
+            reports[0].to_string(),
+            format!(
+                "schedgateway_get_tip (procedure 2): gateway digest {}, hogd digest {}",
+                "ab".repeat(32),
+                "cd".repeat(32)
+            )
+        );
+        assert_eq!(
+            reports[1].to_string(),
+            format!(
+                "procedure 99: gateway digest {}, hogd does not serve it",
+                "01".repeat(32)
+            )
+        );
+    }
 }

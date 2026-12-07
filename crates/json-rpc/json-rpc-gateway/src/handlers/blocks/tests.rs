@@ -27,6 +27,13 @@ struct Indexer;
 
 #[allow(refining_impl_trait)]
 impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
+    async fn indexer_block_explorer_intro_shapes(
+        &self,
+        _shapes: thruput_xdr::shape_intro::ProcedureShapeList,
+    ) -> Result<thruput_xdr::shape_intro::ShapeIntroResult, rpc_driver::ProgramError> {
+        crate::edge_calls::test_support::predates_shape_intro()
+    }
+
     async fn indexer_block_explorer_intro(
         &self,
         _: ProtocolCommit,
@@ -191,7 +198,7 @@ async fn block_metrics_count_rejected_values_and_pages_as_errors() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let mut services = ServiceMap::new();
-    services.add_service(Box::new(
+    services.add_service(crate::edge_calls::test_support::without_shape_intro(
         IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(Indexer)),
     ));
     let server = RpcServer::new(listener, services).start().await;
