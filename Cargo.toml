@@ -128,7 +128,6 @@ aws-smithy-types = "1.6.1"
 # Only the HTTP client is used; "client" would also pull the WebSocket and wasm
 # clients (soketto, gloo-net, web-sys and friends) into every build.
 jsonrpsee = { version = "0.26", features = ["server", "http-client", "macros"] }
-jsonrpsee-types = "0.25"
 
 # --- HTTP / Async ---
 axum = "0.8"
@@ -136,7 +135,6 @@ http = "1"
 tokio = { version = "1", features = ["full"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["cors", "trace", "timeout"] }
-hyper = "1"
 http-body-util = "0.1"
 
 # --- Serialization ---
@@ -158,7 +156,6 @@ signal-hook = "0.4"
 nix = { version = "0.31", default-features = false, features = ["process"] }
 
 # --- Test support ---
-insta = "1"
 jsonschema = { version = "0.60", default-features = false }
 serial_test = "4"
 tempfile = "3"
@@ -205,7 +202,6 @@ proc-macro-crate = "3"
 # needed to get sha256h on ARM; see `make check-native`. 0.11 is also the line the
 # SDK and protocol crates and aws-sigv4 use.
 sha2 = "0.11"
-ed25519-compact = { version = "2.2", default-features = false, features = ["opt_size"] }
 ed25519-dalek = { version = "3", features = ["zeroize"] }
 # Pure ML-DSA (FIPS 204). Keys are expanded from the stored 32-byte seed.
 ml-dsa = { version = "0.1.1", default-features = false, features = ["zeroize"] }

@@ -41,7 +41,6 @@ thruput-scp = { workspace = true }
 rpc_driver = { workspace = true }
 xdr-common = { workspace = true }
 async-trait = { workspace = true }
-bytes = { workspace = true }
 jsonrpsee = { workspace = true }
 axum = { workspace = true }
 opentelemetry = { workspace = true }
