@@ -1241,8 +1241,9 @@ async fn probe_optional_backend<C: Clone, O>(
         *timeout_streak = 0;
         return failed_probe(format!("{} not connected", names.service));
     };
+    let mut operation = names.shapes_service;
+    let mut started_at = Instant::now();
     let probe = async {
-        let started_at = Instant::now();
         let shape_intro = ShapeIntro::decide(
             names.program_name,
             names.program,
@@ -1262,7 +1263,8 @@ async fn probe_optional_backend<C: Clone, O>(
         if !matches!(shape_intro, ShapeIntro::Unsupported) {
             return ProbeIntro::Shape(shape_intro);
         }
-        let started_at = Instant::now();
+        operation = names.intro_service;
+        started_at = Instant::now();
         let result = intro(client.probe_client(), protocol)
             .instrument(crate::telemetry::backend_span(
                 names.backend.as_str(),
@@ -1286,9 +1288,9 @@ async fn probe_optional_backend<C: Clone, O>(
     let Ok(probe_intro) = tokio::time::timeout(probe_timeout, probe).await else {
         ctx.metrics.observe_backend_request(
             names.backend,
-            names.shapes_service,
+            operation,
             BackendRequestOutcome::Timeout,
-            probe_timeout,
+            started_at.elapsed(),
         );
         let reconnecting = repeated_probe_timeout(timeout_streak);
         if reconnecting {
@@ -2956,6 +2958,42 @@ mod tests {
             reconnect_error_outcome(&error),
             BackendReconnectOutcome::Timeout
         );
+    }
+
+    #[tokio::test]
+    async fn probe_timeout_names_the_stalled_hash_intro() {
+        let (addr, _server, intros, release) = start_slow_intro_indexer().await;
+        release.notify_one(); // Allow the startup hash intro through.
+        let indexer = connect_optional_indexer(
+            X23MultiplexConnections::default(),
+            Some(&addr.to_string()),
+            None,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        .expect("startup intro should succeed");
+        let ctx = GatewayContext::assemble(
+            PROTOCOL_VERSION,
+            Arc::new(RwLock::new(None)),
+            Arc::new(RwLock::new(indexer)),
+            Arc::new(RwLock::new(None)),
+            Arc::new(RwLock::new(None)),
+            Arc::new(GatewayConfig::default()),
+            GatewayMetrics::for_tests(),
+        );
+        let probe =
+            probe_indexer(&ctx, &PROTOCOL_VERSION, Duration::from_millis(250), &mut 0).await;
+        assert!(!probe.up);
+        assert_eq!(intros.load(Ordering::SeqCst), 2);
+        let snapshot = HealthSnapshot::for_test(HealthStatus::Error, None, &[]);
+        let metrics = ctx
+            .metrics
+            .gather(&snapshot)
+            .expect("metrics should encode");
+        assert!(metrics.contains(
+            "groundhog_gateway_backend_requests_total{backend=\"indexer\",operation=\"indexer_block_explorer_intro\",outcome=\"timeout\"} 1"
+        ));
     }
 
     #[tokio::test]
