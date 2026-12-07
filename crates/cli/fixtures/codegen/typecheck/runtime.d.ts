@@ -99,7 +99,11 @@ declare module "@thruputchain/client/contract" {
 
   export function defineContractMethod<TArgs, TResult, TDeclaredException>(
     definition: { effect: ContractMethodEffect | null; [key: string]: unknown },
-  ): { readonly effect: ContractMethodEffect | null };
+  ): {
+    readonly effect: ContractMethodEffect | null;
+    /** Keeps the result type, so a consumer can check what a call returns. */
+    readonly __result?: TResult;
+  };
 
   export function defineContractEvent<
     const TName extends string,
@@ -118,7 +122,19 @@ declare module "@thruputchain/client/contract" {
 declare module "@thruputchain/client/signed-op" {
   import type { ContractSpec } from "@thruputchain/client/contract";
 
+  /** The parts of the SDK's `SignedOperationType` that carry the body type. */
   export function defineSignedOperation<TBody>(options: {
     spec: ContractSpec;
-  }): { readonly __body?: TBody };
+  }): {
+    encodeBody(body: TBody): Uint8Array;
+    sign(
+      signer: unknown,
+      request: {
+        verifyingContract: unknown;
+        blockExpiryHeight: bigint;
+        nonce: bigint;
+        body: TBody;
+      },
+    ): Promise<{ readonly op: { readonly body: TBody }; readonly signature: Uint8Array }>;
+  };
 }

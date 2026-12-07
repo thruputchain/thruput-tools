@@ -2,7 +2,11 @@
 // compile while one of its types resolves to the wrong declaration; these fail
 // to type-check when it does.
 
-import type { ContractMethodEffect, SignedToken } from "@thruputchain/client/contract";
+import type {
+  AnyOf,
+  ContractMethodEffect,
+  SignedToken,
+} from "@thruputchain/client/contract";
 import { ExampleContract } from "../typed_contract.js";
 import type { ContractAddress } from "@thruputchain/protocol";
 import type { ERC20 } from "../erc20.js";
@@ -15,6 +19,7 @@ import {
 import type { demo as merged } from "../namespace_merges.js";
 import type { demo, event, other } from "../shadowed_names.js";
 import {
+  SignedOp as GenericSignedOp,
   signedOperation,
   type SignedOp,
   type demo as generic,
@@ -86,5 +91,26 @@ export const either: generic.v1.Either<generic.v1.Request> = {
   case: "R",
   value: [[{ amount: 1n }]],
 };
-// The binding signs the request its SignedOp verifies.
-export const signer: { readonly __body?: generic.v1.Request } = signedOperation;
+// The binding signs the request its SignedOp verifies, and nothing else.
+export const signRequest = async (signer: unknown) => {
+  const signed = await signedOperation.sign(signer, {
+    verifyingContract: {},
+    blockExpiryHeight: 1n,
+    nonce: 1n,
+    body: { amount: 1n },
+  });
+  const body: generic.v1.Request = signed.op.body;
+  return body;
+};
+export const encodeRevoke = () =>
+  // @ts-expect-error: the binding signs a Request, not a Revoke.
+  signedOperation.encodeBody({ id: 1n });
+
+// The token the wallet mints is one of its grants, by declared name.
+type ResultOf<M> = M extends { readonly __result?: infer R } ? R : never;
+type MembersOf<T> = T extends SignedToken<AnyOf<infer M>> ? M : never;
+type Minted = MembersOf<ResultOf<typeof GenericSignedOp.v0_2.executeSignedOp>>;
+export const grant: Minted["Grant"] = { amount: 1n };
+export const revoke: Minted["Revoke"] = { id: 1n };
+// @ts-expect-error: the wallet mints no Permit.
+export const permit: Minted["Permit"] = { amount: 1n };
