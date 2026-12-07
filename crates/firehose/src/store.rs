@@ -70,7 +70,7 @@ impl Store {
             .read(true)
             .write(true)
             .open(directory.join("LOCK"))?;
-        fs2::FileExt::try_lock_exclusive(&lock)?;
+        lock.try_lock().map_err(std::io::Error::from)?;
         let mut store = Self {
             directory: directory.to_owned(),
             _lock: lock,

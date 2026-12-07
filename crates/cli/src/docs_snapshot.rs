@@ -5,7 +5,6 @@ use crate::{
     docs::{DocsError, Snapshot, read_snapshot, regular_files, validate_markdown_manifest},
 };
 use flate2::read::GzDecoder;
-use fs2::FileExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -146,7 +145,7 @@ fn install(cache: &Path, pin: &Pin, files: &Files) -> Result<PathBuf, CliError> 
         .read(true)
         .write(true)
         .open(cache.join(format!("{}.lock", pin.sha256)))?;
-    lock.lock_exclusive()?;
+    lock.lock()?;
     if matches_cache(&root, files) {
         return Ok(root);
     }

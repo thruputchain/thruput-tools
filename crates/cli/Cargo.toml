@@ -46,7 +46,6 @@ reqwest = { workspace = true, features = ["blocking", "json"] }
 http-body-util = { workspace = true }
 clap_complete = { workspace = true }
 getrandom = { workspace = true }
-fs2 = { workspace = true }
 flate2 = { workspace = true }
 tar = { workspace = true }
 hex = { workspace = true }

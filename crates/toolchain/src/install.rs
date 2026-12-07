@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -8,7 +8,6 @@ use std::sync::{
 };
 
 use flate2::read::GzDecoder;
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tar::{Archive, EntryType};
@@ -213,15 +212,15 @@ impl Installer {
     pub fn clean(&self, version: &str, target: HostTarget) -> Result<bool, InstallError> {
         crate::catalog::validate_version_name(version)?;
         let file = open_lock(&self.lock_path(version, target))?;
-        match FileExt::try_lock_exclusive(&file) {
+        match file.try_lock() {
             Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+            Err(TryLockError::WouldBlock) => {
                 return Err(InstallError::Busy {
                     version: version.to_string(),
                     target,
                 });
             }
-            Err(source) => {
+            Err(TryLockError::Error(source)) => {
                 return Err(io_error(
                     "acquire cleanup lock",
                     &self.lock_path(version, target),
@@ -256,12 +255,12 @@ impl Installer {
                 return Ok(lease.installation.clone());
             }
             let file = open_lock(&lock_path)?;
-            match FileExt::try_lock_exclusive(&file) {
+            match file.try_lock() {
                 Ok(()) => break InstallLock { file },
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                Err(TryLockError::WouldBlock) => {
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
                 }
-                Err(source) => {
+                Err(TryLockError::Error(source)) => {
                     return Err(io_error("acquire installation lock", &lock_path, source));
                 }
             }
@@ -416,12 +415,14 @@ fn open_lock(path: &Path) -> Result<File, InstallError> {
 async fn acquire_shared_lock(path: PathBuf) -> Result<InstallLock, InstallError> {
     let file = open_lock(&path)?;
     loop {
-        match FileExt::try_lock_shared(&file) {
+        match file.try_lock_shared() {
             Ok(()) => return Ok(InstallLock { file }),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+            Err(TryLockError::WouldBlock) => {
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;
             }
-            Err(source) => return Err(io_error("acquire installation lock", &path, source)),
+            Err(TryLockError::Error(source)) => {
+                return Err(io_error("acquire installation lock", &path, source));
+            }
         }
     }
 }
