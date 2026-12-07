@@ -32,6 +32,7 @@
 //! binary's diagnostics use.
 
 pub mod db_gateway;
+pub mod edge_calls;
 pub mod event;
 pub mod indexer;
 pub mod intro;

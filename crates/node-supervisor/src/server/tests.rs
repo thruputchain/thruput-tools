@@ -2492,6 +2492,42 @@ async fn start_rolls_back_hogd_dev_when_db_gateway_rpc_fail_at_startup() {
 }
 
 #[tokio::test]
+async fn different_readiness_protocol_starts_with_accepted_shapes() {
+    let (handle, _) =
+        start_fake_supervisor(supervisor_config(fake_hogd("different-protocol-shapes"))).await;
+    assert_ne!(
+        handle.hogd_readiness().protocol.as_deref(),
+        Some(protocol_text(&PROTOCOL_VERSION).as_str())
+    );
+    handle.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn different_protocol_rejected_by_legacy_hash_intro() {
+    let err = start_fake_supervisor_expect_error("different-protocol-legacy").await;
+    assert!(
+        matches!(err, NodeSupervisorError::ProtocolIntroRejected { service: "SchedGateway", is_protocol_mismatch: true, expected_protocol: Some(ref expected), .. } if expected == "hogp/different000000")
+    );
+}
+
+#[tokio::test]
+async fn shape_mismatch_reports_procedure_and_digests() {
+    let err = start_fake_supervisor_expect_error("shape-mismatch").await;
+    let NodeSupervisorError::ShapeIntroRejected { reason } = err else {
+        panic!("unexpected error: {err}")
+    };
+    assert!(reason.contains("schedgateway_get_tip (procedure 2)"));
+    let tip = thruput_xdr::program_digests::procedure(
+        thruput_hogd_backend::edge_calls::SCHED_GATEWAY_PROGRAM,
+        1,
+        2,
+    )
+    .unwrap();
+    assert!(reason.contains(&hex::encode(tip.digest)));
+    assert!(reason.contains(&"ab".repeat(32)));
+}
+
+#[tokio::test]
 async fn start_rolls_back_hogd_dev_when_db_gateway_intro_rejected() {
     let err = start_fake_supervisor_expect_error("db-gateway-intro-rejected").await;
 

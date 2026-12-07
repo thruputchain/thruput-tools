@@ -229,19 +229,12 @@ pub(crate) fn validate_bootstrap_accounts(
 
 pub(crate) fn validate_runtime_identity(
     readiness: &HogdDevReadiness,
-    expected_protocol: &str,
     expected_network_hash: &NetworkHashText,
 ) -> Result<(), NodeSupervisorError> {
     if readiness.network_hash != *expected_network_hash {
         return Err(NodeSupervisorError::RuntimeNetworkHashMismatch {
             expected: expected_network_hash.clone(),
             observed: readiness.network_hash.clone(),
-        });
-    }
-    if readiness.protocol.as_deref() != Some(expected_protocol) {
-        return Err(NodeSupervisorError::RuntimeProtocolMismatch {
-            expected: expected_protocol.to_string(),
-            observed: readiness.protocol.clone(),
         });
     }
     Ok(())

@@ -13,6 +13,9 @@ use std::{fmt, net::SocketAddr};
 
 use async_trait::async_trait;
 use thruput_db_gateway::{DbGateway_DbGateway1_Client, DbGatewayPayload};
+use thruput_hogd_backend::edge_calls::{
+    DB_GATEWAY_PROGRAM, INDEXER_BLOCK_EXPLORER_PROGRAM, shapes_for,
+};
 use thruput_hogd_backend::{
     db_gateway as shared_db_gateway, indexer as shared_indexer, intro, receipt as shared_receipt,
     scheduler as shared_scheduler, status as shared_status,
@@ -83,27 +86,32 @@ impl HogdDevReadBackend {
         .map_err(|source| NodeSupervisorError::IndexerConnect { endpoint, source })?;
 
         // Probe the indexer with an intro handshake to verify the endpoint
-        // is actually the expected indexer service and protocol version.
+        // serves the indexer procedures this supervisor uses.
         // A wrong endpoint (e.g. wrong port, wrong service) would be reported
         // as full startup success but fail on every subsequent read call.
         tracing::debug!(%endpoint, "probing hogd-dev indexer with intro handshake");
-        let protocol = protocol_from_text(protocol_version)?;
-        let intro_outcome = indexer
-            .indexer_block_explorer_intro(&protocol)
-            .await
-            .map_err(|e| NodeSupervisorError::IndexerRpc {
-                op: "indexer_block_explorer_intro",
-                error: e.to_string(),
-            })?;
+        crate::shape_intro::negotiate(
+            "IndexerBlockExplorer",
+            INDEXER_BLOCK_EXPLORER_PROGRAM,
+            indexer
+                .indexer_block_explorer_intro_shapes(&shapes_for(INDEXER_BLOCK_EXPLORER_PROGRAM))
+                .await,
+            protocol_version,
+            expected_protocol,
+            async {
+                let protocol = protocol_from_text(protocol_version)?;
+                let intro_outcome = indexer
+                    .indexer_block_explorer_intro(&protocol)
+                    .await
+                    .map_err(|e| NodeSupervisorError::IndexerRpc {
+                        op: "indexer_block_explorer_intro",
+                        error: e.to_string(),
+                    })?;
 
-        let intro = intro::indexer_block_explorer(intro_outcome);
-        if !intro.accepted() {
-            return Err(NodeSupervisorError::intro_rejected(
-                intro,
-                protocol_version,
-                expected_protocol,
-            ));
-        }
+                Ok(intro::indexer_block_explorer(intro_outcome))
+            },
+        )
+        .await?;
 
         let db_gateway = if let Some(endpoint) = gateway_endpoint {
             Some(connect_db_gateway(endpoint, protocol_version, expected_protocol).await?)
@@ -238,23 +246,26 @@ async fn connect_db_gateway(
     .await
     .map_err(|source| NodeSupervisorError::DbGatewayConnect { endpoint, source })?;
 
-    let protocol = protocol_from_text(protocol_version)?;
-    let intro_outcome =
+    crate::shape_intro::negotiate(
+        "DbGateway",
+        DB_GATEWAY_PROGRAM,
         client
-            .dbgateway_intro(&protocol)
-            .await
-            .map_err(|e| NodeSupervisorError::DbGatewayRpc {
-                op: "dbgateway_intro",
-                error: e.to_string(),
+            .dbgateway_intro_shapes(&shapes_for(DB_GATEWAY_PROGRAM))
+            .await,
+        protocol_version,
+        expected_protocol,
+        async {
+            let protocol = protocol_from_text(protocol_version)?;
+            let intro_outcome = client.dbgateway_intro(&protocol).await.map_err(|e| {
+                NodeSupervisorError::DbGatewayRpc {
+                    op: "dbgateway_intro",
+                    error: e.to_string(),
+                }
             })?;
-    let intro = intro::db_gateway(intro_outcome);
-    if !intro.accepted() {
-        return Err(NodeSupervisorError::intro_rejected(
-            intro,
-            protocol_version,
-            expected_protocol,
-        ));
-    }
+            Ok(intro::db_gateway(intro_outcome))
+        },
+    )
+    .await?;
 
     Ok(client)
 }

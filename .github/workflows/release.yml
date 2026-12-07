@@ -305,7 +305,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_COMMIT"
-          cp crates/json-rpc/json-rpc-gateway/edge-calls.json artifacts/edge-calls.json
+          cp crates/x23/hogd-backend/edge-calls.json artifacts/edge-calls.json
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["format"]=="thruput-edge-calls-v1" and d["calls"]' artifacts/edge-calls.json
 
       - name: Upload release artifacts

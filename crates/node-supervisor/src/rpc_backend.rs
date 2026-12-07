@@ -9,6 +9,7 @@
 use async_trait::async_trait;
 use std::{fmt, net::SocketAddr};
 use thruput_db_gateway::DbGateway_DbGateway1_Client;
+use thruput_hogd_backend::edge_calls::{SCHED_GATEWAY_PROGRAM, shapes_for};
 use thruput_hogd_backend::{db_gateway as shared_db_gateway, intro};
 use thruput_json_rpc_server::{
     ChainPlane, RpcRequestContext, RpcServerError, TipReading, ValidatedTransaction,
@@ -82,22 +83,28 @@ impl HogdDevSchedulerBackend {
             endpoint: gateway_endpoint,
             source,
         })?;
-        let protocol = protocol_from_text(protocol_version)?;
-        let intro_outcome = gateway
-            .schedgateway_intro(&protocol)
-            .await
-            .map_err(|source| NodeSupervisorError::SchedulerGatewayRpc {
-                op: "schedgateway_intro",
-                source,
-            })?;
-        let intro = intro::sched_gateway(intro_outcome);
-        if !intro.accepted() {
-            return Err(NodeSupervisorError::intro_rejected(
-                intro,
-                protocol_version,
-                expected_protocol,
-            ));
-        }
+        crate::shape_intro::negotiate(
+            "SchedGateway",
+            SCHED_GATEWAY_PROGRAM,
+            gateway
+                .schedgateway_intro_shapes(&shapes_for(SCHED_GATEWAY_PROGRAM))
+                .await,
+            protocol_version,
+            expected_protocol,
+            async {
+                let protocol = protocol_from_text(protocol_version)?;
+                let intro_outcome =
+                    gateway
+                        .schedgateway_intro(&protocol)
+                        .await
+                        .map_err(|source| NodeSupervisorError::SchedulerGatewayRpc {
+                            op: "schedgateway_intro",
+                            source,
+                        })?;
+                Ok(intro::sched_gateway(intro_outcome))
+            },
+        )
+        .await?;
         let submitter = SubmitBatcher::spawn(gateway.clone());
         Ok(Self {
             coordinator,
