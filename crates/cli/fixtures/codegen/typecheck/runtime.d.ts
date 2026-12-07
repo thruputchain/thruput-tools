@@ -61,11 +61,11 @@ declare module "@thruputchain/client/contract" {
     }[];
   }
   export type FixedBytes<N extends number> = Uint8Array & { readonly length: N };
+  export type FixedArray<T, N extends number> = readonly T[] & { readonly length: N };
   /** A token payload of one of several types, by each member's declared name. */
   export interface AnyOf<M extends Record<string, unknown>> {
     readonly __members?: M;
   }
-  export type FixedArray<T, N extends number> = readonly T[] & { readonly length: N };
   export interface SignedToken<TPreimage = unknown> {
     readonly __preimage?: TPreimage;
   }

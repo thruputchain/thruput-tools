@@ -5,8 +5,8 @@ use std::fmt::Write as _;
 
 use thruput_contract_spec::{
     ContractEnumDef, ContractEventDef, ContractExceptionType, ContractField, ContractSpec,
-    ContractSpecId, ContractSpecInterface, ContractSpecMethod, ContractStructDef, ContractType,
-    ContractTypeDef, ContractUnionCaseType, ContractUnionDef,
+    ContractSpecId, ContractSpecInterface, ContractSpecMethod, ContractSpecString,
+    ContractStructDef, ContractType, ContractTypeDef, ContractUnionCaseType, ContractUnionDef,
 };
 use thruput_contract_util::semver::try_major_version_from_string;
 use thruput_contract_util::{NormalizedMethodSignature, contract_entrypoint_id};
@@ -152,10 +152,8 @@ fn escape_ts_name(name: &str) -> String {
     }
 }
 
-/// [`escape_ts_name`] for a crate or interface name, which the bindings
-/// declare at top level. There the spec literal, the event decoder and the
-/// signed-operation helpers, which the generated code also declares, are
-/// escaped too.
+/// [`escape_ts_name`] for a top-level name; also escapes the names the
+/// generated code declares itself.
 fn escape_ts_root(name: &str) -> String {
     if ["spec", "decodeEvent", "signedOperation"].contains(&name) {
         format!("${name}")
@@ -371,9 +369,7 @@ fn ts_type_arg(ty: &ContractType) -> Result<String, CliError> {
 
 /// A generic definition's parameter list, such as `<T>`; empty when it has
 /// none.
-fn ts_type_params(
-    params: &[thruput_contract_spec::ContractSpecString],
-) -> Result<String, CliError> {
+fn ts_type_params(params: &[ContractSpecString]) -> Result<String, CliError> {
     if params.is_empty() {
         return Ok(String::new());
     }
@@ -385,7 +381,7 @@ fn ts_type_params(
 }
 
 /// A definition's type parameters: none for an enum.
-fn type_def_params(def: &ContractTypeDef) -> &[thruput_contract_spec::ContractSpecString] {
+fn type_def_params(def: &ContractTypeDef) -> &[ContractSpecString] {
     match def {
         ContractTypeDef::TypeDefStruct { struct_def } => &struct_def.type_params,
         ContractTypeDef::TypeDefUnion { union_def } => &union_def.type_params,
@@ -733,12 +729,9 @@ fn emit_imports(out: &mut String, signs: bool) {
     }
 }
 
-/// `T` where the spec's `SignedOp.execute_signed_op` takes `op: Operation<T>`
-/// for a named `T`: the request a wallet's owner signs. The interface's own
-/// spec takes `Operation<Opaque>` and names none.
+/// `T` from `op: Operation<T>` on the first `SignedOp.execute_signed_op`, as
+/// the runtime reads it, when `T` is named.
 fn signed_operation_request(spec: &ContractSpec) -> Option<&ContractType> {
-    // The first `SignedOp` interface, as the runtime's `defineSignedOperation`
-    // reads it.
     let op = spec
         .interfaces
         .iter()
@@ -1048,9 +1041,7 @@ fn emit_spec_type_def_literal(out: &mut String, def: &ContractTypeDef) -> Result
 }
 
 /// A definition's `type_params` as a spec literal.
-fn ts_type_params_literal(
-    params: &[thruput_contract_spec::ContractSpecString],
-) -> Result<String, CliError> {
+fn ts_type_params_literal(params: &[ContractSpecString]) -> Result<String, CliError> {
     let params: Vec<String> = params
         .iter()
         .map(|param| {
@@ -2487,7 +2478,7 @@ fn ts_property_key(name: &str) -> Result<String, CliError> {
 }
 
 /// Read a spec string as text for emission; accepts any UTF-8, unlike the codec's validator.
-fn spec_string_text(value: &thruput_contract_spec::ContractSpecString) -> Result<&str, CliError> {
+fn spec_string_text(value: &ContractSpecString) -> Result<&str, CliError> {
     std::str::from_utf8(value.as_ref()).map_err(|error| {
         CliError::TsBindingsFailed(format!("contract spec contains invalid UTF-8: {error}"))
     })
