@@ -1860,6 +1860,7 @@ fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Re
         .iter()
         .filter_map(|def| type_def_id(def).ok().map(|id| (id, def)))
         .collect();
+    validate_opaque_type_args(spec, &type_def_index)?;
     let mut event_signatures = BTreeMap::new();
     let mut checked_event_types = BTreeSet::new();
     for event in spec.events.iter() {
@@ -2360,7 +2361,111 @@ fn validate_type_arg(
 ) -> Result<(), CliError> {
     match ty {
         ContractType::Opaque => Ok(()),
+        ContractType::AnyOf { .. } => Err(CliError::TsBindingsFailed(format!(
+            "{location} is AnyOf, which TypeScript bindings support only as a token's \
+             payload, not as a type argument"
+        ))),
         ty => validate_contract_type(ty, false, defined_types, location),
+    }
+}
+
+/// `Opaque` as a type argument is written `Uint8Array`, which is right only
+/// where the definition writes that parameter as `Encoded<T>`, as
+/// `Operation<T>` does. Anywhere else, such as a token's payload, the binding
+/// would type bytes the runtime does not take there.
+fn validate_opaque_type_args(
+    spec: &ContractSpec,
+    type_defs: &BTreeMap<&ContractSpecId, &ContractTypeDef>,
+) -> Result<(), CliError> {
+    let mut pending: Vec<&ContractType> = Vec::new();
+    for iface in spec.interfaces.iter() {
+        pending.extend(iface.throws.iter().map(|exception| &exception.ty));
+        for method in iface.methods.iter() {
+            pending.extend(method.args.iter().map(|arg| &arg.ty));
+            pending.push(&method.return_type);
+        }
+    }
+    for event in spec.events.iter() {
+        pending.extend(
+            event
+                .topics
+                .iter()
+                .chain(event.fields.iter())
+                .map(|field| &field.ty),
+        );
+    }
+    for def in spec.type_defs.iter() {
+        pending.extend(type_def_field_types(def));
+    }
+    while let Some(ty) = pending.pop() {
+        if let ContractType::Named { named } = ty
+            && let Some(def) = type_defs.get(&named.name)
+        {
+            for (param, arg) in type_def_params(def).iter().zip(named.args.iter()) {
+                if matches!(arg, ContractType::Opaque) && !param_only_encoded(def, param) {
+                    let param = spec_string_text(param)?;
+                    return Err(CliError::TsBindingsFailed(format!(
+                        "{} passes Opaque as {param}, which TypeScript bindings support only \
+                         where the type writes it as Encoded<{param}>",
+                        thruput_client::codec::spec_id_text(&named.name)?
+                    )));
+                }
+            }
+        }
+        pending.extend(child_types(ty));
+    }
+    Ok(())
+}
+
+/// Whether `def` uses `param` only as `Encoded<param>`.
+fn param_only_encoded(def: &ContractTypeDef, param: &ContractSpecString) -> bool {
+    let mut pending = type_def_field_types(def);
+    while let Some(ty) = pending.pop() {
+        match ty {
+            ContractType::Encoded { encoded_inner } if matches!(encoded_inner.as_ref(), ContractType::TypeParam { type_param } if type_param == param) =>
+                {}
+            ContractType::TypeParam { type_param } if type_param == param => return false,
+            ty => pending.extend(child_types(ty)),
+        }
+    }
+    true
+}
+
+/// The type of each struct field and union case payload.
+fn type_def_field_types(def: &ContractTypeDef) -> Vec<&ContractType> {
+    match def {
+        ContractTypeDef::TypeDefStruct { struct_def } => {
+            struct_def.fields.iter().map(|field| &field.ty).collect()
+        }
+        ContractTypeDef::TypeDefUnion { union_def } => union_def
+            .cases
+            .iter()
+            .flat_map(|case| match &case.case_type {
+                ContractUnionCaseType::UnionCaseTuple { tuple } => tuple.iter().collect(),
+                ContractUnionCaseType::UnionCaseStruct { struct_fields } => {
+                    struct_fields.iter().map(|field| &field.ty).collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The types directly inside `ty`, including a named type's arguments.
+fn child_types(ty: &ContractType) -> Vec<&ContractType> {
+    match ty {
+        ContractType::Option { option_inner } => vec![option_inner],
+        ContractType::Vector { vector } => vec![&vector.element],
+        ContractType::Array { array } => vec![&array.element],
+        ContractType::Tuple { tuple } => tuple.iter().collect(),
+        ContractType::Named { named } => named.args.iter().collect(),
+        ContractType::SignedToken {
+            signed_token_payload,
+        } => vec![signed_token_payload],
+        ContractType::Encoded { encoded_inner } => vec![encoded_inner],
+        ContractType::AnyOf { any_of } => any_of.iter().collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -2445,7 +2550,14 @@ fn type_carries_signed_token<'a>(
             ContractType::Vector { vector } => pending.push(&vector.element),
             ContractType::Array { array } => pending.push(&array.element),
             ContractType::Tuple { tuple } => pending.extend(tuple.iter()),
-            ContractType::Named { named } if visited.insert(&named.name) => {
+            ContractType::Named { named } => {
+                // Every parameter is used, so a token in any argument is in
+                // the value. Arguments differ per use, so they are walked
+                // every time; a definition's own fields, once.
+                pending.extend(named.args.iter());
+                if !visited.insert(&named.name) {
+                    continue;
+                }
                 match type_defs.get(&named.name) {
                     Some(ContractTypeDef::TypeDefStruct { struct_def }) => {
                         pending.extend(struct_def.fields.iter().map(|field| &field.ty));
@@ -2837,6 +2949,88 @@ mod tests {
     }
 
     #[test]
+    fn rejects_opaque_and_any_of_type_arguments_for_a_token_payload() {
+        let returning = |return_type| {
+            counter_spec_with_methods(
+                vec![ContractSpecMethod {
+                    name: spec_string("get"),
+                    args: vec![].try_into().unwrap(),
+                    return_type,
+                    effect: None,
+                }],
+                false,
+            )
+        };
+        // `Auth<T> { token: Signed<T> }`: a token payload passed in as an
+        // argument, which the bindings would type wrongly for `Opaque` and do
+        // not name members for as `AnyOf`.
+        let with_auth = |arg| {
+            let mut spec = returning(ContractType::Named {
+                named: ContractNamedType {
+                    name: spec_id("Auth"),
+                    args: vec![arg].try_into().unwrap(),
+                },
+            });
+            spec.type_defs = vec![
+                ContractTypeDef::TypeDefStruct {
+                    struct_def: ContractStructDef {
+                        name: spec_id("Auth"),
+                        type_params: vec![spec_string("T")].try_into().unwrap(),
+                        fields: vec![ContractField {
+                            name: spec_string("token"),
+                            ty: ContractType::SignedToken {
+                                signed_token_payload: Box::new(ContractType::TypeParam {
+                                    type_param: spec_string("T"),
+                                }),
+                            },
+                        }]
+                        .try_into()
+                        .unwrap(),
+                    },
+                },
+                ContractTypeDef::TypeDefStruct {
+                    struct_def: ContractStructDef {
+                        name: spec_id("Grant"),
+                        type_params: vec![].try_into().unwrap(),
+                        fields: vec![].try_into().unwrap(),
+                    },
+                },
+                ContractTypeDef::TypeDefStruct {
+                    struct_def: ContractStructDef {
+                        name: spec_id("Revoke"),
+                        type_params: vec![].try_into().unwrap(),
+                        fields: vec![].try_into().unwrap(),
+                    },
+                },
+            ]
+            .try_into()
+            .unwrap();
+            spec
+        };
+        let opaque_token = with_auth(ContractType::Opaque);
+        let any_of_token = with_auth(ContractType::AnyOf {
+            any_of: vec![named(spec_id("Grant")), named(spec_id("Revoke"))]
+                .try_into()
+                .unwrap(),
+        });
+        for (spec, expected) in [
+            (
+                opaque_token,
+                "passes Opaque as T, which TypeScript bindings support only where the type \
+                 writes it as Encoded<T>",
+            ),
+            (
+                any_of_token,
+                "is AnyOf, which TypeScript bindings support only as a token's payload, not as \
+                 a type argument",
+            ),
+        ] {
+            let error = generate_ts_bindings(&spec, "demo.spec.xdr").unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+    }
+
+    #[test]
     fn rejects_signed_tokens_in_event_payloads() {
         let token = ContractType::SignedToken {
             signed_token_payload: Box::new(ContractType::Opaque),
@@ -3016,6 +3210,43 @@ mod tests {
             &index,
             &mut BTreeSet::new(),
         ));
+    }
+
+    #[test]
+    fn event_token_check_follows_type_arguments() {
+        // `Holder<T> { v: T }`: a token reaches an event through the argument,
+        // even after an earlier field walked `Holder` with another argument.
+        let holder_def = ContractTypeDef::TypeDefStruct {
+            struct_def: ContractStructDef {
+                name: spec_id("Holder"),
+                type_params: vec![spec_string("T")].try_into().unwrap(),
+                fields: vec![ContractField {
+                    name: spec_string("v"),
+                    ty: ContractType::TypeParam {
+                        type_param: spec_string("T"),
+                    },
+                }]
+                .try_into()
+                .unwrap(),
+            },
+        };
+        let holder_id = spec_id("Holder");
+        let index: BTreeMap<&ContractSpecId, &ContractTypeDef> =
+            [(&holder_id, &holder_def)].into_iter().collect();
+        let holder = |arg: ContractType| ContractType::Named {
+            named: ContractNamedType {
+                name: spec_id("Holder"),
+                args: vec![arg].try_into().unwrap(),
+            },
+        };
+        let token = ContractType::SignedToken {
+            signed_token_payload: Box::new(ContractType::Opaque),
+        };
+        let plain = holder(ContractType::U64);
+        let carrying = holder(token);
+        let mut visited = BTreeSet::new();
+        assert!(!type_carries_signed_token(&plain, &index, &mut visited));
+        assert!(type_carries_signed_token(&carrying, &index, &mut visited));
     }
 
     #[test]
