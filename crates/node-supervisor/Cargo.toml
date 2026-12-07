@@ -38,7 +38,6 @@ http = { workspace = true }
 tower = { workspace = true }
 tower-http = { workspace = true }
 libc = { workspace = true }
-nix = { workspace = true }
 rpc_driver = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
