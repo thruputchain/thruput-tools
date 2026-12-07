@@ -322,9 +322,10 @@ mod tests {
     };
 
     use super::{
-        InterfaceSpec, canonicalize_rv32_raw_fragments, find_method_interfaces,
-        load_built_contract_spec, load_contract_spec_from_file, load_contract_spec_from_xdr,
-        registered_interfaces, remove_spec_sidecars, spec_json_sidecar_path, spec_xdr_sidecar_path,
+        ARTIFACT_SPEC_SCHEMA_VERSION, InterfaceSpec, canonicalize_rv32_raw_fragments,
+        find_method_interfaces, load_built_contract_spec, load_contract_spec_from_file,
+        load_contract_spec_from_xdr, registered_interfaces, remove_spec_sidecars,
+        spec_json_sidecar_path, spec_xdr_sidecar_path,
     };
 
     #[test]
