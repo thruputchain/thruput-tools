@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.49.1
 
 ### TypeScript bindings for generic types
 
@@ -18,6 +18,12 @@
   `op: Operation<T>` exports `signedOperation`, which signs a `T` request with
   no type name or definitions passed by hand.
 - `thruput build` no longer warns about a spec that uses them.
+
+### Other changes
+
+- Tools build with fewer dependencies: file locks use the standard library
+  instead of `fs2`, the node supervisor calls `libc` instead of `nix`, and
+  unused dependencies are dropped. Behavior is unchanged.
 
 ## 0.49.0
 
