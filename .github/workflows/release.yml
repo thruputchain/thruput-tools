@@ -13,6 +13,7 @@ on:
       - 'scripts/split-release-debuginfo.sh'
       - 'scripts/split-release-dsym.sh'
       - 'scripts/test_split_release_dsym.py'
+      - 'scripts/test_release_checksums.rb'
       - 'Cargo.toml'
       - '.cargo/config.toml'
 
@@ -34,6 +35,8 @@ concurrency:
 
 jobs:
   build:
+    outputs:
+      edge_calls_asset: ${{ steps.edge_calls.outputs.asset }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,6 +100,16 @@ jobs:
             exit 1
           fi
 
+      # Each matrix leg reads the same checked-out commit and produces the same output.
+      - name: Check release source for gateway edge calls
+        id: edge_calls
+        run: |
+          set -euo pipefail
+          source_path=$(git ls-tree --name-only HEAD -- crates/x23/hogd-backend/edge-calls.json)
+          if [[ -n "$source_path" ]]; then
+            echo "asset=artifacts/edge-calls.json" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Rust 1.96.0
         run: |
           rustup toolchain install 1.96.0 --profile minimal --no-self-update
@@ -114,6 +127,10 @@ jobs:
           crate_version=${crate_id##*[@#]}
           test -n "$crate_version"
           echo "CRATE_VERSION=$crate_version" >> "$GITHUB_ENV"
+
+      - name: Test release checksum assembly
+        if: github.event_name == 'pull_request' && matrix.platform == 'linux' && matrix.architecture == 'x86_64'
+        run: ruby scripts/test_release_checksums.rb
 
       - name: Test macOS debuginfo packaging
         run: python3 -m unittest discover -s scripts -p test_split_release_dsym.py
@@ -301,7 +318,7 @@ jobs:
       # shape digests to admit hogd on another protocol commit. Taken from the
       # tree this job verified and built, not from a second checkout.
       - name: Stage gateway edge calls
-        if: matrix.platform == 'linux' && matrix.architecture == 'x86_64'
+        if: matrix.platform == 'linux' && matrix.architecture == 'x86_64' && steps.edge_calls.outputs.asset != ''
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_COMMIT"
@@ -314,7 +331,7 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: |
             artifacts/*.tar.gz
-            artifacts/edge-calls.json
+            ${{ matrix.platform == 'linux' && matrix.architecture == 'x86_64' && steps.edge_calls.outputs.asset || '' }}
           if-no-files-found: error
 
   assemble:
@@ -342,6 +359,8 @@ jobs:
           path: artifacts/
 
       - name: Generate aggregate checksums
+        env:
+          EDGE_CALLS_ASSET: ${{ needs.build.outputs.edge_calls_asset }}
         run: |
           set -euo pipefail
           cd artifacts
@@ -350,8 +369,11 @@ jobs:
           for archive in "${archives[@]}"; do
             test -s "$archive"
           done
-          test -s edge-calls.json
-          sha256sum -- "${archives[@]}" edge-calls.json > SHA256SUMS
+          if [[ -n "$EDGE_CALLS_ASSET" ]]; then
+            test -s edge-calls.json
+            archives+=(edge-calls.json)
+          fi
+          sha256sum -- "${archives[@]}" > SHA256SUMS
 
       - name: Upload assembled release artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -359,13 +381,13 @@ jobs:
           name: groundhog-rpc-release-artifacts
           path: |
             artifacts/*.tar.gz
-            artifacts/edge-calls.json
+            ${{ needs.build.outputs.edge_calls_asset }}
             artifacts/SHA256SUMS
           if-no-files-found: error
 
   publish:
     if: github.event_name == 'workflow_dispatch' && github.actor_id == '41898282' && github.ref == 'refs/heads/main'
-    needs: assemble
+    needs: [build, assemble]
     runs-on: namespace-profile-hogd-linux-2604
     environment: release
     permissions:
@@ -382,7 +404,7 @@ jobs:
         with:
           files: |
             artifacts/*.tar.gz
-            artifacts/edge-calls.json
+            ${{ needs.build.outputs.edge_calls_asset }}
             artifacts/SHA256SUMS
           generate_release_notes: true
           tag_name: ${{ inputs.release-ref }}
