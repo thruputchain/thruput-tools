@@ -359,7 +359,8 @@ fn ts_type_ref(ty: &ContractType) -> Result<String, CliError> {
 }
 
 /// A type argument, or the inner type of `Encoded`: `Opaque`, a type the spec
-/// does not know, is the encoded bytes.
+/// does not know, is the encoded bytes, without the length prefix the codec
+/// writes.
 fn ts_type_arg(ty: &ContractType) -> Result<String, CliError> {
     match ty {
         ContractType::Opaque => Ok("globalThis.Uint8Array".into()),

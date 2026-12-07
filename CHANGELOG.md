@@ -9,7 +9,9 @@
 
 - TypeScript bindings declare generic types as TypeScript generics, such as
   `Operation<T>`, and write `Encoded<T>` as `T` (`Uint8Array` when `T` is
-  `Opaque`). A token of one of several payload types is
+  `Opaque`). As for any bytes, the `Uint8Array` is the contents, `cxs(T)`: the
+  codec writes the length prefix, as serializing a `BytesM` does. A token of
+  one of several payload types is
   `SignedToken<AnyOf<{ Grant: Grant; Revoke: Revoke }>>`; narrow a returned
   one with `returnedToken(call).as("Grant")`.
 - A binding for a contract whose `SignedOp.execute_signed_op` takes
