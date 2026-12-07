@@ -1,6 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.49.0
+
+### hog-devnode 0.1.38-rc.2, protocol 0.73.0 and SDK 0.67.0
+
+The managed runtime is now hog-devnode 0.1.38-rc.2. Tools move to protocol
+crates 0.73.0 and SDK 0.67.0 to match it.
+
+- `thruput node` installs 0.1.38-rc.2 on first start unless it runs offline.
+  A runtime pinned to 0.1.38-rc.1 or earlier no longer starts, because it uses
+  an earlier protocol. Select 0.1.38-rc.2 with `thruput toolchain use`.
+- New projects pin SDK 0.67.0. It writes the spec format below, renames
+  `CodeHash` to `ContractHash`, and adds the `GetContractHash` syscall, which
+  returns the code hash of the contract at an address.
+- The counter app pins `@thruputchain/client` 0.31.0, with
+  `@thruputchain/protocol` and `contract-spec` 0.22.0. Its generated bindings
+  use the new spec format, which earlier clients cannot type.
+- The protocol raises the default maximum bytestring length from 1024 to
+  4096 bytes.
 
 ### Generic contract types in the spec
 
@@ -8,15 +25,6 @@ The CLI reads the contract spec format that records generic types, so a
 `SignedOp` contract's spec names its request and grant types. Build with an SDK
 release that writes this format.
 
-- New projects pin SDK 0.67.0, the first release that writes this format.
-  Tools move to protocol crates 0.73.0 and SDK 0.67.0 to read it.
-- The counter app pins `@thruputchain/client` 0.31.0, with
-  `@thruputchain/protocol` and `contract-spec` 0.22.0. Its generated bindings
-  use the new spec format, which earlier clients cannot type.
-- The managed runtime is now hog-devnode 0.1.38-rc.2, built on the matching
-  protocol. `thruput node` installs it on first start unless it runs offline.
-  A runtime pinned to 0.1.38-rc.1 or earlier no longer starts. Select
-  0.1.38-rc.2 with `thruput toolchain use`.
 - `thruput build` reads raw spec format 6 and writes the finalized spec section
   `thruputspecv3`. The artifact's embedded spec schema is now 2. `thruput
   inspect` reports a contract deployed with schema 1 as `unsupportedSchema`
@@ -30,20 +38,6 @@ release that writes this format.
 - TypeScript bindings do not support generic types, `Encoded` or `AnyOf` yet.
   `thruput build` warns, and `thruput codegen ts` fails, for a spec that uses
   them.
-
-### hog-devnode 0.1.38-rc.1, protocol 0.72.0 and SDK 0.66.0
-
-The managed runtime is now hog-devnode 0.1.38-rc.1. Tools move to protocol
-crates 0.72.0 and SDK 0.66.0 to match it.
-
-- `thruput node` installs 0.1.38-rc.1 on first start unless it runs offline.
-  A runtime pinned to 0.1.37 or earlier no longer starts, because it uses an
-  earlier protocol. Select 0.1.38-rc.1 with `thruput toolchain use`.
-- New projects pin SDK 0.66.0. It renames `CodeHash` to `ContractHash` and
-  adds the `GetContractHash` syscall, which returns the code hash of the
-  contract at an address.
-- The protocol raises the default maximum bytestring length from 1024 to
-  4096 bytes.
 
 ### Scheduler errors have names
 
@@ -68,6 +62,17 @@ protocol's numeric enums. Wire format 14.8.0.
   removed. The JSON shape gets only the added field.
 - An unknown `source` is now kept whole as an unsupported value, as other
   tagged values are, and is no longer checked for `code`.
+
+### Other changes
+
+- Projects from `thruput new --template counter` test transactions that share
+  a block: increments all land, and decrements must fit the value the block
+  started with, so the runtime leaves out one that would not.
+- `thruput-signing` builds with `curve25519-dalek` 5.1.0, which fixes
+  RUSTSEC-2026-0620 (wrong scalar multiplication results in the AVX-512
+  backend).
+- Tools build with `serde_json` 1.0.157, which fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650 (`RawValue` validation and stack depth).
 
 ## 0.48.1
 
