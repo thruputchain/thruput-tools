@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### TypeScript bindings for generic types
+
+`thruput codegen ts` generates bindings for a spec that uses generic types,
+`Encoded` or `AnyOf`, which 0.49.0 rejects.
+
+- TypeScript bindings declare generic types as TypeScript generics, such as
+  `Operation<T>`, and write `Encoded<T>` as `T` (`Uint8Array` when `T` is
+  `Opaque`). As for any bytes, the `Uint8Array` is the contents, `cxs(T)`: the
+  codec writes the length prefix, as serializing a `BytesM` does. A token of
+  one of several payload types is
+  `SignedToken<AnyOf<{ Grant: Grant; Revoke: Revoke }>>`; narrow a returned
+  one with `returnedToken(call).as("Grant")`.
+- A binding for a contract whose `SignedOp.execute_signed_op` takes
+  `op: Operation<T>` exports `signedOperation`, which signs a `T` request with
+  no type name or definitions passed by hand.
+- `thruput build` no longer warns about a spec that uses them.
+
 ## 0.49.0
 
 ### hog-devnode 0.1.38-rc.2, protocol 0.73.0 and SDK 0.67.0

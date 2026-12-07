@@ -62,6 +62,10 @@ declare module "@thruputchain/client/contract" {
   }
   export type FixedBytes<N extends number> = Uint8Array & { readonly length: N };
   export type FixedArray<T, N extends number> = readonly T[] & { readonly length: N };
+  /** A token payload of one of several types, by each member's declared name. */
+  export interface AnyOf<M extends Record<string, unknown>> {
+    readonly __members?: M;
+  }
   export interface SignedToken<TPreimage = unknown> {
     readonly __preimage?: TPreimage;
   }
@@ -95,7 +99,11 @@ declare module "@thruputchain/client/contract" {
 
   export function defineContractMethod<TArgs, TResult, TDeclaredException>(
     definition: { effect: ContractMethodEffect | null; [key: string]: unknown },
-  ): { readonly effect: ContractMethodEffect | null };
+  ): {
+    readonly effect: ContractMethodEffect | null;
+    /** Keeps the result type, so a consumer can check what a call returns. */
+    readonly __result?: TResult;
+  };
 
   export function defineContractEvent<
     const TName extends string,
@@ -109,4 +117,24 @@ declare module "@thruputchain/client/contract" {
     fields: readonly unknown[];
     codecs: unknown;
   }): ContractEvent<TName, TTopics, TFields, TFilter>;
+}
+
+declare module "@thruputchain/client/signed-op" {
+  import type { ContractSpec } from "@thruputchain/client/contract";
+
+  /** The parts of the SDK's `SignedOperationType` that carry the body type. */
+  export function defineSignedOperation<TBody>(options: {
+    spec: ContractSpec;
+  }): {
+    encodeBody(body: TBody): Uint8Array;
+    sign(
+      signer: unknown,
+      request: {
+        verifyingContract: unknown;
+        blockExpiryHeight: bigint;
+        nonce: bigint;
+        body: TBody;
+      },
+    ): Promise<{ readonly op: { readonly body: TBody }; readonly signature: Uint8Array }>;
+  };
 }
