@@ -56,13 +56,14 @@ cargo install cargo-cooldown --version 0.3.5 --locked
 cargo cooldown update
 ```
 
-CI's `cooldown` job checks `Cargo.lock` against the policy with
+CI's `dependency-policy` job checks `Cargo.lock` against the policy with
 [cargo-cooldown-check](https://github.com/NomicFoundation/cargo-cooldown-check)
 before any job builds dependency code. To run the same check locally:
 
 ```sh
-cargo install --locked --git https://github.com/NomicFoundation/cargo-cooldown-check \
-    --rev d519cf72eed8dde4301f83298ee08366cf3b1cea
+cargo install --locked \
+    --git https://github.com/NomicFoundation/cargo-cooldown-check \
+    --tag v0.2.0
 cargo metadata --locked >/dev/null # fail on stale lockfile
 cargo cooldown-check
 ```
