@@ -28,7 +28,7 @@ jobs:
     permissions:
       contents: read
     # No registry credentials: deny.toml admits crates.io only.
-    uses: thruputchain/actions/.github/workflows/rust-dependency-policy.yml@af495ed44f45e032e437b2a8f6e6550a4b9390cc
+    uses: thruputchain/actions/.github/workflows/rust-dependency-policy.yml@cb0a656878f480f8a863290cb1e03bd92fde2737
     with:
       runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'namespace-profile-hogd-linux-2604' }}
 
@@ -66,7 +66,7 @@ jobs:
   workflow-lint:
     permissions:
       contents: read
-    uses: thruputchain/actions/.github/workflows/workflow-lint.yml@af495ed44f45e032e437b2a8f6e6550a4b9390cc
+    uses: thruputchain/actions/.github/workflows/workflow-lint.yml@cb0a656878f480f8a863290cb1e03bd92fde2737
     with:
       runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || 'namespace-profile-hogd-linux-2604' }}
 
@@ -502,7 +502,7 @@ jobs:
           cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Build CLI and install selected runtime
@@ -626,7 +626,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
 
