@@ -233,6 +233,11 @@ enum Command {
     Test(TestArgs),
     /// Deploy a contract
     Deploy(DeployArgs),
+    /// Search offline for a vanity wallet or contract address
+    Vanity {
+        #[command(subcommand)]
+        command: VanityCommand,
+    },
     /// Submit a transaction that calls a deployed contract method
     #[command(long_about = "Submit a signed transaction that calls a deployed \
                       contract method. Named methods use local or built \
@@ -333,6 +338,7 @@ impl Command {
             Self::Build(..) => "build",
             Self::Test(..) => "test",
             Self::Deploy(..) => "deploy",
+            Self::Vanity { command } => command.command_name(),
             Self::Call(..) => "call",
             Self::Transfer(..) => "transfer",
             Self::Airdrop(..) => "airdrop",
@@ -379,6 +385,7 @@ impl Command {
             Self::Build(args) => args.run(ctx),
             Self::Test(args) => args.run(ctx),
             Self::Deploy(args) => args.run(ctx),
+            Self::Vanity { command } => command.run(ctx),
             Self::Call(args) => args.run(ctx),
             Self::Transfer(args) => args.run(ctx),
             Self::Airdrop(args) => args.run(ctx),
@@ -807,8 +814,54 @@ impl TestArgs {
     }
 }
 
+#[derive(Subcommand)]
+enum VanityCommand {
+    /// Search account nonces for an existing Ed25519 key
+    Wallet {
+        /// Existing Ed25519 key name
+        #[arg(long)]
+        key: String,
+        #[command(flatten)]
+        search: crate::vanity::SearchOptions,
+    },
+    /// Search deployment nonces for an exact contract artifact
+    Contract {
+        /// Deploying wallet address (Base58 or Z `StrKey`)
+        #[arg(long)]
+        deployer: String,
+        /// Path to the compiled .rv32a artifact
+        #[arg(long)]
+        artifact: PathBuf,
+        #[command(flatten)]
+        search: crate::vanity::SearchOptions,
+    },
+}
+
+impl VanityCommand {
+    fn command_name(&self) -> &'static str {
+        match self {
+            Self::Wallet { .. } => crate::vanity::WALLET_COMMAND,
+            Self::Contract { .. } => crate::vanity::CONTRACT_COMMAND,
+        }
+    }
+
+    fn run(self, ctx: &Ctx) -> Result<(), CliError> {
+        match self {
+            Self::Wallet { key, search } => crate::vanity::wallet(key, &search, &ctx.print),
+            Self::Contract {
+                deployer,
+                artifact,
+                search,
+            } => crate::vanity::contract(&deployer, &artifact, &search, &ctx.print),
+        }
+    }
+}
+
 #[derive(Args)]
 struct DeployArgs {
+    /// Deploy at the address from a vanity contract match JSON file
+    #[arg(long, value_name = "MATCH_JSON", conflicts_with = "estimate")]
+    vanity: Option<PathBuf>,
     /// Inspect deployment storage funding without signing or submitting
     #[arg(long, conflicts_with_all = ["dry_run", "fund"])]
     estimate: bool,
@@ -864,6 +917,7 @@ impl DeployArgs {
             self.artifact.as_deref(),
             &crate::deploy::DeploymentOptions {
                 estimate: self.estimate,
+                vanity: self.vanity.as_deref(),
                 fund: self.fund.as_deref(),
                 init_method: self.init.as_deref(),
                 init_args: &self.init_arg,
@@ -1659,6 +1713,9 @@ enum WalletCommand {
         /// Existing key name that should own the new wallet
         #[arg(long)]
         key: Option<String>,
+        /// Use a vanity wallet match JSON file
+        #[arg(long, value_name = "MATCH_JSON")]
+        vanity: Option<PathBuf>,
         /// Saved wallet name; defaults to the resolved key name
         #[arg(long)]
         name: Option<String>,
@@ -1707,6 +1764,7 @@ impl WalletCommand {
             }
             Self::Create {
                 key,
+                vanity,
                 name,
                 dry_run,
                 prefund,
@@ -1715,6 +1773,7 @@ impl WalletCommand {
                 target_args,
             } => crate::wallet::create(
                 key.as_deref(),
+                vanity.as_deref(),
                 name.as_deref(),
                 dry_run,
                 prefund.as_deref(),

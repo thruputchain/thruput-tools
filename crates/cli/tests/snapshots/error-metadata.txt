@@ -24,6 +24,31 @@ NativeDeploymentOptionsForLegacy
   code: native_deployment_options_for_legacy
   hint text: existing legacy wallets retain their own deployment funding behavior
 
+InvalidVanityPattern
+  code: invalid_vanity_pattern
+  details: message
+
+VanitySearchCancelled
+  code: vanity_search_cancelled
+
+VanitySearchExhausted
+  code: vanity_search_exhausted
+  details: attempts
+
+InvalidVanityMatch
+  code: invalid_vanity_match
+  details: path, message
+
+VanityMatchMismatch
+  code: vanity_match_mismatch
+  details: field
+
+VanityRequiresNativeWallet
+  code: vanity_requires_native_wallet
+
+VanityEstimateConflict
+  code: vanity_estimate_conflict
+
 InvalidDeploymentInitializer
   code: invalid_deployment_initializer
   details: message

@@ -81,6 +81,24 @@ pub enum CliError {
     #[error("--fund and --init require a native wallet")]
     #[hint("existing legacy wallets retain their own deployment funding behavior")]
     NativeDeploymentOptionsForLegacy,
+    #[error("invalid vanity pattern: {message}")]
+    #[details]
+    InvalidVanityPattern { message: String },
+    #[error("vanity search cancelled")]
+    VanitySearchCancelled,
+    #[error("vanity search exhausted after {attempts} attempts")]
+    #[details]
+    VanitySearchExhausted { attempts: u64 },
+    #[error("invalid vanity match file {path}: {message}")]
+    #[details]
+    InvalidVanityMatch { path: String, message: String },
+    #[error("vanity match does not match the {field}")]
+    #[details]
+    VanityMatchMismatch { field: &'static str },
+    #[error("--vanity requires a native deployment wallet")]
+    VanityRequiresNativeWallet,
+    #[error("--vanity cannot be combined with --estimate")]
+    VanityEstimateConflict,
     #[error("invalid deployment initializer: {message}")]
     #[details]
     InvalidDeploymentInitializer { message: String },
