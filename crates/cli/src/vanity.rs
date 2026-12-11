@@ -8,10 +8,13 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use thruput_json_rpc_types::{base58::Base58, decimal::Decimal, hex::prefixed_hex};
-use thruput_signing::{PubkeyAccount, derive_deploy_address, wallet_contract_hash};
+use thruput_signing::{
+    PubkeyAccount, derive_deploy_address, public_key_hash, wallet_contract_hash,
+};
 use thruput_xdr::{
+    auth_claim::PubkeyAccountPreimage,
     base58,
-    types::{ContractAddress, Ed25519PublicKey, SHA256Hash},
+    types::{ContractAddress, Ed25519PublicKey, PublicKey, SHA256Hash},
 };
 
 use crate::{CliError, Print, result::CommandResult};
@@ -243,29 +246,31 @@ struct ContractIdentity {
 
 pub(crate) fn wallet(key: String, options: &SearchOptions, print: &Print) -> Result<(), CliError> {
     let owner = crate::keys::load_ed25519_public_key(&key, "vanity wallet search")?;
-    let preimage = PubkeyAccount::from_public_key_bytes(owner, 0).preimage();
+    let ed25519 = Ed25519PublicKey::from(owner);
+    let pubkey_hash = public_key_hash(&PublicKey::Ed25519 { ed25519 });
     let hit = search(
         options,
         MAX_ACCOUNT_NONCE,
         |index| {
-            let mut preimage = preimage.clone();
-            preimage.nonce = index + 1;
+            let preimage = PubkeyAccountPreimage {
+                pubkey_hash,
+                nonce: index + 1,
+            };
             Ok(thruput_domain_separator::sha2::pubkey_account_address(
                 &preimage,
             ))
         },
         print,
     )?;
-    emit(
-        WALLET_COMMAND,
-        &hit,
-        WalletIdentity {
-            key,
-            owner_public_key: Base58(Ed25519PublicKey::from(owner)),
-            account_nonce: Decimal(hit.index + 1),
-        },
-        print,
-    )
+    let identity = WalletIdentity {
+        key,
+        owner_public_key: Base58(ed25519),
+        account_nonce: Decimal(hit.index + 1),
+    };
+    print.detail("key", &identity.key);
+    print.detail("owner public key", identity.owner_public_key);
+    print.detail("account nonce", identity.account_nonce);
+    emit(WALLET_COMMAND, &hit, identity, print)
 }
 
 pub(crate) fn contract(
@@ -277,8 +282,7 @@ pub(crate) fn contract(
     let deployer = crate::codec::parse_contract_address(deployer)?;
     let kind = crate::artifacts::infer_artifact_kind(artifact)?;
     let bytes = std::fs::read(artifact)?;
-    // Validate the RV32 container before treating it as a contract.
-    crate::contract_spec::load_artifact_spec_bytes(&bytes)?;
+    crate::contract_spec::require_deployment_spec(&bytes)?;
     let contract = crate::deploy::deployment_contract(kind, bytes);
     let hash =
         wallet_contract_hash(&contract).map_err(|error| CliError::Other(error.to_string()))?;
@@ -299,16 +303,15 @@ pub(crate) fn contract(
         },
         print,
     )?;
-    emit(
-        CONTRACT_COMMAND,
-        &hit,
-        ContractIdentity {
-            deployer: Base58(deployer),
-            contract_hash: prefixed_hex(hash),
-            deployment_nonce: prefixed_hex(nonce(hit.index)),
-        },
-        print,
-    )
+    let identity = ContractIdentity {
+        deployer: Base58(deployer),
+        contract_hash: prefixed_hex(hash),
+        deployment_nonce: prefixed_hex(nonce(hit.index)),
+    };
+    print.detail("deployer", identity.deployer);
+    print.detail("contract hash", &identity.contract_hash);
+    print.detail("deployment nonce", &identity.deployment_nonce);
+    emit(CONTRACT_COMMAND, &hit, identity, print)
 }
 
 fn emit<T: Serialize>(
@@ -318,6 +321,8 @@ fn emit<T: Serialize>(
     print: &Print,
 ) -> Result<(), CliError> {
     let report = MatchReport::new(hit, identity);
+    print.detail("attempts", report.attempts);
+    print.detail("elapsed (ms)", report.elapsed_ms);
     print.data_line(report.address)?;
     print.json(&CommandResult::new(command, report))
 }

@@ -530,7 +530,9 @@ case-sensitive Base58 `--prefix`, `--suffix`, or both. When both are supplied,
 the address must satisfy both. The default worker count uses the available CPU
 parallelism. Use `--threads <N>` to set it and `--max-attempts <N>` to cap
 the total number of candidates. Both values must be positive. Progress goes to
-interactive stderr. Ctrl-C and exhaustion exit nonzero.
+interactive stderr. Ctrl-C and exhaustion exit nonzero. Human output prints
+the address to stdout and the match details to stderr. Use `--json` to save a
+match file for wallet creation or deployment.
 
 For a wallet, choose an existing Ed25519 key. The search tries account nonces
 from 1 through `i64::MAX` and leaves the profile untouched.

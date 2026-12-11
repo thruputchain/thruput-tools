@@ -720,13 +720,7 @@ fn prepare_deploy_transaction_plan(
     options: &DeploymentOptions<'_>,
     sender: Option<crate::account_resolution::ResolvedTransactionSender>,
 ) -> Result<DeployPlan, CliError> {
-    let spec =
-        crate::contract_spec::load_artifact_spec_bytes(&artifact_bytes)?.ok_or_else(|| {
-            CliError::SpecFailed(
-            "deployment requires an embedded contract spec; rebuild with the current SDK tooling"
-                .into(),
-        )
-        })?;
+    let spec = crate::contract_spec::require_deployment_spec(&artifact_bytes)?;
     let rpc_url = profile.rpc_endpoint()?;
     if options.init_method.is_none()
         && (!options.init_args.is_empty() || options.init_gas_limit.is_some())
@@ -814,11 +808,10 @@ fn prepare_deploy_transaction_plan(
     let wallet_address = sender.wallet_address;
 
     let (replay_nonce, deploy_nonce, predicted_address) = if let Some((nonce, address)) = matched {
-        let mut replay_nonce = [0; 8];
-        getrandom::fill(&mut replay_nonce).map_err(|error| CliError::Other(error.to_string()))?;
-        (u64::from_le_bytes(replay_nonce), nonce, address)
+        let replay_nonce = getrandom::u64().map_err(|error| CliError::Other(error.to_string()))?;
+        (replay_nonce, nonce, address)
     } else {
-        let replay_nonce = nonce_from_timestamp();
+        let replay_nonce = nonce_from_timestamp()?;
         let nonce = thruput_client::deployment_nonce(replay_nonce);
         let address = derive_deploy_address(&wallet_address, &nonce, &contract_hash)
             .map_err(|error| CliError::Other(error.to_string()))?;

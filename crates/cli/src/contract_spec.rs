@@ -79,6 +79,16 @@ pub(crate) fn load_artifact_spec_bytes(bytes: &[u8]) -> Result<Option<ContractSp
     load_contract_spec_from_xdr(spec.bytes).map(Some)
 }
 
+/// Load the embedded spec required by the CLI deployment flow.
+pub(crate) fn require_deployment_spec(bytes: &[u8]) -> Result<ContractSpec, CliError> {
+    load_artifact_spec_bytes(bytes)?.ok_or_else(|| {
+        CliError::SpecFailed(
+            "deployment requires an embedded contract spec; rebuild with the current SDK tooling"
+                .into(),
+        )
+    })
+}
+
 /// Load the contract spec produced by the default build for a Cargo package.
 ///
 /// The embedded spec is authoritative; adjacent sidecars are exports only.
