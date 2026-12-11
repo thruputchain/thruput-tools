@@ -226,7 +226,7 @@ fn prepare_call_plan_with_runtime(
             gas_limit,
             target_gas_limit: gas_limit,
             block_expiry_height,
-            nonce: nonce_from_timestamp(),
+            nonce: nonce_from_timestamp()?,
         },
         wallet_context.network_hash,
     )

@@ -192,7 +192,7 @@ fn prepare_plan(
             gas_limit: DEFAULT_TX_GAS_LIMIT,
             target_gas_limit: DEFAULT_TX_GAS_LIMIT,
             block_expiry_height: expiry_height,
-            nonce: nonce_from_timestamp(),
+            nonce: nonce_from_timestamp()?,
         },
         wallet_context.network_hash,
     )
