@@ -6,7 +6,7 @@ use crate::config::{
     resolve_default_key_for_profile, resolve_profile, resolve_profile_with_overrides,
     save_native_wallet, save_profile_default_wallet,
 };
-use crate::keys::load_local_public_key;
+use crate::keys::{load_ed25519_public_key, load_local_public_key};
 use crate::result::CommandResult;
 use crate::{CliError, Print};
 use schemars::JsonSchema;
@@ -71,6 +71,7 @@ struct SavedWallet {
 #[expect(clippy::too_many_arguments, reason = "CLI command boundary")]
 pub fn create(
     key_name: Option<&str>,
+    vanity: Option<&Path>,
     wallet_name: Option<&str>,
     dry_run: bool,
     prefund: Option<&str>,
@@ -83,23 +84,19 @@ pub fn create(
     if prefund.is_some() {
         return Err(CliError::WalletCreatePrefundUnsupported);
     }
+    let vanity = vanity.map(crate::vanity::WalletMatch::read).transpose()?;
     if !dry_run {
         print.require_confirmation_available(force, "create a wallet")?;
     }
     let cwd = std::env::current_dir()?;
+    let key_name = key_name.or_else(|| vanity.as_ref().map(crate::vanity::WalletMatch::key));
     let inputs = resolve_wallet_create_inputs(&cwd, key_name, wallet_name, profile, overrides)?;
-    let owner = load_local_public_key(&inputs.key_name)?
-        .ok_or_else(|| CliError::KeyNotFound(inputs.key_name.clone()))?;
-    // Saved bindings record an Ed25519 owner; other keys use their default
-    // native account directly.
-    let owner = crate::keys::ed25519_public_key_bytes(&owner).ok_or_else(|| {
-        CliError::KeySchemeUnsupported {
-            key_name: inputs.key_name.clone(),
-            scheme: "mldsa65".into(),
-            operation: "saved wallet bindings".into(),
-        }
-    })?;
-    let account = PubkeyAccount::from_public_key_bytes(owner, DEFAULT_PUBKEY_ACCOUNT_NONCE);
+    let owner = load_ed25519_public_key(&inputs.key_name, "saved wallet bindings")?;
+    let account = if let Some(vanity) = vanity {
+        vanity.verify(owner)?
+    } else {
+        PubkeyAccount::from_public_key_bytes(owner, DEFAULT_PUBKEY_ACCOUNT_NONCE)
+    };
     let binding = SavedWalletBinding {
         address: format_contract_address(&account.address()),
         owner_public_key: thruput_json_rpc_types::Ed25519PublicKey::from(
@@ -133,6 +130,7 @@ pub fn create(
                 print.detail("Key", &inputs.key_name);
                 print.detail("Profile", &inputs.profile.name);
                 print.detail("Address", &binding.address);
+                print.detail("Account nonce", account.nonce);
                 print.detail("Funding", "Not requested; this only saves a local binding");
             },
         )? {
@@ -204,6 +202,9 @@ fn print_native_wallet(
             "Saved native wallet. No funding was requested."
         });
         print.detail("wallet", &binding.address);
+        if let Some(nonce) = binding.account_nonce {
+            print.detail("account nonce", nonce);
+        }
         print.detail("fund", funding_command);
     });
 }

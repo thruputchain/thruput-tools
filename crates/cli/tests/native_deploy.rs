@@ -29,10 +29,14 @@ struct Fixture {
 }
 impl Fixture {
     fn write_spec(&self, spec: &thruput_contract_spec::ContractSpec) {
+        self.write_artifact(spec, [0; 4]);
+    }
+
+    fn write_artifact(&self, spec: &thruput_contract_spec::ContractSpec, code: [u8; 4]) {
         let bytes = xdrs::txs::encode(spec).unwrap();
         let artifact = thruput_rv32_artifact::build_artifact_with_spec(
             thruput_rv32_artifact::SyscallApiVersion::BASELINE,
-            &[0; 4],
+            &code,
             &[],
             0,
             65536,
@@ -76,9 +80,14 @@ impl Fixture {
         fixture
     }
     fn command(&self) -> Command {
+        let mut cmd = self.human_command();
+        cmd.arg("--json");
+        cmd
+    }
+
+    fn human_command(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_thruput"));
-        cmd.arg("--json")
-            .current_dir(self.dir.path())
+        cmd.current_dir(self.dir.path())
             .env("XDG_CONFIG_HOME", self.dir.path().join("config"))
             .env_remove("THRUPUT_PROFILE")
             .env_remove("THRUPUT_RUNTIME_MANIFEST");
@@ -787,5 +796,387 @@ async fn native_alias_write_failure_preserves_verified_deployment() {
             .get("counter")
             .is_none()
     );
+    handle.stop().unwrap();
+}
+
+fn successful_json(output: &Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn error_json(output: &Output, code: &str) -> Value {
+    assert!(!output.status.success());
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["error"]["code"], code, "{error}");
+    error
+}
+
+// One worker visits nonces in ascending order and makes repeated search output comparable.
+const VANITY_WALLET_ARGS: &[&str] = &[
+    "vanity",
+    "wallet",
+    "--key",
+    "owner",
+    "--suffix",
+    "1",
+    "--threads",
+    "1",
+    "--max-attempts",
+    "10000",
+];
+
+#[test]
+fn human_vanity_output_retains_the_match_identity() {
+    let fixture = Fixture::new("http://127.0.0.1:1");
+    let wallet_match =
+        successful_json(&fixture.command().args(VANITY_WALLET_ARGS).output().unwrap());
+    let data = &wallet_match["data"];
+    let wallet = fixture
+        .human_command()
+        .args(VANITY_WALLET_ARGS)
+        .output()
+        .unwrap();
+    assert!(
+        wallet.status.success(),
+        "{}",
+        String::from_utf8_lossy(&wallet.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(wallet.stdout).unwrap().trim(),
+        data["address"].as_str().unwrap()
+    );
+    let details = String::from_utf8(wallet.stderr).unwrap();
+    assert!(details.contains(&format!(
+        "account nonce: {}",
+        data["accountNonce"].as_str().unwrap()
+    )));
+    assert!(details.contains(data["ownerPublicKey"].as_str().unwrap()));
+    assert!(details.contains(data["key"].as_str().unwrap()));
+
+    let config = fixture.config();
+    let deployer = config["profile"]["default"]["wallets"]["owner"]["address"]
+        .as_str()
+        .unwrap();
+    let contract = fixture
+        .human_command()
+        .args([
+            "vanity",
+            "contract",
+            "--deployer",
+            deployer,
+            "--artifact",
+            "counter.rv32a",
+            "--suffix",
+            "1",
+            "--max-attempts",
+            "10000",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        contract.status.success(),
+        "{}",
+        String::from_utf8_lossy(&contract.stderr)
+    );
+    let details = String::from_utf8(contract.stderr).unwrap();
+    let value = |label: &str| {
+        details
+            .lines()
+            .find_map(|line| line.trim().strip_prefix(label))
+            .unwrap()
+            .trim()
+    };
+    assert_eq!(value("deployer:"), deployer);
+    let nonce = SHA256Hash::from(
+        thruput_json_rpc_types::hex::decode_fixed_hex::<32>(value("deployment nonce:")).unwrap(),
+    );
+    let hash = SHA256Hash::from(
+        thruput_json_rpc_types::hex::decode_fixed_hex::<32>(value("contract hash:")).unwrap(),
+    );
+    let deployer = thruput_signing::strkey::parse_contract_address(deployer).unwrap();
+    let address = derive_deploy_address(&deployer, &nonce, &hash).unwrap();
+    assert_eq!(
+        String::from_utf8(contract.stdout).unwrap().trim(),
+        thruput_encoding::encode(address.as_ref())
+    );
+}
+
+#[test]
+fn vanity_contract_requires_an_embedded_spec_before_searching() {
+    let fixture = Fixture::new("http://127.0.0.1:1");
+    let artifact = thruput_rv32_artifact::build_artifact(&[0; 4], &[], 0, 65536).unwrap();
+    std::fs::write(fixture.dir.path().join("counter.rv32a"), artifact).unwrap();
+    let deployer = thruput_encoding::encode(&[0x43; 32]);
+    let output = fixture
+        .command()
+        .args([
+            "vanity",
+            "contract",
+            "--deployer",
+            &deployer,
+            "--artifact",
+            "counter.rv32a",
+            "--suffix",
+            "1",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.stdout.is_empty());
+    let error = error_json(&output, "spec_failed");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("requires an embedded contract spec")
+    );
+}
+
+#[test]
+fn vanity_wallet_verifies_before_saving_and_repeated_saves_are_idempotent() {
+    let fixture = Fixture::new("http://127.0.0.1:1");
+    let config_path = fixture.dir.path().join("thruput.toml");
+    let original = std::fs::read(&config_path).unwrap();
+    let owner = fixture.config()["profile"]["default"]["wallets"]["owner"]["owner_public_key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let key_bytes = thruput_signing::strkey::parse_public_key(&owner).unwrap();
+    let output = fixture.command().args(VANITY_WALLET_ARGS).output().unwrap();
+    let match_path = fixture.dir.path().join("wallet.json");
+    std::fs::write(&match_path, &output.stdout).unwrap();
+    let matched = successful_json(&output);
+    assert_eq!(matched["command"], "vanity.wallet");
+    assert_eq!(matched["data"]["schemaVersion"], 1);
+    let nonce: u64 = matched["data"]["accountNonce"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let expected = thruput_encoding::encode(
+        PubkeyAccount::from_public_key_bytes(key_bytes, nonce)
+            .address()
+            .as_ref(),
+    );
+    assert!(expected.ends_with('1'));
+    assert!((1..=10_000).contains(&nonce));
+    assert_eq!(matched["data"]["address"], expected);
+    assert_eq!(matched["data"]["ownerPublicKey"], owner);
+    assert_eq!(matched["data"]["attempts"], nonce.to_string());
+    assert_eq!(std::fs::read(&config_path).unwrap(), original);
+
+    let create = |args: &[&str]| {
+        fixture
+            .command()
+            .args([
+                "wallet",
+                "create",
+                "--name",
+                "custom",
+                "--vanity",
+                "wallet.json",
+            ])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let preview = successful_json(&create(&["--dry-run"]));
+    assert_eq!(preview["data"]["key"], "owner");
+    assert_eq!(preview["data"]["wallet"], expected);
+    assert_eq!(preview["data"]["saved"], false);
+    assert_eq!(std::fs::read(&config_path).unwrap(), original);
+    successful_json(
+        &fixture
+            .command()
+            .args(["keys", "generate", "other"])
+            .output()
+            .unwrap(),
+    );
+    let owner_error = error_json(
+        &create(&["--force", "--key", "other"]),
+        "vanity_match_mismatch",
+    );
+    assert_eq!(owner_error["error"]["details"]["field"], "owner public key");
+
+    let mut tampered = matched.clone();
+    tampered["data"]["address"] = json!(thruput_encoding::encode(&[0; 32]));
+    std::fs::write(&match_path, tampered.to_string()).unwrap();
+    let address_error = error_json(&create(&["--force"]), "vanity_match_mismatch");
+    assert_eq!(address_error["error"]["details"]["field"], "wallet address");
+    assert_eq!(std::fs::read(&config_path).unwrap(), original);
+
+    std::fs::write(&match_path, matched.to_string()).unwrap();
+    assert_eq!(
+        successful_json(&create(&["--force"]))["data"]["created"],
+        true
+    );
+    let saved = std::fs::read(&config_path).unwrap();
+    let repeated = successful_json(&create(&["--force"]));
+    assert_eq!(repeated["data"]["created"], false);
+    assert_eq!(repeated["data"]["wallet"], expected);
+    assert_eq!(std::fs::read(&config_path).unwrap(), saved);
+}
+
+#[test]
+fn malformed_failed_wrong_kind_and_future_vanity_matches_are_rejected() {
+    let fixture = Fixture::new("http://127.0.0.1:1");
+    let path = fixture.dir.path().join("wallet.json");
+    let good = successful_json(&fixture.command().args(VANITY_WALLET_ARGS).output().unwrap());
+    let check = |contents: &str| {
+        std::fs::write(&path, contents).unwrap();
+        error_json(
+            &fixture
+                .command()
+                .args(["wallet", "create", "--vanity", "wallet.json", "--dry-run"])
+                .output()
+                .unwrap(),
+            "invalid_vanity_match",
+        );
+    };
+    check("{");
+    for (pointer, value) in [
+        ("/ok", json!(false)),
+        ("/command", json!("vanity.contract")),
+        ("/data/schemaVersion", json!(2)),
+        ("/data/accountNonce", json!(1)),
+        ("/data/accountNonce", json!("0")),
+        ("/data/accountNonce", json!("9223372036854775808")),
+        ("/data/address", json!("invalid")),
+        ("/data/key", json!("../owner")),
+    ] {
+        let mut invalid = good.clone();
+        *invalid.pointer_mut(pointer).unwrap() = value;
+        check(&invalid.to_string());
+    }
+}
+
+fn grind_contract(fixture: &Fixture, deployer: &str) -> Value {
+    let output = fixture
+        .command()
+        .args([
+            "vanity",
+            "contract",
+            "--deployer",
+            deployer,
+            "--artifact",
+            "counter.rv32a",
+            "--suffix",
+            "1",
+            "--threads",
+            "2",
+            "--max-attempts",
+            "10000",
+        ])
+        .output()
+        .unwrap();
+    std::fs::write(fixture.dir.path().join("contract.json"), &output.stdout).unwrap();
+    let report = successful_json(&output);
+    assert_eq!(report["command"], "vanity.contract");
+    assert_eq!(report["data"]["schemaVersion"], 1);
+    assert!(report["data"]["address"].as_str().unwrap().ends_with('1'));
+    report["data"].clone()
+}
+
+#[test]
+fn vanity_deploy_rejects_changed_deployer_or_artifact_before_rpc() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let fixture = Fixture::new(&format!("http://{}", listener.local_addr().unwrap()));
+    let profile = &fixture.config()["profile"]["default"];
+    let owner_wallet = profile["wallets"]["owner"]["address"].as_str().unwrap();
+    let changed_wallet = thruput_encoding::encode(&[0x43; 32]);
+    grind_contract(&fixture, &changed_wallet);
+    let check = |field: &str| {
+        let output = fixture.deploy(&[
+            "--vanity",
+            "contract.json",
+            "--fund",
+            "minimum",
+            "--dry-run",
+        ]);
+        let report = error_json(&output, "vanity_match_mismatch");
+        assert_eq!(report["error"]["details"]["field"], field);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert_eq!(&fixture.config()["profile"]["default"], profile);
+    };
+    check("deployer address");
+    let matched = grind_contract(&fixture, owner_wallet);
+    let mut bad_match: Value =
+        serde_json::from_slice(&std::fs::read(fixture.dir.path().join("contract.json")).unwrap())
+            .unwrap();
+    bad_match["data"]["address"] = json!(thruput_encoding::encode(&[0x42; 32]));
+    std::fs::write(
+        fixture.dir.path().join("contract.json"),
+        bad_match.to_string(),
+    )
+    .unwrap();
+    check("contract address");
+    bad_match["data"] = matched;
+    std::fs::write(
+        fixture.dir.path().join("contract.json"),
+        bad_match.to_string(),
+    )
+    .unwrap();
+    fixture.write_artifact(
+        &thruput_contract_spec::ContractSpec {
+            interfaces: vec![].try_into().unwrap(),
+            type_defs: vec![].try_into().unwrap(),
+            events: vec![].try_into().unwrap(),
+        },
+        [1; 4],
+    );
+    check("contract hash");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn vanity_deploy_reuses_the_matched_nonce_and_checks_the_receipt_before_saving() {
+    let (url, handle, state) = server(Outcome::Success).await;
+    let fixture = Fixture::new(&url);
+    let config = fixture.config();
+    let deployer = config["profile"]["default"]["wallets"]["owner"]["address"]
+        .as_str()
+        .unwrap();
+    let matched = grind_contract(&fixture, deployer);
+    let preview = successful_json(&fixture.deploy(&[
+        "--vanity",
+        "contract.json",
+        "--fund",
+        "5",
+        "--dry-run",
+    ]));
+    assert!(state.submissions.lock().unwrap().is_empty());
+    assert_eq!(fixture.config(), config);
+    let live = successful_json(&fixture.deploy(&["--vanity", "contract.json", "--fund", "5"]));
+    assert_eq!(preview["data"]["predictedAddress"], matched["address"]);
+    assert_eq!(live["data"]["predictedAddress"], matched["address"]);
+    assert_eq!(live["data"]["address"], matched["address"]);
+    assert_eq!(
+        fixture.config()["profile"]["default"]["contracts"]["counter"],
+        matched["address"]
+    );
+
+    let submitted = state.submissions.lock().unwrap();
+    let preview_tx = signed(preview["data"]["signedTx"].as_str().unwrap());
+    let live_tx = signed(&submitted[0]);
+    assert_ne!(preview_tx.tx.uniquifier.nonce, live_tx.tx.uniquifier.nonce);
+    for tx in [preview_tx, live_tx] {
+        let (nonce, hash, _, _): DeployCalldata =
+            xdrs::cxs::decode(&tx.tx.invocation.calldata.0).unwrap();
+        assert_eq!(
+            thruput_json_rpc_types::hex::prefixed_hex(nonce),
+            matched["deploymentNonce"]
+        );
+        assert_eq!(
+            thruput_json_rpc_types::hex::prefixed_hex(hash),
+            matched["contractHash"]
+        );
+        assert_eq!(identity(&tx).1, matched["address"]);
+    }
     handle.stop().unwrap();
 }
