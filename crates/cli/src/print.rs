@@ -311,6 +311,17 @@ impl Print {
         }
     }
 
+    /// Periodic search progress can accompany redirected JSON on an interactive stderr.
+    pub(crate) fn search_progress(&self, attempts: u64, elapsed: std::time::Duration) {
+        if !self.quiet && !self.non_interactive && io::stderr().is_terminal() {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "Searched {attempts} addresses in {:.1}s",
+                elapsed.as_secs_f64()
+            );
+        }
+    }
+
     /// Write one human-readable data row to stdout.
     ///
     /// Data remains visible under `--quiet`; JSON commands should use [`Self::json`].

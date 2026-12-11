@@ -480,7 +480,7 @@ pub fn remove(name: &str, force: bool, cmd: &'static str, print: &Print) -> Resu
     Ok(())
 }
 
-fn validate_key_name(name: &str) -> Result<(), CliError> {
+pub(crate) fn validate_key_name(name: &str) -> Result<(), CliError> {
     if name.is_empty() {
         return Err(CliError::KeyNameEmpty);
     }
@@ -587,6 +587,17 @@ pub(crate) fn load_local_public_key(name: &str) -> Result<Option<PublicKey>, Cli
         Err(error) => return Err(error),
     };
     keyfile_public_key(&keyfile).map(Some)
+}
+
+/// Read the owner identity used for Ed25519-only wallet operations.
+pub(crate) fn load_ed25519_public_key(name: &str, operation: &str) -> Result<[u8; 32], CliError> {
+    let public_key =
+        load_local_public_key(name)?.ok_or_else(|| CliError::KeyNotFound(name.into()))?;
+    ed25519_public_key_bytes(&public_key).ok_or_else(|| CliError::KeySchemeUnsupported {
+        key_name: name.into(),
+        scheme: public_key_scheme_and_bytes(&public_key).0.into(),
+        operation: operation.into(),
+    })
 }
 
 /// The stored scheme name and raw encoded bytes of a public key.

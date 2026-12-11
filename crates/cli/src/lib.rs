@@ -59,6 +59,7 @@ pub mod transfer_json;
 pub mod tx;
 pub mod tx_json;
 pub mod tx_utils;
+mod vanity;
 pub mod view;
 pub mod wallet;
 pub use error::CliError;

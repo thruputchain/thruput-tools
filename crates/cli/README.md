@@ -496,8 +496,9 @@ thruput wallet ls
 thruput wallet rm alice
 ```
 
-`wallet create` derives a native pubkey account with nonce zero and saves its
-owner, address, kind and nonce locally. It neither deploys a wallet contract nor
+`wallet create` saves a native pubkey account's owner, address, kind and nonce
+locally. It derives the nonce-zero account by default. Use
+[`--vanity`](#thruput-vanity) to save a specific matching account. It neither deploys a wallet contract nor
 requests funds. It works without a running node or faucet. `--dry-run` derives
 without saving; `--prefund` is rejected with an explicit airdrop hint.
 
@@ -521,6 +522,58 @@ explicit target overrides. Funding is a separate action through `thruput
 airdrop`, subject to the selected local or hosted faucet's policy. Native
 contract deployment requires explicit funding; see
 `thruput deploy` below.
+
+### `thruput vanity`
+
+Search offline for one native wallet or contract address. Supply a
+case-sensitive Base58 `--prefix`, `--suffix`, or both. When both are supplied,
+the address must satisfy both. The default worker count uses the available CPU
+parallelism. Use `--threads <N>` to set it and `--max-attempts <N>` to cap
+the total number of candidates. Both values must be positive. Progress goes to
+interactive stderr. Ctrl-C and exhaustion exit nonzero.
+
+For a wallet, choose an existing Ed25519 key. The search tries account nonces
+from 1 through `i64::MAX` and leaves the profile untouched.
+
+```bash
+thruput vanity wallet --key alice --suffix Thru --json > wallet-match.json
+thruput wallet create --name vanity-alice --vanity wallet-match.json --dry-run
+thruput wallet create --name vanity-alice --vanity wallet-match.json
+thruput airdrop vanity-alice
+```
+
+Wallet creation uses the key name from the match unless you pass `--key`.
+Either way, it checks the owner's public key and rederives the address before
+saving the binding. Use `thruput wallet use vanity-alice` to make it the
+profile's default transaction wallet. The profile's signing key must own it.
+
+For a contract, use the Base58 address of the native wallet that will deploy
+and the exact compiled artifact. Here `DEPLOYER` is the address of the effective
+wallet in the selected profile. Pass `--wallet` to `deploy` if you need to select
+a different saved wallet.
+
+```bash
+thruput vanity contract --deployer "$DEPLOYER" --artifact counter.rv32a \
+  --prefix Thru --json > contract-match.json
+thruput deploy --artifact counter.rv32a --fund minimum \
+  --vanity contract-match.json --dry-run
+thruput deploy --artifact counter.rv32a --fund minimum \
+  --vanity contract-match.json --alias vanity-counter
+```
+
+Deployment verifies the match against the resolved wallet and artifact before
+contacting RPC. Dry-run and live deployment use the same deployment nonce and
+predict the same address. The transaction replay nonce is generated
+independently each time. The CLI saves the alias after the receipt confirms the
+address. `--vanity` requires a native deployer and cannot be combined with
+`--estimate`.
+
+The JSON output uses the standard CLI envelope. Both commands report
+`data.schemaVersion: 1`, `address`, `attempts` as a decimal string, and
+`elapsedMs`. Wallet matches include `key`, `ownerPublicKey`, and `accountNonce`
+as a decimal string. Contract matches include `deployer` and the
+`0x`-prefixed `contractHash` and `deploymentNonce`. Match files contain only
+public data.
 
 ### `thruput airdrop`
 
@@ -671,7 +724,8 @@ Deploy JSON schema version 9 includes `nativeDeployment` for native transactions
 If submission or confirmation cannot be verified, the failure includes the
 original `txHash`, `signedTx`, `predictedAddress`, endpoint, funding and initializer details.
 Inspect that transaction before taking further action. A timeout or `unknown`
-status does not prove it failed; rerunning deploy generates a new nonce/address.
+status does not prove it failed. Rerunning deploy generates a new replay nonce.
+If you reuse a [vanity match](#thruput-vanity), the predicted address stays the same.
 There is no automatic resubmission or separate prefunding fallback. Aliases are
 saved only after a successful receipt returns the exact predicted address.
 

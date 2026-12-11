@@ -56,6 +56,7 @@ zeroize = { workspace = true }
 rpassword = { workspace = true }
 thruput-cli-macros = { workspace = true }
 thruput-signing = { workspace = true }
+thruput-domain-separator = { workspace = true }
 thruput-rv32-artifact = { workspace = true }
 thruput-rv32-lower = { workspace = true }
 thruput-contract-spec = { workspace = true }
@@ -85,7 +86,6 @@ signal-hook = { workspace = true }
 [dev-dependencies]
 thruput-json-rpc-api = { workspace = true }
 thruput-sdk = { workspace = true }
-thruput-domain-separator = { workspace = true }
 pretty_assertions = { workspace = true }
 thruput-erc20-permit-if = { workspace = true }
 serial_test = { workspace = true }
