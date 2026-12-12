@@ -171,7 +171,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-opentelemetry = "0.34"
 opentelemetry = "0.33"
 opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["grpc-tonic", "trace", "tls-ring", "tls-roots"] }
+# aws-lc-rs, not ring: ring has no post-quantum key exchange.
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["grpc-tonic", "trace", "tls-aws-lc", "tls-roots"] }
 prometheus = { version = "0.14", default-features = false }
 time = { version = "0.3", features = ["formatting"] }
 hdrhistogram = "7"
@@ -204,6 +205,10 @@ ed25519-dalek = { version = "3", features = ["zeroize"] }
 # Pure ML-DSA (FIPS 204). Keys are expanded from the stored 32-byte seed.
 ml-dsa = { version = "0.1.1", default-features = false, features = ["zeroize"] }
 zeroize = "1"
+# TLS for every HTTPS client here. 0.23.48 is the first release whose aws-lc-rs
+# provider prefers X25519MLKEM768 key exchange whatever features are enabled.
+# See thruput_json_rpc_client::install_crypto_provider.
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
 stellar-strkey = "=1.0.0"
 rpassword = "7.4"
 

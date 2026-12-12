@@ -52,6 +52,8 @@ fn env_filter() -> Result<EnvFilter, std::io::Error> {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Before any HTTPS client exists, so each one offers post-quantum key exchange.
+    thruput_json_rpc_client::install_crypto_provider();
     let telemetry = thruput_faucet::telemetry::init(
         "hog-faucet",
         env_filter()?,
