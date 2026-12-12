@@ -23,8 +23,9 @@ pub(crate) const WALLET_COMMAND: &str = "vanity.wallet";
 pub(crate) const CONTRACT_COMMAND: &str = "vanity.contract";
 const SCHEMA_VERSION: u32 = 1;
 const MAX_ACCOUNT_NONCE: u64 = i64::MAX as u64;
-const ADDRESS_TEXT_CAPACITY: usize = base58::max_encoded_len(32);
-const COUNT_BATCH: u64 = 256;
+// 58^43 < 2^256 < 58^44. The encoder’s conservative buffer bound is 45.
+const MAX_ADDRESS_LEN: usize = 44;
+const ATTEMPT_COUNT_BATCH: u64 = 256;
 
 #[derive(clap::Args)]
 pub(crate) struct SearchOptions {
@@ -45,6 +46,7 @@ pub(crate) struct SearchOptions {
 struct Pattern<'a> {
     prefix: &'a [u8],
     suffix: &'a [u8],
+    last_digit: Option<u8>,
 }
 
 impl<'a> Pattern<'a> {
@@ -59,29 +61,95 @@ impl<'a> Pattern<'a> {
         for (flag, pattern) in [("--prefix", prefix), ("--suffix", suffix)] {
             if let Some(pattern) = pattern
                 && (pattern.is_empty()
-                    || pattern.len() > ADDRESS_TEXT_CAPACITY
-                    || base58::decode_into(pattern, &mut [0; ADDRESS_TEXT_CAPACITY]).is_err())
+                    || pattern.len() > MAX_ADDRESS_LEN
+                    || base58::decode_into(pattern, &mut [0; MAX_ADDRESS_LEN]).is_err())
             {
                 return Err(CliError::InvalidVanityPattern {
                     message: format!(
-                        "{flag} must contain 1 to {ADDRESS_TEXT_CAPACITY} Base58 characters"
+                        "{flag} must contain 1 to {MAX_ADDRESS_LEN} Base58 characters"
                     ),
                 });
             }
         }
+        let prefix = prefix.unwrap_or_default();
+        let suffix = suffix.unwrap_or_default();
+        if !can_match_address(prefix, suffix) {
+            return Err(CliError::InvalidVanityPattern {
+                message: "no 32-byte Base58 address can satisfy this pattern".into(),
+            });
+        }
+        let last_digit = suffix.chars().next_back().map(|digit| {
+            base58::decode_fixed::<1>(&digit.to_string()).expect("bug: validated Base58 digit")[0]
+        });
         Ok(Self {
-            prefix: prefix.unwrap_or_default().as_bytes(),
-            suffix: suffix.unwrap_or_default().as_bytes(),
+            prefix: prefix.as_bytes(),
+            suffix: suffix.as_bytes(),
+            last_digit,
         })
     }
 
     fn matches(&self, address: &ContractAddress) -> bool {
-        let mut text = [0; ADDRESS_TEXT_CAPACITY];
+        // The final Base58 digit is the big-endian integer modulo 58.
+        // Skip full encoding for most suffix misses, then verify canonically.
+        if let Some(digit) = self.last_digit {
+            let remainder = address
+                .as_ref()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold(0u64, |rem, word| {
+                    ((rem << 32) | u64::from(u32::from_be_bytes(*word))) % 58
+                });
+            if remainder != u64::from(digit) {
+                return false;
+            }
+        }
+        let mut text = [0; MAX_ADDRESS_LEN];
         let len = base58::encode_into(address.as_ref(), &mut text)
             .expect("bug: buffer holds any public address");
         let text = &text[..len];
         text.starts_with(self.prefix) && text.ends_with(self.suffix)
     }
+}
+
+// For each possible text length, check any overlap, then bound the missing
+// digits. Leading '1's each encode a zero byte, so hold their count fixed
+// when comparing the smallest and largest completions.
+fn can_match_address(prefix: &str, suffix: &str) -> bool {
+    let decoded_len = |text: &str| {
+        base58::decode_into(text, &mut [0; MAX_ADDRESS_LEN])
+            .expect("bug: validated Base58 text fits the scratch buffer")
+    };
+    let start = 32.max(prefix.len()).max(suffix.len());
+    for len in start..=MAX_ADDRESS_LEN {
+        let suffix_start = len - suffix.len();
+        if suffix_start <= prefix.len() {
+            let overlap = prefix.len() - suffix_start;
+            if prefix[suffix_start..] == suffix[..overlap]
+                && decoded_len(&format!("{prefix}{}", &suffix[overlap..])) == 32
+            {
+                return true;
+            }
+            continue;
+        }
+        let gap = suffix_start - prefix.len();
+        let leading = prefix.bytes().all(|b| b == b'1');
+        for zeros in 0..=if leading { gap } else { 0 } {
+            let head = format!("{prefix}{}", "1".repeat(zeros));
+            let remaining = gap - zeros;
+            let mut low = head.clone();
+            if leading && remaining > 0 {
+                low.push('2');
+            }
+            low.push_str(&"1".repeat(suffix_start - low.len()));
+            if decoded_len(&format!("{low}{suffix}")) <= 32
+                && decoded_len(&format!("{head}{}{suffix}", "z".repeat(remaining))) >= 32
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[derive(Debug)]
@@ -156,7 +224,7 @@ fn search_parallel(
                     }
                     let address = derive(index);
                     pending += 1;
-                    if pending == COUNT_BATCH {
+                    if pending == ATTEMPT_COUNT_BATCH {
                         attempts.fetch_add(pending, Ordering::Relaxed);
                         pending = 0;
                     }
@@ -510,12 +578,40 @@ mod tests {
             "l",
             "a b",
             "é",
-            &"A".repeat(ADDRESS_TEXT_CAPACITY + 1),
+            &"A".repeat(MAX_ADDRESS_LEN + 1),
         ] {
             assert!(Pattern::new(Some(invalid), None).is_err(), "{invalid:?}");
             assert!(Pattern::new(None, Some(invalid)).is_err(), "{invalid:?}");
         }
         assert!(Pattern::new(None, None).is_err());
+    }
+
+    #[test]
+    fn rejects_impossible_lengths_ranges_and_overlaps() {
+        for impossible in ["1".repeat(33), "z".repeat(44), "A".repeat(45)] {
+            assert!(Pattern::new(Some(&impossible), None).is_err());
+        }
+        assert!(Pattern::new(Some(&"A".repeat(24)), Some(&"B".repeat(21))).is_err());
+        assert!(Pattern::new(None, Some(&"1".repeat(44))).is_err());
+        assert!(Pattern::new(None, Some(&"1".repeat(33))).is_ok());
+    }
+
+    #[test]
+    fn valid_patterns_match_across_leading_zeros_and_overlaps() {
+        for zeros in 0..=32 {
+            let mut bytes = [255; 32];
+            bytes[..zeros].fill(0);
+            let address = ContractAddress::from(bytes);
+            let text = thruput_encoding::encode(&bytes);
+            for (prefix, suffix) in [
+                (None, Some(text.as_str())),
+                (Some(text.as_str()), None),
+                (Some(&text[..24]), Some(&text[20..])),
+                (Some(&text[..2]), Some(&text[text.len() - 2..])),
+            ] {
+                assert!(Pattern::new(prefix, suffix).unwrap().matches(&address));
+            }
+        }
     }
 
     #[test]

@@ -498,9 +498,10 @@ thruput wallet rm alice
 
 `wallet create` saves a native pubkey account's owner, address, kind and nonce
 locally. It derives the nonce-zero account by default. Use
-[`--vanity`](#thruput-vanity) to save a specific matching account. It neither deploys a wallet contract nor
-requests funds. It works without a running node or faucet. `--dry-run` derives
-without saving; `--prefund` is rejected with an explicit airdrop hint.
+[`--vanity`](#thruput-vanity) to save a specific matching account. It neither
+deploys a wallet contract nor requests funds. It works without a running node
+or faucet. `--dry-run` derives without saving. `--prefund` is rejected with an
+explicit airdrop hint.
 
 `wallet create` and `wallet use` read cached public key metadata without loading
 a private signer. Older keyfiles without that metadata derive it from the stored
