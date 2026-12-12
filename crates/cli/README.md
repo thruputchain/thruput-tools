@@ -541,8 +541,15 @@ contract deployment requires explicit funding; see
 ### `thruput vanity`
 
 Search offline for one native wallet or contract address. Supply a
-case-sensitive Base58 `--prefix`, `--suffix`, or both. When both are supplied,
-the address must satisfy both. The default worker count uses the available CPU
+Base58 `--prefix`, `--suffix`, or both. The address must satisfy every supplied
+pattern. Matching is case-sensitive by default. Add `--ignore-case` to either
+search command to accept any combination of uppercase and lowercase letters
+in both patterns. For example, `--suffix thru --ignore-case` matches `Thru`,
+`THRU`, and `tHrU`. Base58 allows only `i`, `o`, and `L` for the letters
+`I`, `O`, and `l`. The digit `0` is always invalid. The returned address
+retains its exact Base58 spelling.
+
+The default worker count uses the available CPU
 parallelism. Use `--threads <N>` to set it and `--max-attempts <N>` to cap
 the total number of candidates. Both values must be positive. Progress goes to
 interactive stderr. Ctrl-C and exhaustion exit nonzero. Human output prints

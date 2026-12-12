@@ -834,6 +834,45 @@ const VANITY_WALLET_ARGS: &[&str] = &[
 ];
 
 #[test]
+fn vanity_ignore_case_preserves_the_canonical_address() {
+    let fixture = Fixture::new("http://127.0.0.1:1");
+    let wallet = |args: &[&str]| {
+        successful_json(
+            &fixture
+                .command()
+                .args([
+                    "vanity",
+                    "wallet",
+                    "--key",
+                    "owner",
+                    "--threads",
+                    "1",
+                    "--max-attempts",
+                    "10000",
+                ])
+                .args(args)
+                .output()
+                .unwrap(),
+        )
+    };
+    let strict = wallet(&["--suffix", "b"]);
+    let address = strict["data"]["address"].as_str().unwrap();
+    assert!(address.ends_with('b'));
+    let folded = wallet(&[
+        "--prefix",
+        &address.to_ascii_lowercase(),
+        "--suffix",
+        "B",
+        "--ignore-case",
+    ]);
+    assert_eq!(folded["data"]["address"], address);
+    assert_eq!(
+        folded["data"]["accountNonce"],
+        strict["data"]["accountNonce"]
+    );
+}
+
+#[test]
 fn human_vanity_output_retains_the_match_identity() {
     let fixture = Fixture::new("http://127.0.0.1:1");
     let wallet_match =
@@ -1067,8 +1106,9 @@ fn grind_contract(fixture: &Fixture, deployer: &str) -> Value {
             deployer,
             "--artifact",
             "counter.rv32a",
+            "--ignore-case",
             "--suffix",
-            "1",
+            "O",
             "--threads",
             "2",
             "--max-attempts",
@@ -1080,7 +1120,7 @@ fn grind_contract(fixture: &Fixture, deployer: &str) -> Value {
     let report = successful_json(&output);
     assert_eq!(report["command"], "vanity.contract");
     assert_eq!(report["data"]["schemaVersion"], 1);
-    assert!(report["data"]["address"].as_str().unwrap().ends_with('1'));
+    assert!(report["data"]["address"].as_str().unwrap().ends_with('o'));
     report["data"].clone()
 }
 
