@@ -22,198 +22,109 @@ version = "1.2.3"
 crate = "curve25519-dalek"
 version = "5.1.0"
 
-# Exemptions for first-party (thruput-*) crates.
-
-# from thruputchain/xdrs
-[[allow.package]]
-crate = "thruput-xdrs"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-xdr-common"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-xdr-derive"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-xdr-repr"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-rpc-api"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-rpc-driver"
-minutes = 0
-
-# from thruputchain/thruput-protocol-rs
-[[allow.package]]
-crate = "thruput-syscall"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-xdr-macros"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-xdr"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-spec"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-trace"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-scp"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-node-types"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-node-rpc"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-coordinator"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-indexer"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-db-gateway"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-view"
-minutes = 0
-
-# from thruputchain/thruput-sdk-rs
-[[allow.package]]
-crate = "thruput-event"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-exn"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-storage-cost"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-contract-util"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-contract-spec"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-sys"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-macros"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-domain-separator"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-native-exec"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-u256"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-test-vectors"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-rv32-runtime"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-sdk"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-spec-tool"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-test"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-native-test"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-metadata-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-controls-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-pausable-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-signed-op-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-signed-op"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc20-permit-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc165-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-erc721-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-sep41"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-access-control-if"
-minutes = 0
-
-[[allow.package]]
-crate = "thruput-access-control"
-minutes = 0
-
 # Security fix for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (serde_json
 # RawValue validation skip and stack overflow, fixed in 1.0.157). Remove once
 # past the cooldown (2026-12-15).
 [[allow.exact]]
 crate = "serde_json"
 version = "1.0.157"
+
+# BEGIN first-party crates: written by habitrail from this workspace's
+# Cargo.lock. We publish them, so they skip the cooldown.
+[[allow.package]]
+crate = "thruput-access-control-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-contract-spec"
+minutes = 0
+[[allow.package]]
+crate = "thruput-contract-util"
+minutes = 0
+[[allow.package]]
+crate = "thruput-db-gateway"
+minutes = 0
+[[allow.package]]
+crate = "thruput-domain-separator"
+minutes = 0
+[[allow.package]]
+crate = "thruput-erc20-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-erc20-pausable-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-erc20-permit-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-event"
+minutes = 0
+[[allow.package]]
+crate = "thruput-exn"
+minutes = 0
+[[allow.package]]
+crate = "thruput-indexer"
+minutes = 0
+[[allow.package]]
+crate = "thruput-macros"
+minutes = 0
+[[allow.package]]
+crate = "thruput-node-rpc"
+minutes = 0
+[[allow.package]]
+crate = "thruput-node-types"
+minutes = 0
+[[allow.package]]
+crate = "thruput-rpc-api"
+minutes = 0
+[[allow.package]]
+crate = "thruput-rpc-driver"
+minutes = 0
+[[allow.package]]
+crate = "thruput-rv32-runtime"
+minutes = 0
+[[allow.package]]
+crate = "thruput-scp"
+minutes = 0
+[[allow.package]]
+crate = "thruput-sdk"
+minutes = 0
+[[allow.package]]
+crate = "thruput-signed-op-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-spec"
+minutes = 0
+[[allow.package]]
+crate = "thruput-spec-tool"
+minutes = 0
+[[allow.package]]
+crate = "thruput-syscall"
+minutes = 0
+[[allow.package]]
+crate = "thruput-trace"
+minutes = 0
+[[allow.package]]
+crate = "thruput-u256"
+minutes = 0
+[[allow.package]]
+crate = "thruput-view"
+minutes = 0
+[[allow.package]]
+crate = "thruput-xdr"
+minutes = 0
+[[allow.package]]
+crate = "thruput-xdr-common"
+minutes = 0
+[[allow.package]]
+crate = "thruput-xdr-derive"
+minutes = 0
+[[allow.package]]
+crate = "thruput-xdr-macros"
+minutes = 0
+[[allow.package]]
+crate = "thruput-xdr-repr"
+minutes = 0
+[[allow.package]]
+crate = "thruput-xdrs"
+minutes = 0
+# END first-party crates

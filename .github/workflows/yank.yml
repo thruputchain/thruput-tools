@@ -45,7 +45,7 @@ jobs:
       # Without a packages list, the action yanks every workspace crate that
       # isn't publish = false.
       - name: Yank
-        uses: thruputchain/actions/cargo-yank@155e850c364c44eb7363f238a4ac8e9292597446
+        uses: thruputchain/actions/cargo-yank@334358a82e2460e601b6e2734b7f42dc55dbe482
         with:
           version: ${{ inputs.version }}
           undo: ${{ inputs.undo }}
