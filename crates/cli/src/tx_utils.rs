@@ -122,16 +122,12 @@ pub(crate) fn insert_abort_json(
     }
 }
 
-pub fn nonce_from_timestamp() -> Result<u64, CliError> {
-    if let Some(nonce) = std::time::SystemTime::now()
+pub fn nonce_from_timestamp() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .and_then(|d| u64::try_from(d.as_nanos()).ok())
-    {
-        Ok(nonce)
-    } else {
-        getrandom::u64().map_err(|error| CliError::Other(error.to_string()))
-    }
+        .unwrap_or(1)
 }
 
 pub fn format_tx_hash(tx_hash: &TxHash) -> String {

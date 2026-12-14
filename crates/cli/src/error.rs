@@ -97,8 +97,6 @@ pub enum CliError {
     VanityMatchMismatch { field: &'static str },
     #[error("--vanity requires a native deployment wallet")]
     VanityRequiresNativeWallet,
-    #[error("--vanity cannot be combined with --estimate")]
-    VanityEstimateConflict,
     #[error("invalid deployment initializer: {message}")]
     #[details]
     InvalidDeploymentInitializer { message: String },

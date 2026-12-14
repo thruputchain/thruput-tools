@@ -566,8 +566,8 @@ thruput wallet create --name vanity-alice --vanity wallet-match.json
 thruput airdrop vanity-alice
 ```
 
-Wallet creation uses the key name from the match unless you pass `--key`.
-Either way, it checks the owner's public key and rederives the address before
+`--vanity` requires `--name`. Wallet creation uses the key name from the match
+unless you pass `--key`. Either way, it checks the owner's public key and rederives the address before
 saving the binding. Use `thruput wallet use vanity-alice` to make it the
 profile's default transaction wallet. The profile's signing key must own it.
 

@@ -1714,7 +1714,7 @@ enum WalletCommand {
         #[arg(long)]
         key: Option<String>,
         /// Use a vanity wallet match JSON file
-        #[arg(long, value_name = "MATCH_JSON")]
+        #[arg(long, value_name = "MATCH_JSON", requires = "name")]
         vanity: Option<PathBuf>,
         /// Saved wallet name; defaults to the resolved key name
         #[arg(long)]

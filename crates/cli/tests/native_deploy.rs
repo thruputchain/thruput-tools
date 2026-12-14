@@ -1073,7 +1073,15 @@ fn malformed_failed_wrong_kind_and_future_vanity_matches_are_rejected() {
         error_json(
             &fixture
                 .command()
-                .args(["wallet", "create", "--vanity", "wallet.json", "--dry-run"])
+                .args([
+                    "wallet",
+                    "create",
+                    "--name",
+                    "vanity",
+                    "--vanity",
+                    "wallet.json",
+                    "--dry-run",
+                ])
                 .output()
                 .unwrap(),
             "invalid_vanity_match",

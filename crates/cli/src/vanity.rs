@@ -489,12 +489,7 @@ fn read_match<T: DeserializeOwned>(path: &Path, command: &str) -> Result<MatchRe
             format!("unsupported schemaVersion {version}"),
         ));
     }
-    let report: MatchReport<T> = serde_json::from_value(envelope.data)
-        .map_err(|error| invalid_match(path, error.to_string()))?;
-    if report.attempts.0 == 0 {
-        return Err(invalid_match(path, "attempts must be positive"));
-    }
-    Ok(report)
+    serde_json::from_value(envelope.data).map_err(|error| invalid_match(path, error.to_string()))
 }
 
 pub(crate) struct WalletMatch(MatchReport<WalletIdentity>);

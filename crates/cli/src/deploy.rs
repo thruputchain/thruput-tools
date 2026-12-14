@@ -155,9 +155,6 @@ pub fn run(
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    if options.estimate && options.vanity.is_some() {
-        return Err(CliError::VanityEstimateConflict);
-    }
     let cwd = std::env::current_dir()?;
     let resolved = resolve_profile_with_overrides(&cwd, profile, overrides)?;
     if options.estimate {
@@ -807,15 +804,14 @@ fn prepare_deploy_transaction_plan(
     let artifact_bytes_len = artifact_bytes.len();
     let wallet_address = sender.wallet_address;
 
-    let (replay_nonce, deploy_nonce, predicted_address) = if let Some((nonce, address)) = matched {
-        let replay_nonce = getrandom::u64().map_err(|error| CliError::Other(error.to_string()))?;
-        (replay_nonce, nonce, address)
+    let replay_nonce = nonce_from_timestamp();
+    let (deploy_nonce, predicted_address) = if let Some(matched) = matched {
+        matched
     } else {
-        let replay_nonce = nonce_from_timestamp()?;
         let nonce = thruput_client::deployment_nonce(replay_nonce);
         let address = derive_deploy_address(&wallet_address, &nonce, &contract_hash)
             .map_err(|error| CliError::Other(error.to_string()))?;
-        (replay_nonce, nonce, address)
+        (nonce, address)
     };
 
     let rt = tokio::runtime::Runtime::new().map_err(|e| CliError::RuntimeInit(e.to_string()))?;
