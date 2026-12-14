@@ -7805,12 +7805,12 @@ fn airdrop_explicit_key_respects_saved_wallet_and_alias_precedence() {
         let global_config = config_home.join("thruput/config.toml");
         let before = std::fs::read(&global_config).unwrap();
         let owner_bytes = thruput_signing::strkey::parse_public_key(&owner).unwrap();
-        let native_address = |nonce| {
+        let account_address = |nonce| {
             let account = thruput_signing::PubkeyAccount::from_public_key_bytes(owner_bytes, nonce);
             thruput_encoding::encode(account.address().as_ref())
         };
-        let key_address = native_address(0);
-        let native_address = native_address(7);
+        let key_address = account_address(0);
+        let native_address = account_address(7);
         let legacy_address = thruput_encoding::encode(&[0xab; 32]);
         // A key name funds the key's own account unless a wallet or alias has that name.
         let expected = match selection {
