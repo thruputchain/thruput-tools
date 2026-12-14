@@ -2130,8 +2130,7 @@ fn parse_cli(bundle_identity: &thruput_bundle_identity::BundleIdentity) -> Cli {
 /// Parses the command line, runs the command and exits the process on failure.
 pub fn main() {
     // Before any HTTPS client exists, so each one offers post-quantum key exchange.
-    thruput_json_rpc_client::install_crypto_provider()
-        .expect("bug: a TLS provider was installed before main's first statement");
+    thruput_json_rpc_client::install_crypto_provider();
     let bundle_identity = crate::bundle_identity();
     let cli = parse_cli(&bundle_identity);
     let ctx = Ctx {

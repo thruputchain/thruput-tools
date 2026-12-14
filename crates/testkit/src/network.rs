@@ -208,9 +208,9 @@ impl Network {
     /// Connect to a live target, require it to serve the manifest's network, and
     /// retain its explicit bootstrap faucet adapter.
     pub(crate) async fn connect(rpc_url: &str, manifest: &RuntimeManifest) -> Result<Self> {
-        // A test process has no `main` of ours to do this first.
-        thruput_json_rpc_client::install_crypto_provider()
-            .map_err(|e| TestkitError::rpc("connect", e))?;
+        // A test process has no `main` of ours to do this, and connects many times.
+        static TLS_PROVIDER: std::sync::Once = std::sync::Once::new();
+        TLS_PROVIDER.call_once(thruput_json_rpc_client::install_crypto_provider);
         let transport = HttpClientBuilder::default()
             .build(rpc_url)
             .map_err(|e| TestkitError::rpc("connect", e))?;
