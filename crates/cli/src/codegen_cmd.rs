@@ -40,7 +40,8 @@ pub fn run_onchain(
     let spec = read.spec.ok_or_else(|| {
         CliError::CodegenFailed(format!(
             "no embedded spec for {} ({})",
-            read.address, read.status
+            print.address(&read.address.0),
+            read.status
         ))
     })?;
     let source = read.address.to_string();

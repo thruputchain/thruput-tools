@@ -27,7 +27,7 @@ pub fn get(
         .selection(profile)?
         .ok_or(CliError::NoActiveProfile)?;
     let inspected = config.inspect(&selection.profile, ConfigScope::Resolved)?;
-    let report = ConfigGetReport::new(
+    let mut report = ConfigGetReport::new(
         inspected,
         Some(selection.source),
         ConfigScope::Resolved,
@@ -37,6 +37,12 @@ pub fn get(
     if print.is_json() {
         print.json(&CommandResult::new(cmd, report))?;
     } else {
+        for address in report.contracts.values_mut() {
+            *address = print.address_text(address);
+        }
+        for wallet in report.wallets.values_mut() {
+            wallet.address = print.address_text(&wallet.address);
+        }
         let mut fields = vec![("Profile".into(), report.profile.clone())];
         if sources {
             if let Some(source) = &report.selection_source {
@@ -212,11 +218,54 @@ pub fn remove(
     print.json(&CommandResult::new(cmd, report))
 }
 
-/// Set one typed profile field in a selected config layer.
+fn update_address_format(
+    value: Option<&str>,
+    profile: Option<&str>,
+    project: bool,
+    cmd: &'static str,
+    print: &Print,
+) -> Result<(), CliError> {
+    use clap::ValueEnum;
+    if profile.is_some() || project {
+        return Err(CliError::InvalidArgument {
+            argument: "address-format".into(),
+            message: "this setting is global; omit --profile and --project".into(),
+        });
+    }
+    let format = value
+        .map(|value| crate::config::AddressFormat::from_str(value, false))
+        .transpose()
+        .map_err(|_| CliError::ConfigValueInvalid {
+            field: "address-format".into(),
+            message: "expected base58 or strkey".into(),
+        })?;
+    let changed = crate::config::save_address_format(format)?;
+    let effective = format.unwrap_or_default();
+    print.status(format_args!("Address format: {}", effective.as_str()));
+    print.json(&CommandResult::new(
+        cmd,
+        serde_json::json!({
+            "schemaVersion": crate::config::CONFIG_MUTATION_JSON_SCHEMA_VERSION,
+            "scope": "global",
+            "field": "address-format",
+            "changed": changed,
+            "addressFormat": effective,
+        }),
+    ))
+}
+
+fn required_profile(profile: Option<&str>) -> Result<&str, CliError> {
+    profile.ok_or_else(|| CliError::InvalidArgument {
+        argument: "--profile".into(),
+        message: "a profile is required for this field".into(),
+    })
+}
+
+/// Set a profile field or the global address format.
 #[allow(clippy::too_many_arguments)]
 pub fn set(
     start: &Path,
-    profile: &str,
+    profile: Option<&str>,
     field: &str,
     value: &str,
     global: bool,
@@ -224,8 +273,18 @@ pub fn set(
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
+    if field == "address-format" {
+        return update_address_format(Some(value), profile, project, cmd, print);
+    }
     let field = ConfigField::from_str(field)?;
-    let report = set_profile_field(start, profile, field, value, global, project)?;
+    let report = set_profile_field(
+        start,
+        required_profile(profile)?,
+        field,
+        value,
+        global,
+        project,
+    )?;
     let warnings = default_key_warnings(field, value);
     render_mutation("Set", &report, print);
     emit_mutation(report, warnings, cmd, print)
@@ -235,15 +294,18 @@ pub fn set(
 #[allow(clippy::too_many_arguments)]
 pub fn unset(
     start: &Path,
-    profile: &str,
+    profile: Option<&str>,
     field: &str,
     global: bool,
     project: bool,
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
+    if field == "address-format" {
+        return update_address_format(None, profile, project, cmd, print);
+    }
     let field = ConfigField::from_str(field)?;
-    let report = unset_profile_field(start, profile, field, global, project)?;
+    let report = unset_profile_field(start, required_profile(profile)?, field, global, project)?;
     render_mutation("Unset", &report, print);
     if !print.is_json() {
         render_inherited_fallback(start, &report, field, print);

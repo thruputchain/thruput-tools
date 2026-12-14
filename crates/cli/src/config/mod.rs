@@ -14,7 +14,9 @@ fn line_column(contents: &str, offset: usize) -> (usize, usize) {
     (line, current_line.chars().count() + 1)
 }
 
-pub(crate) use global::save_default_key_if_unset;
+pub(crate) use global::{
+    AddressFormat, load_address_format, save_address_format, save_default_key_if_unset,
+};
 
 pub use dirs::{cache_dir, config_dir, home_dir, keys_dir};
 pub use global::{

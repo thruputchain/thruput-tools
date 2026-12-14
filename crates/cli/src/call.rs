@@ -107,9 +107,9 @@ pub fn run(
             "call a contract",
             "Submit this contract call?",
             |print| {
-                print.detail("contract", &plan.contract_address_hex);
+                print.detail("contract", print.address_text(&plan.contract_address_hex));
                 print.detail("method", &plan.method);
-                print.detail("wallet", &plan.wallet_address_hex);
+                print.detail("wallet", print.address_text(&plan.wallet_address_hex));
                 print.detail("profile", &plan.profile_name);
             },
         )? {
@@ -118,7 +118,7 @@ pub fn run(
         }
         // An underfunded call can be dropped without a receipt; give funding
         // guidance here instead of waiting for a timeout.
-        native::check_balance(&plan.rpc_url, &plan.wallet_address_hex, gas_limit)?;
+        native::check_balance(&plan.rpc_url, &plan.wallet_address_hex, gas_limit, print)?;
     }
     let prepared = sign_call_plan(plan)?;
     if dry_run {
@@ -1213,7 +1213,11 @@ mod tests {
             .expect("bug: total_supply should resolve from the embedded spec");
         let return_data = xdrs::cxs::encode(&0_u128).expect("bug: u128 should encode");
         assert_eq!(
-            decode_return_value(&return_data, total_supply.metadata.as_ref()),
+            decode_return_value(
+                &return_data,
+                total_supply.metadata.as_ref(),
+                crate::codec::format_contract_address
+            ),
             Some(json!("0")),
         );
     }

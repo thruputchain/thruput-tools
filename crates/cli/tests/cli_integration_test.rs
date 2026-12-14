@@ -6745,6 +6745,75 @@ fn create_empty_wallet(
 }
 
 #[test]
+fn address_format_rejects_invalid_values_and_profile_scope_without_writing() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let global = config.join("thruput/config.toml");
+    let before = std::fs::read(&global).unwrap();
+    for args in [
+        &["set", "address-format", "hex"][..],
+        &["set", "address-format", "strkey", "--project"],
+        &["unset", "address-format", "--profile", "default"],
+        &["set", "default-key", "owner"],
+    ] {
+        let output = thruput()
+            .args(["--json", "config"])
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        assert_eq!(std::fs::read(&global).unwrap(), before);
+    }
+}
+
+#[test]
+fn address_format_preference_is_global_and_only_affects_human_output() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let run = |args: &[&str]| {
+        let output = thruput()
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let default = run(&["keys", "ls"]);
+    run(&["config", "set", "address-format", "strkey"]);
+    let created = create_empty_wallet(&project, &config, &[]);
+    let report: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let base58 = report["data"]["wallet"].as_str().unwrap();
+    let address = thruput_client::codec::parse_contract_address(base58).unwrap();
+    let strkey = thruput_signing::strkey::format_contract_address(&address);
+    assert!(default.contains(base58));
+    assert!(
+        std::fs::read_to_string(project.join("thruput.toml"))
+            .unwrap()
+            .contains(base58)
+    );
+    assert_eq!(run(&["keys", "ls", "--address-format", "base58"]), default);
+    for args in [
+        &["keys", "ls"][..],
+        &["wallet", "ls"],
+        &["config", "get"],
+        &["config", "get", "--sources"],
+    ] {
+        let text = run(args);
+        assert!(text.contains(&strkey) && !text.contains(base58), "{text}");
+        let json = run(&[&["--json", "--address-format", "strkey"][..], args].concat());
+        assert!(json.contains(base58) && !json.contains(&strkey), "{json}");
+    }
+    run(&["config", "unset", "address-format"]);
+    assert_eq!(run(&["keys", "ls"]), default);
+}
+
+#[test]
 fn wallet_create_is_offline_idempotent_and_funding_is_explicit() {
     let (_tmp, project, config) = empty_wallet_fixture();
     let first = create_empty_wallet(&project, &config, &[]);
@@ -8691,6 +8760,43 @@ fn transfer_dry_run_json_outputs_signed_wallet_wrapped_native_token_transfer() {
         recipient
     );
     assert_eq!(raw_amount, 105_000_000);
+}
+
+#[cfg(unix)]
+#[test]
+fn address_format_applies_to_both_accounts_before_transfer_confirmation() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path();
+    let sender = advertised_dev_wallet_address(0);
+    let manifest = write_runtime_manifest(project, 0, &sender, None);
+    let (rpc_url, server) = spawn_chain_tip_rpc(42);
+    std::fs::write(project.join("thruput.toml"), format!(
+        "default_profile = 'default'\n[profile.default]\nrpc_url = '{rpc_url}'\ndefault_key = 'dev-0'\nruntime_manifest = '{}'\n", manifest.display()
+    )).unwrap();
+    let recipient = thruput_encoding::encode(&[0xab; 32]);
+    let mut command = thruput();
+    command
+        .args(["transfer", &recipient, "1", "--address-format", "strkey"])
+        .env("XDG_CONFIG_HOME", project.join("fixture-config"))
+        .current_dir(project);
+    let (child, mut terminal) = spawn_with_terminal(command);
+    let reader = terminal_output_reader(&terminal);
+    terminal.write_all(b"n\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = strip_terminal_styles(&reader.join().unwrap());
+    assert!(output.status.success(), "{text}");
+    server.join().unwrap();
+    let (review, _) = text
+        .split_once("Submit this transfer?")
+        .expect("missing transfer prompt");
+    for raw in [&sender, &recipient] {
+        let address = thruput_client::codec::parse_contract_address(raw).unwrap();
+        let strkey = thruput_signing::strkey::format_contract_address(&address);
+        assert!(
+            review.contains(&strkey) && !review.contains(raw),
+            "{review}"
+        );
+    }
 }
 
 #[test]

@@ -21,6 +21,9 @@ struct Cli {
 #[allow(clippy::struct_excessive_bools)]
 #[command(next_help_heading = "Global options")]
 struct GlobalArgs {
+    /// Display account and contract addresses in this format (human output only)
+    #[arg(long, global = true, value_enum)]
+    address_format: Option<crate::config::AddressFormat>,
     /// Suppress status messages
     #[arg(long, short, global = true)]
     quiet: bool,
@@ -1499,21 +1502,23 @@ enum ConfigCommand {
         #[arg(long)]
         project: bool,
     },
-    /// Set one typed field in a profile layer
+    /// Set a profile field or the global address format
     #[command(
-        long_about = "Set network, rpc-url, network-hash, default-key, or default-wallet on an \
-                      existing profile in one config layer. The profile must already exist in \
-                      that layer. Inside a project, pass --global or --project; outside a \
+        long_about = "Set address-format to base58 or strkey globally without --profile. \
+                      Or set network, rpc-url, network-hash, default-key, or default-wallet on \
+                      an existing profile in one config layer. The profile must already exist \
+                      in that layer. Inside a project, pass --global or --project; outside a \
                       project, omitted scope means global."
     )]
     Set {
-        /// Field to set: network, rpc-url, network-hash, default-key, or default-wallet
+        /// Field to set: address-format, network, rpc-url, network-hash, default-key, or
+        /// default-wallet
         field: String,
         /// New field value
         value: String,
-        /// Profile to update
+        /// Profile to update (required except for address-format)
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Update the global config layer
         #[arg(long)]
         global: bool,
@@ -1521,18 +1526,19 @@ enum ConfigCommand {
         #[arg(long)]
         project: bool,
     },
-    /// Remove one typed field from a profile layer
-    #[command(
-        long_about = "Remove network, rpc-url, network-hash, default-key, or default-wallet from \
-                      one config layer. Missing fields and missing target-layer profiles are \
-                      no-ops. Removing a project override may reveal the inherited global value."
-    )]
+    /// Remove a profile field or reset the global address format
+    #[command(long_about = "Reset address-format to base58 without --profile. \
+                      Or remove network, rpc-url, network-hash, default-key, or default-wallet \
+                      from one config layer. Missing fields and missing target-layer profiles \
+                      are no-ops. Removing a project override may reveal the inherited global \
+                      value.")]
     Unset {
-        /// Field to remove: network, rpc-url, network-hash, default-key, or default-wallet
+        /// Field to remove: address-format, network, rpc-url, network-hash, default-key, or
+        /// default-wallet
         field: String,
-        /// Profile to update
+        /// Profile to update (required except for address-format)
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Update the global config layer
         #[arg(long)]
         global: bool,
@@ -1624,15 +1630,30 @@ impl ConfigCommand {
                 profile,
                 global,
                 project,
-            } => {
-                crate::config_cmd::set(&cwd, &profile, &field, &value, global, project, cmd, print)
-            }
+            } => crate::config_cmd::set(
+                &cwd,
+                profile.as_deref(),
+                &field,
+                &value,
+                global,
+                project,
+                cmd,
+                print,
+            ),
             Self::Unset {
                 field,
                 profile,
                 global,
                 project,
-            } => crate::config_cmd::unset(&cwd, &profile, &field, global, project, cmd, print),
+            } => crate::config_cmd::unset(
+                &cwd,
+                profile.as_deref(),
+                &field,
+                global,
+                project,
+                cmd,
+                print,
+            ),
             Self::Use {
                 profile,
                 global,
@@ -2194,6 +2215,7 @@ pub fn main() {
     let cli = parse_cli(&bundle_identity);
     let ctx = Ctx {
         print: Print::new(cli.global.quiet, cli.global.json)
+            .with_address_format(cli.global.address_format)
             .with_no_ui(cli.global.no_ui)
             .with_non_interactive(cli.global.non_interactive)
             .with_command_trace(cli.global.show_cargo_commands),
@@ -2506,7 +2528,7 @@ mod tests {
                     global: false,
                     ..
                 }
-            } if profile == "devnet"
+            } if profile.as_deref() == Some("devnet")
         ));
 
         let unset = Cli::parse_from([

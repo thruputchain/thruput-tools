@@ -41,9 +41,12 @@ pub fn command_error_for_exec_status(status: &ReceiptExecution) -> Option<Comman
 pub(crate) fn decode_receipt_abort(
     receipt: &TransactionReceipt,
     metadata: Option<&CallMetadata>,
+    addresses: crate::codec::AddressFormatter,
 ) -> Option<Result<DecodedAbort, AbortDecodeError>> {
     match &receipt.execution {
-        ReceiptExecution::Abort { abort_data } => Some(decode_abort(&abort_data.0, metadata)),
+        ReceiptExecution::Abort { abort_data } => {
+            Some(decode_abort(&abort_data.0, metadata, addresses))
+        }
         _ => None,
     }
 }

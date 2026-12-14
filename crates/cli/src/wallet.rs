@@ -129,7 +129,7 @@ pub fn create(
                 print.detail("Name", &inputs.wallet_name);
                 print.detail("Key", &inputs.key_name);
                 print.detail("Profile", &inputs.profile.name);
-                print.detail("Address", &binding.address);
+                print.detail("Address", print.address_text(&binding.address));
                 print.detail("Account nonce", account.nonce);
                 print.detail("Funding", "Not requested; this only saves a local binding");
             },
@@ -141,7 +141,7 @@ pub fn create(
     }
     let mut funding_command = format!(
         "thruput airdrop {} --profile={}",
-        crate::terminal::render_shell_arg(&binding.address),
+        crate::terminal::render_shell_arg(&print.address_text(&binding.address)),
         crate::terminal::render_shell_arg(&inputs.profile.name)
     );
     if let Some(rpc_url) = overrides.rpc_url.as_deref() {
@@ -195,7 +195,7 @@ fn print_native_wallet(
         } else {
             "Saved native wallet. No funding was requested."
         });
-        print.detail("wallet", &binding.address);
+        print.detail("wallet", print.address_text(&binding.address));
         if let Some(nonce) = binding.account_nonce {
             print.detail("account nonce", nonce);
         }
@@ -336,7 +336,7 @@ pub fn list(profile: Option<&str>, cmd: &'static str, print: &Print) -> Result<(
                 } else {
                     wallet.name.clone()
                 },
-                wallet.address.clone(),
+                print.address_text(&wallet.address),
                 if wallet.owner_public_key.is_empty() {
                     "Not recorded".into()
                 } else {
@@ -354,7 +354,9 @@ pub fn list(profile: Option<&str>, cmd: &'static str, print: &Print) -> Result<(
             let marker = if wallet.is_default { "*" } else { " " };
             format!(
                 "{marker} {} {} owner {}",
-                wallet.name, wallet.address, wallet.owner_public_key
+                wallet.name,
+                print.address_text(&wallet.address),
+                wallet.owner_public_key
             )
         }),
     )
