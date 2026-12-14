@@ -505,7 +505,6 @@ pub(crate) fn save_native_wallet(
     start: &Path,
     profile_name: &str,
     name: &str,
-    key_name: &str,
     binding: &SavedWalletBinding,
 ) -> Result<bool, CliError> {
     crate::account_resolution::validate_saved_wallet_binding(name, binding)?;
@@ -539,34 +538,6 @@ pub(crate) fn save_native_wallet(
                 wallet_name: name.into(),
             });
         }
-        let effective_key = local
-            .default_key
-            .as_deref()
-            .or(inherited.default_key.as_deref())
-            .or_else(|| global.get("default_key").and_then(toml_edit::Item::as_str));
-        // Preserve the effective merged identity when adding another wallet for its owner.
-        let mut existing_wallets = inherited.wallets.clone();
-        existing_wallets.extend(local.wallets.clone());
-        let owner_matches: Vec<_> = existing_wallets
-            .iter()
-            .filter(|(_, wallet)| {
-                thruput_signing::strkey::parse_public_key(&wallet.owner_public_key).ok()
-                    == thruput_signing::strkey::parse_public_key(&binding.owner_public_key).ok()
-            })
-            .map(|(name, _)| name.as_str())
-            .collect();
-        let default_to_save = if local.default_wallet.is_none()
-            && inherited.default_wallet.is_none()
-            && effective_key == Some(key_name)
-        {
-            match owner_matches.as_slice() {
-                [] => Some(name),
-                [existing] => Some(*existing),
-                _ => None,
-            }
-        } else {
-            None
-        };
         let profile = document
             .entry("profile")
             .or_insert(toml_edit::table())
@@ -576,9 +547,6 @@ pub(crate) fn save_native_wallet(
             .or_insert(toml_edit::table())
             .as_table_mut()
             .ok_or_else(|| CliError::Other("profile entry must be a table".into()))?;
-        if let Some(default) = default_to_save {
-            profile.insert("default_wallet", toml_edit::value(default));
-        }
         let wallets = profile
             .entry("wallets")
             .or_insert(toml_edit::table())

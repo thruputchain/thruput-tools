@@ -625,18 +625,6 @@ pub enum CliError {
         /// Specific metadata lookup or validation failure.
         message: String,
     },
-    #[error(
-        "multiple wallets are saved for key `{key_name}` in profile `{profile}`: {wallet_names:?}"
-    )]
-    #[hint(
-        "set `default_wallet` in the selected profile or pass the command's explicit wallet option"
-    )]
-    #[details]
-    SavedWalletAmbiguous {
-        key_name: String,
-        profile: String,
-        wallet_names: Vec<String>,
-    },
     #[error("wallet `{wallet_name}` is not saved in profile `{profile}`")]
     #[hint("run `thruput wallet ls` and select a saved wallet name")]
     #[details]

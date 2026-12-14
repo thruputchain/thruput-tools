@@ -308,6 +308,10 @@ fn legacy_wallet_rejects_native_funding_options_without_rpc() {
         .unwrap();
     wallet.remove("account_nonce");
     wallet.remove("kind");
+    config["profile"]["default"]
+        .as_table_mut()
+        .unwrap()
+        .insert("default_wallet".into(), "owner".into());
     std::fs::write(path, toml::to_string(&config).unwrap()).unwrap();
     for args in [vec!["--fund", "5"], vec!["--init", "initialize"]] {
         let output = fixture.deploy(&args);

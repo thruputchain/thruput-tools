@@ -1,6 +1,7 @@
 use thruput_encoding::encode;
 use thruput_json_rpc_types::{NetworkHashText, runtime_manifest::BOOTSTRAP_ACCOUNT_ROLE_FAUCET};
 use thruput_signing::SchemeSigner;
+use thruput_signing::Signer as _;
 use thruput_xdr::types::PublicKey;
 
 use crate::{
@@ -134,7 +135,7 @@ pub(crate) fn resolve_sender_account(
             .map(|wallet| native_account_for_binding(name, wallet))
             .transpose()?
             .flatten(),
-        None => Some(default_native_account(&signer)),
+        None => Some(default_native_account(signer.public_key())),
     };
     Ok(ResolvedSenderAccount {
         native_account,
@@ -176,11 +177,11 @@ fn resolve_wallet_selection(
     selected_wallet: Option<&str>,
 ) -> Result<(Option<String>, thruput_xdr::types::ContractAddress), CliError> {
     let public_key = signer.public_key();
-    if let Some(wallet_name) = selected_wallet {
-        return resolve_selected_wallet(profile, key_name, &public_key, wallet_name)
-            .map(|address| (Some(wallet_name.to_owned()), address));
-    }
-    resolve_saved_wallet_for_public_key(profile, key_name, &public_key)
+    let Some(wallet_name) = selected_wallet else {
+        return Ok((None, default_native_account(public_key).address()));
+    };
+    resolve_selected_wallet(profile, key_name, &public_key, wallet_name)
+        .map(|address| (Some(wallet_name.to_owned()), address))
 }
 
 /// Validate a selected binding against the supplied key identity without loading a signer.
@@ -258,42 +259,9 @@ fn native_account_for_binding(
     }
 }
 
-fn default_native_account(signer: &impl thruput_signing::Signer) -> thruput_signing::PubkeyAccount {
-    thruput_signing::PubkeyAccount::new(signer.public_key(), 0)
-}
-
-fn resolve_saved_wallet_for_public_key(
-    profile: &ResolvedProfile,
-    key_name: &str,
-    expected_public_key: &PublicKey,
-) -> Result<(Option<String>, thruput_xdr::types::ContractAddress), CliError> {
-    let expected_owner = crate::keys::ed25519_public_key_bytes(expected_public_key);
-    let mut matches = Vec::new();
-    for (wallet_name, wallet) in &profile.wallets {
-        let owner_public_key = parse_owner_public_key(wallet_name, &wallet.owner_public_key)?;
-        if expected_owner.is_some_and(|expected| owner_public_key.as_slice() == expected.as_slice())
-        {
-            matches.push((wallet_name, wallet));
-        }
-    }
-    let [(_, wallet)] = matches.as_slice() else {
-        if matches.is_empty() {
-            return Ok((
-                None,
-                thruput_signing::PubkeyAccount::new(expected_public_key.clone(), 0).address(),
-            ));
-        }
-        return Err(CliError::SavedWalletAmbiguous {
-            key_name: key_name.to_string(),
-            profile: profile.name.clone(),
-            wallet_names: matches.iter().map(|(name, _)| (*name).clone()).collect(),
-        });
-    };
-
-    Ok((
-        Some(matches[0].0.clone()),
-        validate_saved_wallet_binding(matches[0].0, wallet)?.address,
-    ))
+/// The account a key sends from unless a saved wallet is selected.
+fn default_native_account(public_key: PublicKey) -> thruput_signing::PubkeyAccount {
+    thruput_signing::PubkeyAccount::new(public_key, 0)
 }
 
 fn parse_owner_public_key(key_name: &str, value: &str) -> Result<Vec<u8>, CliError> {
@@ -344,8 +312,7 @@ fn resolve_address_target_with_keys(
         None
     };
     if allow_key_names && let Some(public_key) = crate::keys::load_local_public_key(target)? {
-        return resolve_saved_wallet_for_public_key(profile, target, &public_key)
-            .map(|(_, address)| address);
+        return Ok(default_native_account(public_key).address());
     }
     if let Some(error) = literal_error {
         return Err(error);
@@ -373,9 +340,8 @@ pub(crate) fn resolve_address_target_or_default_wallet(
     let key_name = resolve_default_key_for_profile(profile)?.ok_or(CliError::MissingSigningKey)?;
     let public_key = crate::keys::load_local_public_key(&key_name)?
         .ok_or_else(|| CliError::KeyNotFound(key_name.clone()))?;
-    let (wallet_name, address) =
-        resolve_saved_wallet_for_public_key(profile, &key_name, &public_key)?;
-    Ok((wallet_name.unwrap_or(key_name), address))
+    let address = default_native_account(public_key).address();
+    Ok((key_name, address))
 }
 
 /// Resolve a contract alias or a base58 / typed `StrKey` address.
@@ -480,7 +446,6 @@ mod tests {
     use crate::config::SavedWalletBinding;
 
     use super::*;
-    use thruput_signing::Signer as _;
 
     #[test]
     fn saved_strkey_wallet_selects_the_matching_signer_and_rejects_another() {
@@ -498,12 +463,6 @@ mod tests {
         let profile = test_profile("alice", None, BTreeMap::from([("wallet".into(), binding)]));
         assert_eq!(
             resolve_wallet_selection(&profile, "alice", &signer, Some("wallet"))
-                .unwrap()
-                .1,
-            address
-        );
-        assert_eq!(
-            resolve_wallet_selection(&profile, "alice", &signer, None)
                 .unwrap()
                 .1,
             address
@@ -683,152 +642,62 @@ mod tests {
     }
 
     #[test]
-    fn non_dev_key_uses_saved_wallet_address() {
-        let signer = thruput_signing::derive_default_dev_account_signer(0);
-        let wallet_address = thruput_xdr::types::ContractAddress::from([0x80; 32]);
-        let mut wallets = BTreeMap::new();
-        wallets.insert(
-            "alice".into(),
-            SavedWalletBinding {
-                kind: crate::config::WalletKind::DevWallet,
-                account_nonce: None,
-                address: encode(wallet_address.as_ref()),
-                owner_public_key: encode(&signer.verifying_key_bytes()),
-            },
-        );
-        let profile = test_profile("alice", None, wallets);
-
-        let resolved = resolve_wallet_selection(&profile, "alice", &signer, None)
-            .expect("bug: saved wallet should resolve")
-            .1;
-
-        assert_eq!(resolved, wallet_address);
-    }
-
-    #[test]
-    fn non_dev_key_uses_unique_owner_matched_wallet_with_different_name() {
-        let signer = thruput_signing::derive_default_dev_account_signer(0);
-        let wallet_address = thruput_xdr::types::ContractAddress::from([0x81; 32]);
-        let mut wallets = BTreeMap::new();
-        wallets.insert(
-            "dev-default".into(),
-            SavedWalletBinding {
-                kind: crate::config::WalletKind::DevWallet,
-                account_nonce: None,
-                address: encode(wallet_address.as_ref()),
-                owner_public_key: encode(&signer.verifying_key_bytes()),
-            },
-        );
-        let profile = test_profile("default", None, wallets);
-
-        let resolved = resolve_wallet_selection(&profile, "default", &signer, None)
-            .expect("bug: unique owner-matched wallet should resolve")
-            .1;
-
-        assert_eq!(resolved, wallet_address);
-    }
-
-    #[test]
-    fn automatic_selection_rejects_unreadable_owner_even_with_a_valid_match() {
-        let signer = thruput_signing::derive_default_dev_account_signer(0);
-        let wallet_address = thruput_xdr::types::ContractAddress::from([0x84; 32]);
-        let mut wallets = BTreeMap::new();
-        wallets.insert(
-            "broken".into(),
-            SavedWalletBinding {
-                kind: crate::config::WalletKind::DevWallet,
-                account_nonce: None,
-                address: encode(&[0x85; 32]),
-                owner_public_key: "not-hex".into(),
-            },
-        );
-        wallets.insert(
-            "trading".into(),
-            SavedWalletBinding {
-                kind: crate::config::WalletKind::DevWallet,
-                account_nonce: None,
-                address: encode(wallet_address.as_ref()),
-                owner_public_key: encode(&signer.verifying_key_bytes()),
-            },
-        );
-        let profile = test_profile("alice", None, wallets);
-
-        let error = resolve_wallet_selection(&profile, "alice", &signer, None)
-            .expect_err("unreadable owner must not hide a potential matching wallet");
-        assert_eq!(error.code(), "saved_wallet_owner_public_key_invalid");
-        assert_eq!(error.details_json().unwrap()["keyName"], "broken");
-    }
-
-    #[test]
-    fn incompatible_saved_owner_cannot_fall_back_to_nonce_zero() {
+    fn saved_wallets_do_not_change_the_implicit_sender() {
         let signer = thruput_signing::derive_default_dev_account_signer(0);
         let owner = signer.verifying_key_bytes();
-        let native = thruput_signing::PubkeyAccount::from_public_key_bytes(owner, 17);
-        for (kind, account_nonce, address) in [
-            (
-                crate::config::WalletKind::DevWallet,
-                None,
-                thruput_xdr::types::ContractAddress::from([0x81; 32]),
-            ),
-            (
-                crate::config::WalletKind::Native,
-                Some(17),
-                native.address(),
-            ),
-        ] {
-            let binding = SavedWalletBinding {
+        let vanity = thruput_signing::PubkeyAccount::from_public_key_bytes(owner, 17);
+        let binding =
+            |kind, account_nonce, address: &[u8], owner_public_key: String| SavedWalletBinding {
                 kind,
                 account_nonce,
-                address: encode(address.as_ref()),
-                owner_public_key: encode(&owner),
+                address: encode(address),
+                owner_public_key,
             };
-            let mut profile =
-                test_profile("alice", None, BTreeMap::from([("trading".into(), binding)]));
-            assert_eq!(
-                resolve_wallet_selection(&profile, "alice", &signer, None)
-                    .unwrap()
-                    .1,
-                address
-            );
-            profile.wallets.get_mut("trading").unwrap().owner_public_key =
-                format!("0x{}", hex::encode(owner));
-            let error = resolve_wallet_selection(&profile, "alice", &signer, None)
-                .expect_err("incompatible saved owner must require configuration repair");
-            assert_eq!(error.code(), "saved_wallet_owner_public_key_invalid");
-            assert_eq!(error.details_json().unwrap()["keyName"], "trading");
-        }
-    }
+        let wallets = BTreeMap::from([
+            (
+                "alice".into(),
+                binding(
+                    crate::config::WalletKind::DevWallet,
+                    None,
+                    &[0x80; 32],
+                    encode(&owner),
+                ),
+            ),
+            (
+                "vanity".into(),
+                binding(
+                    crate::config::WalletKind::Native,
+                    Some(17),
+                    vanity.address().as_ref(),
+                    encode(&owner),
+                ),
+            ),
+            (
+                "broken".into(),
+                binding(
+                    crate::config::WalletKind::DevWallet,
+                    None,
+                    &[0x85; 32],
+                    "not-hex".into(),
+                ),
+            ),
+        ]);
+        let profile = test_profile("alice", None, wallets);
 
-    #[test]
-    fn non_dev_key_rejects_multiple_owner_matched_wallets() {
-        let signer = thruput_signing::derive_default_dev_account_signer(0);
-        let owner_public_key = encode(&signer.verifying_key_bytes());
-        let mut wallets = BTreeMap::new();
-        for (name, byte) in [("primary", 0x82), ("trading", 0x83)] {
-            wallets.insert(
-                name.into(),
-                SavedWalletBinding {
-                    kind: crate::config::WalletKind::DevWallet,
-                    account_nonce: None,
-                    address: encode(&[byte; 32]),
-                    owner_public_key: owner_public_key.clone(),
-                },
-            );
-        }
-        let profile = test_profile("default", None, wallets);
-
-        let error = resolve_wallet_selection(&profile, "default", &signer, None)
-            .expect_err("bug: multiple owner-matched wallets should be ambiguous");
-
-        assert_eq!(error.code(), "saved_wallet_ambiguous");
+        let (name, address) = resolve_wallet_selection(&profile, "alice", &signer, None).unwrap();
+        assert!(name.is_none());
         assert_eq!(
-            error.details_json().expect("details expected")["walletNames"],
-            serde_json::json!(["primary", "trading"])
+            address,
+            default_native_account(signer.public_key()).address()
+        );
+        assert_eq!(
+            resolve_wallet_selection(&profile, "alice", &signer, Some("vanity")).unwrap(),
+            (Some("vanity".into()), vanity.address())
         );
     }
 
     #[test]
-    fn selected_wallet_disambiguates_owner_matched_wallets() {
+    fn selected_wallet_picks_one_of_several_wallets_of_a_key() {
         let signer = thruput_signing::derive_default_dev_account_signer(0);
         let owner_public_key = encode(&signer.verifying_key_bytes());
         let mut wallets = BTreeMap::new();
@@ -854,7 +723,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_default_wallet_disambiguates_owner_matched_wallets() {
+    fn profile_default_wallet_picks_one_of_several_wallets_of_a_key() {
         let signer = thruput_signing::derive_default_dev_account_signer(0);
         let owner_public_key = encode(&signer.verifying_key_bytes());
         let mut wallets = BTreeMap::new();
@@ -878,7 +747,7 @@ mod tests {
             &signer,
             profile.default_wallet.as_deref(),
         )
-        .expect("bug: profile default wallet should resolve ambiguity")
+        .expect("bug: profile default wallet should resolve")
         .1;
 
         assert_eq!(address.as_ref(), &[0x82; 32]);
@@ -927,7 +796,10 @@ mod tests {
         let profile = test_profile("alice", None, BTreeMap::default());
         let (name, address) = resolve_wallet_selection(&profile, "alice", &signer, None).unwrap();
         assert!(name.is_none());
-        assert_eq!(address, default_native_account(&signer).address());
+        assert_eq!(
+            address,
+            default_native_account(signer.public_key()).address()
+        );
     }
 
     #[test]
@@ -996,9 +868,6 @@ mod tests {
             BTreeMap::from([("alice".into(), invalid.clone())]),
         );
         assert!(resolve_selected_wallet(&profile, "alice", &signer.public_key(), "alice").is_err());
-        assert!(
-            resolve_saved_wallet_for_public_key(&profile, "alice", &signer.public_key()).is_err()
-        );
         assert!(resolve_address_target(&profile, "alice").is_err());
         invalid.kind = crate::config::WalletKind::DevWallet;
         assert!(validate_saved_wallet_binding("alice", &invalid).is_err());
@@ -1037,28 +906,6 @@ mod tests {
     }
 
     #[test]
-    fn non_dev_key_ignores_wallet_owned_by_another_key() {
-        let signer = thruput_signing::derive_default_dev_account_signer(0);
-        let other = thruput_signing::derive_default_dev_account_signer(1);
-        let wallet_address = thruput_xdr::types::ContractAddress::from([0x41; 32]);
-        let mut profile = test_profile("alice", None, BTreeMap::new());
-        profile.wallets.insert(
-            "alice".into(),
-            SavedWalletBinding {
-                kind: crate::config::WalletKind::DevWallet,
-                account_nonce: None,
-                address: encode(wallet_address.as_ref()),
-                owner_public_key: encode(&other.verifying_key_bytes()),
-            },
-        );
-
-        let (name, address) = resolve_wallet_selection(&profile, "alice", &signer, None).unwrap();
-        assert!(name.is_none());
-        assert_eq!(address, default_native_account(&signer).address());
-        assert_ne!(address, wallet_address);
-    }
-
-    #[test]
     fn selected_wallet_rejects_invalid_owner_public_key() {
         let signer = thruput_signing::derive_default_dev_account_signer(0);
         let wallet_address = thruput_xdr::types::ContractAddress::from([0x41; 32]);
@@ -1087,32 +934,13 @@ mod tests {
     }
 
     #[test]
-    fn automatic_selection_rejects_malformed_owner_public_key() {
-        let signer = thruput_signing::derive_default_dev_account_signer(0);
-        let wallet_address = thruput_xdr::types::ContractAddress::from([0x41; 32]);
-        let mut profile = test_profile("alice", None, BTreeMap::new());
-        profile.wallets.insert(
-            "alice".into(),
-            SavedWalletBinding {
-                kind: crate::config::WalletKind::DevWallet,
-                account_nonce: None,
-                address: encode(wallet_address.as_ref()),
-                owner_public_key: String::new(),
-            },
-        );
-
-        let error = resolve_wallet_selection(&profile, "alice", &signer, None)
-            .expect_err("unreadable owner must not select a different sender");
-        assert_eq!(error.code(), "saved_wallet_owner_public_key_invalid");
-    }
-
-    #[test]
     fn local_bootstrap_account_resolves_public_faucet() {
         let temp = tempfile::TempDir::new().expect("bug: tempdir should be created");
         let manifest_path = temp.path().join("runtime-manifest.json");
-        let faucet_wallet =
-            default_native_account(&thruput_signing::derive_default_dev_account_signer(0))
-                .address();
+        let faucet_wallet = default_native_account(
+            thruput_signing::derive_default_dev_account_signer(0).public_key(),
+        )
+        .address();
         write_test_runtime_manifest_with_accounts(&manifest_path, &[(0, "faucet", faucet_wallet)]);
         let profile = profile_with_manifest(Some(manifest_path));
 

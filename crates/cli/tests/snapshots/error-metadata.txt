@@ -412,11 +412,6 @@ LocalRuntimeUnavailable
   code: local_runtime_unavailable
   hint text: use a current local runtime manifest; start a fresh node if local state uses an unsupported schema
 
-SavedWalletAmbiguous
-  code: saved_wallet_ambiguous
-  hint text: set `default_wallet` in the selected profile or pass the command's explicit wallet option
-  details: keyName, profile, walletNames
-
 SavedWalletNotFound
   code: saved_wallet_not_found
   hint text: run `thruput wallet ls` and select a saved wallet name
