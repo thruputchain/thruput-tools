@@ -1,0 +1,6 @@
+[workspaces]
+include = ["."]
+ignore = ["crates/testkit/tests/fixtures/contracts"]
+
+[npm]
+ignore = ["crates/faucet/web", "scripts/scaffold-app"]
