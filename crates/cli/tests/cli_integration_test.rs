@@ -12022,6 +12022,8 @@ fn tx_show_json_returns_committed_status_and_matching_receipt() {
     let output = thruput()
         .args([
             "--json",
+            "--address-format",
+            "strkey",
             "tx",
             "show",
             &hash,
@@ -12164,7 +12166,15 @@ fn tx_show_human_output_includes_raw_committed_receipt_data() {
     );
 
     let output = thruput()
-        .args(["tx", "show", &hash, "--rpc-url", &rpc_url])
+        .args([
+            "tx",
+            "show",
+            &hash,
+            "--rpc-url",
+            &rpc_url,
+            "--address-format",
+            "strkey",
+        ])
         .current_dir(tmp.path())
         .output()
         .unwrap();
@@ -12177,7 +12187,9 @@ fn tx_show_human_output_includes_raw_committed_receipt_data() {
     assert!(stderr.contains(&format!("hash: {hash}")));
     assert!(stderr.contains("receipt block height: 43"));
     assert!(stderr.contains(r#""result":"abort""#));
-    assert!(stderr.contains(r#"event: {"address""#));
+    let emitter = thruput_signing::strkey::format_contract_address(&[0x11; 32].into());
+    assert!(stderr.contains(&format!(r#"event: {{"address":"{emitter}""#)));
+    assert!(stderr.contains(r#""data":"0xaabb""#));
     assert!(stderr.contains("abort data: 0xeeff"));
     assert!(!stderr.contains("return data:"));
 }

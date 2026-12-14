@@ -160,8 +160,9 @@ pub(crate) fn print_receipt_data(
     print: &Print,
 ) {
     for event in &receipt.events {
-        if let Ok(event) = serde_json::to_string(event) {
-            print.detail("event", terminal_safe(&event));
+        if let Ok(mut display) = serde_json::to_value(event) {
+            display["address"] = print.address(&event.address.0).into();
+            print.detail("event", terminal_safe(&display.to_string()));
         }
     }
     print_failed_receipt_data(receipt, decoded_abort, print);
