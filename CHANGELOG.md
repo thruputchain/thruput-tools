@@ -14,8 +14,10 @@ HTTPS connections from the tools offer the hybrid post-quantum key exchange
   built later in the same process, offered only classical groups.
 - An application that embeds `thruput-json-rpc-client` calls
   `thruput_json_rpc_client::install_crypto_provider()` before building its
-  first HTTPS transport to get the same behavior. A provider the application
-  installed itself is left in place.
+  first HTTPS transport to get the same behavior. The call returns an error if
+  a provider that prefers a classical group is already installed, as it is
+  once an HTTPS transport has been built. A provider the application installed
+  itself is kept if it prefers a post-quantum group.
 - The OTLP trace exporter in `hog-gateway` and `thruput-faucet` uses aws-lc-rs
   instead of *ring* for `https` collector endpoints.
 - Tools build with `rustls` 0.23.48, whose aws-lc-rs provider prefers

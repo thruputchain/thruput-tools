@@ -8,13 +8,13 @@
 //! so TLS connections offer post-quantum key exchange.
 //!
 //! ```no_run
-//! use thruput_json_rpc_client::{DecodedResponse, HttpClientBuilder, NativeClient, NativeClientError};
+//! use thruput_json_rpc_client::{DecodedResponse, HttpClientBuilder, NativeClient};
 //! use thruput_json_rpc_client::types::{requests::EmptyRequest, responses::ChainTip};
 //!
-//! async fn chain_tip() -> Result<DecodedResponse<ChainTip>, NativeClientError> {
-//!     thruput_json_rpc_client::install_crypto_provider();
+//! async fn chain_tip() -> Result<DecodedResponse<ChainTip>, Box<dyn std::error::Error>> {
+//!     thruput_json_rpc_client::install_crypto_provider()?;
 //!     let http = HttpClientBuilder::default().build("http://127.0.0.1:4646")?;
-//!     NativeClient::new(http).get_chain_tip(EmptyRequest {}).await
+//!     Ok(NativeClient::new(http).get_chain_tip(EmptyRequest {}).await?)
 //! }
 //! ```
 
@@ -31,21 +31,55 @@ pub use native::receipt::{
     ReceiptSource, poll_receipt,
 };
 
-/// Make aws-lc-rs the process's default TLS provider, unless one is already
-/// installed.
+/// Make aws-lc-rs the process TLS provider, so HTTPS connections offer
+/// post-quantum key exchange first.
 ///
 /// Call this before building the first HTTPS client in a process: at the top
-/// of `main`, or in a library just before [`HttpClientBuilder::build`]. It is
-/// cheap and safe to call repeatedly.
+/// of `main`, or in a library just before [`HttpClientBuilder::build`]. Without
+/// it, an HTTPS [`HttpClient`] installs *ring*, which offers only classical
+/// groups, for every client the process builds afterwards.
 ///
-/// Building an HTTPS [`HttpClient`] installs *ring* as the process default when
-/// none is set, and `reqwest` and `tonic` clients built afterwards use whatever
-/// is installed. *ring* has no post-quantum key exchange, so without this call
-/// those connections offer only classical groups. aws-lc-rs offers
-/// `X25519MLKEM768` first.
+/// Calling it again is cheap. A provider installed earlier is kept if it
+/// already prefers a post-quantum group.
 ///
-/// A provider the embedding application installed earlier is left in place.
-pub fn install_crypto_provider() {
-    // An error means a provider is already installed, which is the caller's choice.
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+/// # Errors
+///
+/// A provider installed earlier prefers a classical group. The process
+/// provider is set once, so no later call can correct it.
+pub fn install_crypto_provider() -> Result<(), CryptoProviderError> {
+    if rustls::crypto::aws_lc_rs::default_provider()
+        .install_default()
+        .is_ok()
+    {
+        return Ok(());
+    }
+    let preferred = rustls::crypto::CryptoProvider::get_default()
+        .and_then(|provider| provider.kx_groups.first())
+        .map(|group| group.name());
+    match preferred {
+        Some(group) if is_post_quantum(group) => Ok(()),
+        Some(group) => Err(CryptoProviderError {
+            preferred: format!("{group:?}"),
+        }),
+        None => Err(CryptoProviderError {
+            preferred: "no".to_owned(),
+        }),
+    }
+}
+
+/// ML-KEM and its hybrids, by IANA code point: a rustls release names only the
+/// groups it knew when it shipped.
+fn is_post_quantum(group: rustls::NamedGroup) -> bool {
+    matches!(u16::from(group), 0x0200..=0x0202 | 0x11eb..=0x11ed)
+}
+
+/// The process TLS provider was installed before [`install_crypto_provider`]
+/// ran and does not prefer post-quantum key exchange.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the process TLS provider prefers {preferred} key exchange, which is not post-quantum; \
+     call install_crypto_provider before building any HTTPS client"
+)]
+pub struct CryptoProviderError {
+    preferred: String,
 }

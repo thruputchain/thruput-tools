@@ -209,7 +209,8 @@ impl Network {
     /// retain its explicit bootstrap faucet adapter.
     pub(crate) async fn connect(rpc_url: &str, manifest: &RuntimeManifest) -> Result<Self> {
         // A test process has no `main` of ours to do this first.
-        thruput_json_rpc_client::install_crypto_provider();
+        thruput_json_rpc_client::install_crypto_provider()
+            .map_err(|e| TestkitError::rpc("connect", e))?;
         let transport = HttpClientBuilder::default()
             .build(rpc_url)
             .map_err(|e| TestkitError::rpc("connect", e))?;

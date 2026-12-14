@@ -5,7 +5,7 @@ use thruput_json_rpc_client::{HttpClientBuilder, install_crypto_provider};
 
 #[tokio::test]
 async fn https_transport_keeps_post_quantum_key_exchange() {
-    install_crypto_provider();
+    install_crypto_provider().expect("no provider is installed yet");
 
     // Building an HTTPS transport installs ring when no provider is set, which
     // would leave only classical groups. Nothing connects here.
@@ -22,7 +22,7 @@ async fn https_transport_keeps_post_quantum_key_exchange() {
     );
 
     // Idempotent, and it never replaces an installed provider.
-    install_crypto_provider();
+    install_crypto_provider().expect("the installed provider prefers a post-quantum group");
     let again = CryptoProvider::get_default().expect("a provider is installed");
     assert!(std::sync::Arc::ptr_eq(provider, again));
 }
