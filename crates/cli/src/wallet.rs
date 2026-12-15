@@ -139,13 +139,7 @@ pub fn create(
             print.cancelled();
             return Ok(());
         }
-        created = save_native_wallet(
-            &cwd,
-            &inputs.profile.name,
-            &inputs.wallet_name,
-            &inputs.key_name,
-            &binding,
-        )?;
+        created = save_native_wallet(&cwd, &inputs.profile.name, &inputs.wallet_name, &binding)?;
     }
     let mut funding_command = format!(
         "thruput airdrop {} --profile={}",

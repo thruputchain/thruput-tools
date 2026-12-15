@@ -1447,13 +1447,13 @@ enum ConfigCommand {
     },
     /// Set one typed field in a profile layer
     #[command(
-        long_about = "Set network, rpc-url, network-hash, or default-key on an existing \
-                      profile in one config layer. The profile must already exist in that layer. \
-                      Inside a project, pass --global or --project; outside a project, omitted \
-                      scope means global."
+        long_about = "Set network, rpc-url, network-hash, default-key, or default-wallet on an \
+                      existing profile in one config layer. The profile must already exist in \
+                      that layer. Inside a project, pass --global or --project; outside a \
+                      project, omitted scope means global."
     )]
     Set {
-        /// Field to set: network, rpc-url, network-hash, or default-key
+        /// Field to set: network, rpc-url, network-hash, default-key, or default-wallet
         field: String,
         /// New field value
         value: String,
@@ -1469,12 +1469,12 @@ enum ConfigCommand {
     },
     /// Remove one typed field from a profile layer
     #[command(
-        long_about = "Remove network, rpc-url, network-hash, or default-key from one config \
-                      layer. Missing fields and missing target-layer profiles are no-ops. Removing \
-                      a project override may reveal the inherited global value."
+        long_about = "Remove network, rpc-url, network-hash, default-key, or default-wallet from \
+                      one config layer. Missing fields and missing target-layer profiles are \
+                      no-ops. Removing a project override may reveal the inherited global value."
     )]
     Unset {
-        /// Field to remove: network, rpc-url, network-hash, or default-key
+        /// Field to remove: network, rpc-url, network-hash, default-key, or default-wallet
         field: String,
         /// Profile to update
         #[arg(long)]

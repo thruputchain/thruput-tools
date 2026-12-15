@@ -22,6 +22,27 @@ HTTPS connections from the tools offer the hybrid post-quantum key exchange
 - Tools build with `rustls` 0.23.48, whose aws-lc-rs provider prefers
   post-quantum key exchange whatever crate features are enabled.
 
+### The default sender is the nonce-zero account
+
+**Breaking:** with no default wallet selected, `transfer`, `call` and `deploy`
+send from the key's nonce-zero native account. Saved wallets no longer change
+the sender.
+
+- Before, a key that owned exactly one saved wallet sent from that wallet, and
+  a key that owned several failed with `saved_wallet_ambiguous`. That error
+  code is removed.
+- `wallet create` no longer sets `default_wallet`. To send from a saved wallet,
+  run `thruput wallet use <NAME>` or pass the command's wallet option. This
+  includes a profile that relied on one saved wallet, such as an untyped legacy
+  binding.
+- A key name as an address target, as in `thruput airdrop alice`, means the
+  key's nonce-zero account unless a saved wallet or contract alias has that
+  name.
+- `thruput config unset default-wallet --profile <NAME>` clears the selection,
+  and `config set` accepts `default-wallet` too. Inside a project, add
+  `--project` or `--global`. A project profile inherits the global value, so
+  clear both layers if both set it.
+
 ## 0.49.1
 
 ### TypeScript bindings for generic types

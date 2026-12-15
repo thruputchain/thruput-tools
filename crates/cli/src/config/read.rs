@@ -22,6 +22,7 @@ pub enum ConfigField {
     RpcUrl,
     NetworkHash,
     DefaultKey,
+    DefaultWallet,
 }
 
 impl ConfigField {
@@ -44,7 +45,7 @@ impl ConfigField {
                 parse_network_hash(value)
                     .map(|hash| ConfigFieldValue::String(hash.as_ref().to_owned()))
             }
-            Self::DefaultKey => {
+            Self::DefaultKey | Self::DefaultWallet => {
                 let value = value.trim();
                 if value.is_empty() {
                     return Err(invalid_field(self, "value cannot be empty"));
@@ -74,6 +75,7 @@ impl std::fmt::Display for ConfigField {
             Self::RpcUrl => "rpc-url",
             Self::NetworkHash => "network-hash",
             Self::DefaultKey => "default-key",
+            Self::DefaultWallet => "default-wallet",
         })
     }
 }
@@ -87,6 +89,7 @@ impl FromStr for ConfigField {
             "rpc-url" => Ok(Self::RpcUrl),
             "network-hash" => Ok(Self::NetworkHash),
             "default-key" => Ok(Self::DefaultKey),
+            "default-wallet" => Ok(Self::DefaultWallet),
             _ => Err(CliError::ConfigFieldUnsupported(value.trim().to_owned())),
         }
     }

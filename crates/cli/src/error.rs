@@ -217,7 +217,7 @@ pub enum CliError {
     #[hint("use a non-empty profile name without control characters")]
     ProfileNameInvalid(&'static str),
     #[error("unsupported config field `{0}`")]
-    #[hint("supported fields: network, rpc-url, network-hash, default-key")]
+    #[hint("supported fields: network, rpc-url, network-hash, default-key, default-wallet")]
     ConfigFieldUnsupported(String),
     #[error("invalid value for config field `{field}`: {message}")]
     #[hint(
@@ -624,18 +624,6 @@ pub enum CliError {
         key_name: String,
         /// Specific metadata lookup or validation failure.
         message: String,
-    },
-    #[error(
-        "multiple wallets are saved for key `{key_name}` in profile `{profile}`: {wallet_names:?}"
-    )]
-    #[hint(
-        "set `default_wallet` in the selected profile or pass the command's explicit wallet option"
-    )]
-    #[details]
-    SavedWalletAmbiguous {
-        key_name: String,
-        profile: String,
-        wallet_names: Vec<String>,
     },
     #[error("wallet `{wallet_name}` is not saved in profile `{profile}`")]
     #[hint("run `thruput wallet ls` and select a saved wallet name")]

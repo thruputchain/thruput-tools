@@ -644,6 +644,7 @@ fn field_key(field: ConfigField) -> &'static str {
         ConfigField::RpcUrl => "rpc_url",
         ConfigField::NetworkHash => "network_hash",
         ConfigField::DefaultKey => "default_key",
+        ConfigField::DefaultWallet => "default_wallet",
     }
 }
 

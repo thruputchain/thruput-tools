@@ -376,6 +376,10 @@ fn merged_field(
             profile.values.default_key.clone()?,
             profile.sources.default_key.as_ref()?,
         ),
+        ConfigField::DefaultWallet => (
+            profile.values.default_wallet.clone()?,
+            profile.sources.default_wallet.as_ref()?,
+        ),
     };
     Some((value, source.kind))
 }

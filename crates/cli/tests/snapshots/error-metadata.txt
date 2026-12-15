@@ -127,7 +127,7 @@ ProfileNameInvalid
 
 ConfigFieldUnsupported
   code: config_field_unsupported
-  hint text: supported fields: network, rpc-url, network-hash, default-key
+  hint text: supported fields: network, rpc-url, network-hash, default-key, default-wallet
 
 ConfigValueInvalid
   code: config_value_invalid
@@ -411,11 +411,6 @@ LocalFundingUnresolved
 LocalRuntimeUnavailable
   code: local_runtime_unavailable
   hint text: use a current local runtime manifest; start a fresh node if local state uses an unsupported schema
-
-SavedWalletAmbiguous
-  code: saved_wallet_ambiguous
-  hint text: set `default_wallet` in the selected profile or pass the command's explicit wallet option
-  details: keyName, profile, walletNames
 
 SavedWalletNotFound
   code: saved_wallet_not_found

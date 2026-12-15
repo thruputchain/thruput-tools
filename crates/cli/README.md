@@ -506,13 +506,27 @@ a private signer. Older keyfiles without that metadata derive it from the stored
 keypair. Keep public metadata consistent with the signing key: transaction
 commands still load the signer and reject a selected wallet with a different owner.
 
-An ordinary key with no saved wallet automatically uses its nonce-zero native
-account for calls, transfers and deployments. Saving it with `wallet create` is
-optional. Saved wallet selection and ownership checks still take precedence.
+With no default wallet selected, a key uses its nonce-zero native account for
+calls, transfers and deployments. Saved wallets do not change this. To send
+from a saved wallet, select it with `wallet use` or pass the command's wallet
+option. A key name as an address target also means the nonce-zero account,
+unless a saved wallet or contract alias has that name.
 
-Repeat creation of the identical binding leaves it and the default selection
-unchanged. An existing name for a different account is rejected. Existing
-untyped wallet bindings retain their legacy identities and transaction format.
+To send from the nonce-zero account again, clear the selection:
+
+```bash
+thruput config unset default-wallet --profile local             # outside a project
+thruput config unset default-wallet --profile local --project   # inside a project
+thruput config unset default-wallet --profile local --global
+```
+
+A project profile inherits `default_wallet` from the global profile of the same
+name. If both layers set it, clear both.
+
+`wallet create` does not change the default wallet. Repeat creation of the
+identical binding leaves it unchanged. An existing name for a different account
+is rejected. Existing untyped wallet bindings retain their legacy identities and
+transaction format.
 New local nodes use ordinary stored signing keys. Old local state requires its
 previous runtime and tooling.
 
@@ -1198,7 +1212,8 @@ thruput config unset default-key --profile staging --global
 thruput config use staging --global
 ```
 
-Editable fields are `network`, `rpc-url`, `network-hash`, and `default-key`.
+Editable fields are `network`, `rpc-url`, `network-hash`, `default-key`, and
+`default-wallet`.
 `config new` creates a profile; `config set` updates a profile that already
 exists in the selected layer. `config unset` removes only the selected layer's
 field, so removing a project override may reveal an inherited global value.
