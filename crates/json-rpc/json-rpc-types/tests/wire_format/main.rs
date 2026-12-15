@@ -61,7 +61,7 @@ fn test_consensus_value() -> ConsensusValue {
             txs_hash: TxsHash::new(XdrHash::from([3; 32])),
             storage_hash: StorageShortHash::new(XdrHash::from([4; 32])),
             events_hash: EventsHash::new(XdrHash::from([5; 32])),
-            outbound_hash: XdrHash::from([5; 32]).into(),
+            outbound_hash: XdrHash::from([9; 32]).into(),
         },
         proposal_txs_hash: ProposalTxsHash::new(XdrHash::from([6; 32])),
         upgrades: VecM(vec![BytesM(vec![0xaa, 0xbb])]),
@@ -533,11 +533,11 @@ fn consensus_value_hash_has_stable_golden_vector() {
         .expect("bug: valid consensus value should hash");
     assert_eq!(
         hex::encode(hash.0.as_ref()),
-        "77027501d110d5b4b92b76f64f3953f3f7a41f1280e31ae7de433e3f9677f9b0"
+        "217dbb9f43358d9d5443e91b4fc2c3873afa4e490549c119e00755da1a090669"
     );
     assert_eq!(
         serde_json::to_value(hash).unwrap(),
-        "91Zgy2dZ6Gv3z68UQaQGVLDyQSnFudJNFRgpYvR8u4kw"
+        "3Fjes9nKTjf2maYfYw2iprqdEqsbhb1UKaErvnVuiFxL"
     );
 }
 

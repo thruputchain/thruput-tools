@@ -1,4 +1,5 @@
 use serde_json::json;
+use thruput_json_rpc_types::TimePoint;
 use thruput_json_rpc_types::requests::{
     BlockDriverMode, IncreaseTimeRequest, MAX_PRODUCE_BLOCKS, ProduceBlockRequest,
     ProduceBlocksRequest, SetBlockDriverRequest, SetBlockTimeStepRequest,
@@ -16,7 +17,7 @@ fn produce_block_accepts_an_omitted_or_decimal_timepoint() {
     let pinned: ProduceBlockRequest =
         serde_json::from_value(json!({"blockTimepoint": "1760000000000000000"})).unwrap();
     assert_eq!(
-        pinned.block_timepoint.map(|time| time.as_unix_nanos()),
+        pinned.block_timepoint.map(TimePoint::as_unix_nanos),
         Some(1_760_000_000_000_000_000)
     );
     assert_eq!(
