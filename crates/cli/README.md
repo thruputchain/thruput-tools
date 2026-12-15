@@ -509,7 +509,8 @@ commands still load the signer and reject a selected wallet with a different own
 With no default wallet selected, a key uses its nonce-zero native account for
 calls, transfers and deployments. Saved wallets do not change this. To send
 from a saved wallet, select it with `wallet use` or pass the command's wallet
-option. A key name as an address target also means the nonce-zero account,
+option. To send from the nonce-zero account again, run
+`thruput config unset default-wallet --profile <NAME>`. A key name as an address target also means the nonce-zero account,
 unless a saved wallet or contract alias has that name.
 
 `wallet create` does not change the default wallet. Repeat creation of the
@@ -1201,7 +1202,8 @@ thruput config unset default-key --profile staging --global
 thruput config use staging --global
 ```
 
-Editable fields are `network`, `rpc-url`, `network-hash`, and `default-key`.
+Editable fields are `network`, `rpc-url`, `network-hash`, `default-key`, and
+`default-wallet`.
 `config new` creates a profile; `config set` updates a profile that already
 exists in the selected layer. `config unset` removes only the selected layer's
 field, so removing a project override may reveal an inherited global value.

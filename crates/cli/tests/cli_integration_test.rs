@@ -6983,6 +6983,52 @@ fn wallet_create_respects_inherited_binding_and_selection() {
 }
 
 #[test]
+fn config_unset_and_set_edit_the_default_wallet_selection() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    assert!(
+        create_empty_wallet(&project, &config, &["--name", "trading"])
+            .status
+            .success()
+    );
+    let run = |args: &[&str]| {
+        let output = thruput()
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let default_wallet = || {
+        let doc: toml::Value =
+            toml::from_str(&std::fs::read_to_string(project.join("thruput.toml")).unwrap())
+                .unwrap();
+        doc["profile"]["default"]
+            .get("default_wallet")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    };
+    let scope = ["--profile", "default", "--project"];
+
+    run(&["wallet", "use", "trading"]);
+    assert_eq!(default_wallet().as_deref(), Some("trading"));
+
+    let stderr = run(&[&["config", "unset", "default-wallet"], &scope[..]].concat());
+    assert!(stderr.contains("Unset `default-wallet` in profile `default`"));
+    assert_eq!(default_wallet(), None);
+    let doc = std::fs::read_to_string(project.join("thruput.toml")).unwrap();
+    assert!(doc.contains("[profile.default.wallets.trading]"));
+
+    run(&[&["config", "set", "default-wallet", "trading"], &scope[..]].concat());
+    assert_eq!(default_wallet().as_deref(), Some("trading"));
+}
+
+#[test]
 fn wallet_create_selects_no_default_wallet_or_key_when_adding_another_account() {
     for legacy_wallet in [false, true] {
         let (_tmp, project, config) = empty_wallet_fixture();

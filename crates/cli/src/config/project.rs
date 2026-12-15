@@ -511,13 +511,14 @@ pub(crate) fn save_native_wallet(
     let path = profile_write_path(start)?;
     let global_path = config_file_path()?;
     let mut inserted = false;
-    let mut save = |document: &mut toml_edit::DocumentMut, global: &toml_edit::DocumentMut| {
+    let mut save = |document: &mut toml_edit::DocumentMut,
+                    global: Option<&toml_edit::DocumentMut>| {
         let local = profile_from_document(document, profile_name)?.unwrap_or_default();
-        let inherited = if path == global_path {
-            ProjectProfile::default()
-        } else {
-            profile_from_document(global, profile_name)?.unwrap_or_default()
-        };
+        let inherited = global
+            .map(|global| profile_from_document(global, profile_name))
+            .transpose()?
+            .flatten()
+            .unwrap_or_default();
         if let Some(existing) = local
             .wallets
             .get(name)
@@ -557,16 +558,13 @@ pub(crate) fn save_native_wallet(
         Ok(())
     };
     if path == global_path {
-        transact_profile_document(&path, |doc| {
-            let global = doc.clone();
-            save(doc, &global)
-        })?;
+        transact_profile_document(&path, |document| save(document, None))?;
     } else {
         transact_document_with_peer(
             &path,
             ConfigFileKind::Project,
             &global_path,
-            save,
+            |document, global| save(document, Some(global)),
             |_, _| Ok(()),
         )?;
     }
