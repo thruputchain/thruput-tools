@@ -28,12 +28,13 @@ impl<S, C: ChainPlane, R> NativeTransactionService<S, C, R> {
         // A transaction can only be included at heights strictly above the
         // current tip, so `expiry <= tip` can never commit.
         if let Some(tip_height) = tip.as_ref().map(|tip| tip.height)
-            && *tx.block_expiry_height <= tip_height
+            && tx.block_expiry_height.as_blocks() <= tip_height
         {
             return Err(RpcServerError::TxRejected(format!(
                 "transaction expired: blockExpiryHeight {} is not past chain tip {}; \
                      re-sign with a later expiry height",
-                *tx.block_expiry_height, tip_height
+                tx.block_expiry_height.as_blocks(),
+                tip_height
             )));
         }
         Ok(tx)
@@ -103,7 +104,7 @@ impl<S, C, R: NativeTransactionReadPlane> NativeTransactionService<S, C, R> {
                 ref block_height,
                 ref transaction_xdr,
             }) if *transaction_hash != request.transaction_hash
-                || **block_height < 0
+                || block_height.as_blocks() < 0
                 || transaction_xdr.0.len() > out::MAX_TRANSACTION_INPUT_BYTES =>
             {
                 Err(read_error(crate::native::transaction::invalid_receipt()))
@@ -126,7 +127,9 @@ impl<S, C, R: NativeTransactionReadPlane> NativeTransactionService<S, C, R> {
         let result =
             within_native_read_deadline(context, self.read.native_receipt(context, hash)).await;
         match result {
-            Ok(Some(receipt)) if receipt.transaction_hash != hash || *receipt.block_height < 0 => {
+            Ok(Some(receipt))
+                if receipt.transaction_hash != hash || receipt.block_height.as_blocks() < 0 =>
+            {
                 Err(read_error(crate::native::transaction::invalid_receipt()))
             }
             Ok(receipt) => Ok(receipt),
@@ -134,7 +137,7 @@ impl<S, C, R: NativeTransactionReadPlane> NativeTransactionService<S, C, R> {
                 if error
                     .observation
                     .as_ref()
-                    .is_some_and(|o| o.transaction_hash != hash || *o.block_height < 0)
+                    .is_some_and(|o| o.transaction_hash != hash || o.block_height.as_blocks() < 0)
                 {
                     error = crate::native::transaction::invalid_receipt();
                 }
@@ -155,7 +158,9 @@ impl<S, C, R: NativeTransactionReadPlane> NativeTransactionService<S, C, R> {
         )
         .await;
         match result {
-            Ok(out::TransactionStatus::Committed { ref block_height }) if **block_height < 0 => {
+            Ok(out::TransactionStatus::Committed { ref block_height })
+                if block_height.as_blocks() < 0 =>
+            {
                 Err(read_error(
                     RpcServerError::invalid_data(
                         BackendDataInvalidReason::InconsistentResult,
@@ -167,7 +172,7 @@ impl<S, C, R: NativeTransactionReadPlane> NativeTransactionService<S, C, R> {
             Ok(out::TransactionStatus::RecentFailure {
                 ref attempt_block_height,
                 ..
-            }) if **attempt_block_height < 0 => Err(read_error(
+            }) if attempt_block_height.as_blocks() < 0 => Err(read_error(
                 RpcServerError::invalid_data(
                     BackendDataInvalidReason::InconsistentResult,
                     "recent failure has a negative attempt height",

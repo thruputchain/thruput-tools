@@ -25,7 +25,7 @@ pub use status::sequence_status;
 fn valid_height(height: BlockHeight) -> Result<(), NativeReadError> {
     // Unlike a tip or state snapshot, a retained transaction must have a real
     // block identity. The pre-genesis -1 sentinel cannot describe commitment.
-    if *height < 0 {
+    if height.as_blocks() < 0 {
         return Err(invalid(Reason::InconsistentResult, "negative transaction height").into());
     }
     Ok(())

@@ -241,7 +241,7 @@ async fn hosted_receipt_wait_validates_native_identity_execution_and_events() {
         RpcAirdropSubmitter::new(&descriptor, &config, SHA256Hash::from([0x42; 32]).into())
             .unwrap();
     let actual = submitter.poll_airdrop(hash, None).await.unwrap();
-    assert_eq!(*actual.block_height, 42);
+    assert_eq!(actual.block_height.as_blocks(), 42);
     assert!(
         matches!(actual.execution, thruput_json_rpc_types::responses::ReceiptExecution::Return { return_data } if return_data.0 == [1,2])
     );
@@ -274,7 +274,13 @@ async fn hosted_receipt_wait_validates_native_identity_execution_and_events() {
         };
         assert_eq!(error.evidence.transaction_hash, hash);
         assert_eq!(
-            *error.evidence.commitment.as_ref().unwrap().block_height,
+            error
+                .evidence
+                .commitment
+                .as_ref()
+                .unwrap()
+                .block_height
+                .as_blocks(),
             42
         );
         if mutation == 3 {

@@ -176,7 +176,7 @@ pub async fn resolve_block_expiry_height<C: ClientT + Sync>(
     offset: i64,
 ) -> Result<i64, NativeRpcError> {
     let tip = known(client.get_chain_tip(EmptyRequest {}).await, "getChainTip")?;
-    let height = *tip.block_height;
+    let height = tip.block_height.as_blocks();
     if height < 0 || offset <= 0 {
         return Err(NativeRpcError::InvalidExpiry {
             tip: height,

@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use thruput_xdr::types::BlockHeight;
 
 fn address() -> thruput_json_rpc_types::ContractAddress {
     Base58(thruput_xdr::types::ContractAddress::from([7; 32]))
@@ -12,7 +13,7 @@ fn identified(
 ) -> thruput_xdr::event::IdentifiedEvent {
     thruput_xdr::event::IdentifiedEvent {
         tx_hash: thruput_xdr::types::SHA256Hash::from([9; 32]),
-        block_height: 12.into(),
+        block_height: BlockHeight::from_blocks(12),
         sequence_number,
         emitted_event: TxEmittedEvent {
             contract_address: address().0,
@@ -30,8 +31,8 @@ fn events(
         page: wire::EventPage {
             events: VecM(events),
             cursor: BytesM(cursor),
-            latest_block: 20.into(),
-            oldest_block: 2.into(),
+            latest_block: BlockHeight::from_blocks(20),
+            oldest_block: BlockHeight::from_blocks(2),
         },
     }
 }
@@ -54,7 +55,9 @@ fn query_conversions_preserve_predicates_and_explicit_initial_position() {
     );
     assert_eq!(
         query.anchor,
-        pagination::BlockAnchor::AnchorAtHeight { height: 17.into() }
+        pagination::BlockAnchor::AnchorAtHeight {
+            height: BlockHeight::from_blocks(17)
+        }
     );
     assert!(query.cursor.0.is_empty());
     assert_eq!(query.limit, 7);
@@ -77,7 +80,9 @@ fn all_range_anchors_keep_the_requested_direction() {
         (
             json!({"order":"ascending","anchor":{"kind":"atHeight","blockHeight":"3"}}),
             true,
-            pagination::BlockAnchor::AnchorAtHeight { height: 3.into() },
+            pagination::BlockAnchor::AnchorAtHeight {
+                height: BlockHeight::from_blocks(3),
+            },
         ),
         (
             json!({"order":"descending","anchor":{"kind":"atEnd"}}),
@@ -87,7 +92,9 @@ fn all_range_anchors_keep_the_requested_direction() {
         (
             json!({"order":"descending","anchor":{"kind":"atHeight","blockHeight":"4"}}),
             false,
-            pagination::BlockAnchor::AnchorAtHeight { height: 4.into() },
+            pagination::BlockAnchor::AnchorAtHeight {
+                height: BlockHeight::from_blocks(4),
+            },
         ),
     ] {
         let request: input::RootAddressQuery = serde_json::from_value(json!({
@@ -127,7 +134,7 @@ fn continuations_forward_cursor_bytes_verbatim() {
     assert_eq!(root_query(&root).unwrap().cursor.0, vec![0, 255, 18, 0]);
     let query = block_query(&block);
     assert_eq!(query.cursor.0, vec![0, 255, 18, 0]);
-    assert_eq!(query.height, 99.into());
+    assert_eq!(query.height, BlockHeight::from_blocks(99));
     assert_eq!(query.limit, 13);
     let block: input::BlockPageRequest = serde_json::from_value(json!({
         "blockHeight":"99", "start":{"order":"descending"}, "limit": 2
@@ -146,14 +153,20 @@ fn projections_preserve_event_identity_topics_payload_and_bounds() {
     bytes.extend([3, 4, 5]);
     let page = event_page(events(vec![identified(7, 2, bytes)], vec![0, 255])).unwrap();
     assert_eq!(page.next_cursor, Some(HexBytes(vec![0, 255])));
-    assert_eq!(page.oldest_indexed_block_height, 2.into());
-    assert_eq!(page.latest_indexed_block_height, 20.into());
+    assert_eq!(
+        page.oldest_indexed_block_height,
+        BlockHeight::from_blocks(2)
+    );
+    assert_eq!(
+        page.latest_indexed_block_height,
+        BlockHeight::from_blocks(20)
+    );
     let item = &page.events[0];
     assert_eq!(
         item.transaction_hash,
         TxHash(Base58(thruput_xdr::types::SHA256Hash::from([9; 32])))
     );
-    assert_eq!(item.block_height, 12.into());
+    assert_eq!(item.block_height, BlockHeight::from_blocks(12));
     assert_eq!(item.sequence_number, 7);
     assert_eq!(item.event.address, address());
     assert_eq!(item.event.topics, vec![Topic([1; 32]), Topic([2; 32])]);
@@ -217,8 +230,8 @@ fn empty_nonterminal_pages_remain_nonterminal() {
             page: wire::TransactionRefPage {
                 refs: VecM(vec![]),
                 cursor: BytesM(cursor.clone()),
-                latest_block: 20.into(),
-                oldest_block: 2.into(),
+                latest_block: BlockHeight::from_blocks(20),
+                oldest_block: BlockHeight::from_blocks(2),
             },
         })
         .unwrap();
@@ -227,8 +240,14 @@ fn empty_nonterminal_pages_remain_nonterminal() {
             page.next_cursor,
             (!cursor.is_empty()).then_some(HexBytes(cursor))
         );
-        assert_eq!(page.oldest_indexed_block_height, 2.into());
-        assert_eq!(page.latest_indexed_block_height, 20.into());
+        assert_eq!(
+            page.oldest_indexed_block_height,
+            BlockHeight::from_blocks(2)
+        );
+        assert_eq!(
+            page.latest_indexed_block_height,
+            BlockHeight::from_blocks(20)
+        );
     }
 }
 
@@ -239,17 +258,20 @@ fn transaction_references_keep_their_hash_and_height() {
         page: wire::TransactionRefPage {
             refs: VecM(vec![wire::TransactionRef {
                 tx_hash: hash,
-                height: 12.into(),
+                height: BlockHeight::from_blocks(12),
             }]),
             cursor: BytesM(vec![]),
-            latest_block: 20.into(),
-            oldest_block: 2.into(),
+            latest_block: BlockHeight::from_blocks(20),
+            oldest_block: BlockHeight::from_blocks(2),
         },
     })
     .unwrap();
     assert_eq!(page.transactions.len(), 1);
     assert_eq!(page.transactions[0].transaction_hash, TxHash(Base58(hash)));
-    assert_eq!(page.transactions[0].block_height, 12.into());
+    assert_eq!(
+        page.transactions[0].block_height,
+        BlockHeight::from_blocks(12)
+    );
 }
 
 #[test]

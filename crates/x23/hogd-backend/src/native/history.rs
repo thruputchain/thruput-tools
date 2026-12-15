@@ -199,7 +199,7 @@ pub fn event_page(value: wire::EventPageResult) -> Result<out::EventPage, RpcSer
             let event = event(value.emitted_event, transaction_hash).inspect_err(|_| {
                 tracing::warn!(
                     tx_hash = %transaction_hash.0,
-                    block_height = *value.block_height,
+                    block_height = value.block_height.as_blocks(),
                     sequence_number = value.sequence_number,
                     "malformed history event; failing page"
                 );

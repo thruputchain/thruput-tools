@@ -292,6 +292,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
     use thruput_xdr::PROTOCOL_VERSION;
+    use thruput_xdr::types::BlockHeight;
 
     use rpc_driver::{ProgramError, RpcServer, ServiceMap};
     use thruput_indexer::indexer::TxInfoResult;
@@ -559,7 +560,7 @@ mod tests {
                         error_source:
                             SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                         error_code: 0,
-                        height: 42.into(),
+                        height: BlockHeight::from_blocks(42),
                     })
                     .collect(),
             ))
@@ -1174,7 +1175,7 @@ mod tests {
 
         TxInfoResult::TxInfoFound {
             info: thruput_indexer::TxInfo {
-                height: 42.into(),
+                height: BlockHeight::from_blocks(42),
                 tx: ProposedTransaction {
                     signed_tx: SignedTransaction {
                         tx: Transaction {
@@ -1185,7 +1186,7 @@ mod tests {
                                 calldata: BytesM(vec![]),
                             },
                             uniquifier: Uniquifier {
-                                block_expiry_height: 0.into(),
+                                block_expiry_height: BlockHeight::ZERO,
                                 nonce: 0,
                             },
                             contracts_to_deploy: VecM(vec![]),
@@ -1221,7 +1222,7 @@ mod tests {
     fn recent_diagnostic() -> thruput_trace::TxFailureDiagnostic {
         use thruput_trace::{DbConflictCode, DbConflictDiagnostic, TxFailureDiagnostic};
         TxFailureDiagnostic {
-            attempt_height: 43.into(),
+            attempt_height: BlockHeight::from_blocks(43),
             cause: thruput_trace::TxFailureCause::TxFailureDbConflict {
                 conflict: DbConflictDiagnostic {
                     addrkey: thruput_xdr::types::AddressAndKey {
@@ -1262,10 +1263,10 @@ mod tests {
         ));
         let observation = error.observation.unwrap();
         assert_eq!(observation.transaction_hash, test_hash());
-        assert_eq!(*observation.block_height, 42);
+        assert_eq!(observation.block_height.as_blocks(), 42);
         // Status can establish commitment even when the receipt payload is unusable.
         assert!(
-            matches!(watchdog(native_transaction_status(&ctx, RpcRequestContext::unbounded(), test_hash())).await.unwrap(), native_out::TransactionStatus::Committed { block_height } if *block_height == 42)
+            matches!(watchdog(native_transaction_status(&ctx, RpcRequestContext::unbounded(), test_hash())).await.unwrap(), native_out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == 42)
         );
     }
 
@@ -1308,7 +1309,7 @@ mod tests {
         .await
         .unwrap()
         .expect("committed transaction should have a receipt");
-        assert_eq!(receipt.block_height, 42.into());
+        assert_eq!(receipt.block_height, BlockHeight::from_blocks(42));
         assert_eq!(receipt.gas_used, COMMITTED_GAS_CONSUMED);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
@@ -1344,7 +1345,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            matches!(status, native_out::TransactionStatus::Committed { block_height } if *block_height == 42)
+            matches!(status, native_out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == 42)
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(gate.calls.load(Ordering::SeqCst), 0);
@@ -1398,7 +1399,7 @@ mod tests {
             FakeSchedulerMode::MempoolMiss,
             FakeSchedulerMode::Outcome(SchedulerTransactionOutcome {
                 status: Status::SchedulerTransactionDropped,
-                height: 7.into(),
+                height: BlockHeight::from_blocks(7),
                 error_source: Source::SchedulerTransactionErrorAuth,
                 error_code: 1,
             }),
@@ -1501,7 +1502,7 @@ mod tests {
             let status = native_status(&ctx, RpcRequestContext::unbounded()).await;
             if committed {
                 assert!(
-                    matches!(status.unwrap(), native_out::TransactionStatus::Committed { block_height } if *block_height == 42)
+                    matches!(status.unwrap(), native_out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == 42)
                 );
             } else {
                 assert!(matches!(status, Err(RpcServerError::Overloaded(_))));

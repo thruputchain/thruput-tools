@@ -11,7 +11,7 @@ pub(crate) fn read_height<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BlockHeight, D::Error> {
     let height = Decimal::<BlockHeight>::deserialize(deserializer)?.0;
-    if *height < 0 {
+    if height.as_blocks() < 0 {
         return Err(serde::de::Error::custom("blockHeight must be nonnegative"));
     }
     Ok(height)

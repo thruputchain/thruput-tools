@@ -89,7 +89,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: BlockHeight::from(0)
+                    block_height: BlockHeight::ZERO
                 })
             )
             .await
@@ -101,7 +101,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: BlockHeight::from(i64::MAX)
+                    block_height: BlockHeight::MAX
                 })
             )
             .await
@@ -113,7 +113,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: BlockHeight::from(-1)
+                    block_height: BlockHeight::from_blocks(-1)
                 })
             )
             .await
@@ -135,7 +135,7 @@ async fn verify(
                 )
                 .await
                 .unwrap();
-            assert_eq!(*page.oldest_indexed_block_height, 1);
+            assert_eq!(page.oldest_indexed_block_height.as_blocks(), 1);
             assert!(page.latest_indexed_block_height >= empty_height);
             assert_eq!(page.transactions.len(), 1);
             for item in page.transactions {

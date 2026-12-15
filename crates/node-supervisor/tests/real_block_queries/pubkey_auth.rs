@@ -88,15 +88,16 @@ async fn fund(fixture: &Fixture, rpc: &HttpClient, recipient: ContractAddress) -
 }
 
 async fn produce(fixture: &Fixture) -> Result<BlockHeight> {
-    Ok(fixture
-        .node
-        .as_ref()
-        .unwrap()
-        .block_producer()
-        .produce_block()
-        .await?
-        .height
-        .into())
+    Ok(BlockHeight::from_blocks(
+        fixture
+            .node
+            .as_ref()
+            .unwrap()
+            .block_producer()
+            .produce_block()
+            .await?
+            .height,
+    ))
 }
 
 async fn receipt(rpc: &HttpClient, hash: TxHash) -> Result<output::ReceiptResult> {
@@ -306,7 +307,7 @@ async fn exercise(fixture: &mut Fixture) -> Result {
         target_calldata: &calldata,
         target_gas_limit: GAS,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 1,
     })?;
     // The canonical hash covers only the unsigned body, never the 1952-byte key
@@ -397,7 +398,7 @@ async fn exercise(fixture: &mut Fixture) -> Result {
     }
     eprintln!(
         "qualified ML-DSA-65 pubkey transfer: hash {hash:?}, height {}",
-        *height
+        height.as_blocks()
     );
     Ok(())
 }

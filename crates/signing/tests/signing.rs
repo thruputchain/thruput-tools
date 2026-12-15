@@ -154,7 +154,7 @@ fn builds_dev_wallet_do_action_transaction() {
     assert_eq!(tx.invocation.invoked_address, wallet_address);
     assert_eq!(tx.invocation.entrypoint, wallet_entrypoint);
     assert_eq!(tx.invocation.gas_limit, 123);
-    assert_eq!(*tx.uniquifier.block_expiry_height, 456);
+    assert_eq!(tx.uniquifier.block_expiry_height.as_blocks(), 456);
     assert_eq!(tx.uniquifier.nonce, 789);
     assert!(!tx.invocation.calldata.0.is_empty());
 }
