@@ -322,7 +322,7 @@ pub(crate) fn resolve_call(
 }
 
 pub(crate) fn resolve_artifact_call(
-    artifact: &Path,
+    spec: &thruput_contract_spec::ContractSpec,
     method: &str,
 ) -> Result<ResolvedCall, CliError> {
     if let Some(entrypoint) = explicit_entrypoint_id(method)? {
@@ -331,9 +331,7 @@ pub(crate) fn resolve_artifact_call(
             metadata: None,
         });
     }
-    let spec = crate::contract_spec::load_artifact_contract_spec(artifact)?.ok_or_else(||
-        CliError::SpecFailed("initializer requires the selected artifact's embedded spec; rebuild with `thruput build` or supply an explicit entrypoint".into()))?;
-    let metadata = thruput_client::codec::resolve_spec_method(&spec, method)?.ok_or_else(|| {
+    let metadata = thruput_client::codec::resolve_spec_method(spec, method)?.ok_or_else(|| {
         CliError::SpecFailed(format!(
             "initializer method `{method}` is absent from the selected artifact's spec"
         ))

@@ -43,6 +43,23 @@ the sender.
   `--project` or `--global`. A project profile inherits the global value, so
   clear both layers if both set it.
 
+### Vanity addresses
+
+`thruput vanity` searches offline for a native wallet or contract address that
+matches a Base58 `--prefix`, `--suffix`, or both.
+
+- `thruput vanity wallet --key <KEY>` keeps an existing Ed25519 key and
+  searches its account nonces. `thruput vanity contract --deployer <ADDRESS>
+  --artifact <PATH>` searches deployment nonces for one deployer and artifact.
+  No keys are generated.
+- `--ignore-case` matches letters in either case, `--threads` sets the worker
+  count, and `--max-attempts` caps the search.
+- `--json` writes a match file that holds only public data.
+  `thruput wallet create --name <NAME> --vanity <MATCH_JSON>` saves the matched
+  account, and `thruput deploy --vanity <MATCH_JSON>` deploys at the matched
+  address. Both verify the match first.
+- Patterns and search output are Base58.
+
 ## 0.49.1
 
 ### TypeScript bindings for generic types
