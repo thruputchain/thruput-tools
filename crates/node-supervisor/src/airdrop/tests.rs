@@ -478,33 +478,38 @@ async fn ambiguous_retry_resubmits_exact_signed_bytes_without_reconstruction() {
 
 #[tokio::test]
 async fn deterministic_submit_rejection_is_terminal_without_status_reconciliation() {
-    let backend = Arc::new(
-        TestBackend::new(vec![Err(RpcServerError::TxRejected("expired".into()))])
-            .with_status_results(vec![Err(RpcServerError::BackendUnavailable(
-                "status unavailable".into(),
-            ))]),
-    );
-    let builder = Arc::new(CountingBuilder {
-        constructions: AtomicUsize::new(0),
-        bytes: vec![2, 4, 6],
-    });
-    let rpc = test_rpc(backend.clone(), builder.clone(), 8, 4);
-    let request = test_request(12, 12);
+    for rejection in [
+        RpcServerError::TxRejected("expired".into()),
+        RpcServerError::TxUnfunded { scheduler_code: 4 },
+    ] {
+        let backend = Arc::new(
+            TestBackend::new(vec![Err(rejection.clone())]).with_status_results(vec![Err(
+                RpcServerError::BackendUnavailable("status unavailable".into()),
+            )]),
+        );
+        let builder = Arc::new(CountingBuilder {
+            constructions: AtomicUsize::new(0),
+            bytes: vec![2, 4, 6],
+        });
+        let rpc = test_rpc(backend.clone(), builder.clone(), 8, 4);
+        let request = test_request(12, 12);
 
-    let first = rpc.request(request.clone()).await;
-    let second = rpc.request(request).await;
+        let first = rpc.request(request.clone()).await;
+        let second = rpc.request(request).await;
 
-    assert!(matches!(first, Err(RpcServerError::TxRejected(_))));
-    assert!(matches!(second, Err(RpcServerError::TxRejected(_))));
-    assert_eq!(builder.constructions.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        backend
-            .submissions
-            .lock()
-            .expect("bug: submissions lock should be available")
-            .len(),
-        1
-    );
+        assert_eq!(first.unwrap_err(), rejection);
+        assert_eq!(second.unwrap_err(), rejection);
+        assert_eq!(backend.status_results.lock().unwrap().len(), 1);
+        assert_eq!(builder.constructions.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            backend
+                .submissions
+                .lock()
+                .expect("bug: submissions lock should be available")
+                .len(),
+            1
+        );
+    }
 }
 
 #[tokio::test]
@@ -1484,34 +1489,41 @@ async fn native_faucet_returns_pending_hash_after_one_submission() {
 #[tokio::test]
 async fn native_local_unresolved_retains_signed_bytes_and_stopped_cause() {
     use thruput_json_rpc_server::native::funding::NativeFundingPlane;
-    let dir = tempfile::tempdir().unwrap();
-    let backend = Arc::new(
-        TestBackend::new(vec![Err(RpcServerError::TxRejected("expired".into()))])
-            .with_status_results(vec![Ok(TransactionStatus::Unknown)]),
-    );
-    let rpc = durable_rpc(dir.path(), true, backend.clone());
-    let request = funding_request("7");
-    let error = NativeFundingPlane::fund_account(
-        &rpc,
-        thruput_json_rpc_types::requests::FundAccountRequest {
-            recipient: request.recipient,
-            raw_amount: 7,
-            client_nonce: request.client_nonce,
-            faucet: request.faucet,
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_known_native_funding_error("dev_fundAccount", &error);
-    let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
-    assert_eq!(data["kind"], "localFundingUnresolved");
-    assert_eq!(data["cause"]["kind"], "fundingAttemptStopped");
-    assert_eq!(data["transactionHash"], data["cause"]["transactionHash"]);
-    assert_eq!(
-        data["signedTransaction"],
-        data["cause"]["signedTransaction"]
-    );
-    assert_eq!(backend.submissions.lock().unwrap().len(), 1);
+    for rejection in [
+        RpcServerError::TxRejected("expired".into()),
+        RpcServerError::TxUnfunded { scheduler_code: 4 },
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Arc::new(
+            TestBackend::new(vec![Err(rejection)])
+                .with_status_results(vec![Ok(TransactionStatus::Unknown)]),
+        );
+        let rpc = durable_rpc(dir.path(), true, backend.clone());
+        let request = funding_request("7");
+        let error = NativeFundingPlane::fund_account(
+            &rpc,
+            thruput_json_rpc_types::requests::FundAccountRequest {
+                recipient: request.recipient,
+                raw_amount: 7,
+                client_nonce: request.client_nonce,
+                faucet: request.faucet,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_known_native_funding_error("dev_fundAccount", &error);
+        let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
+        assert_eq!(data["kind"], "localFundingUnresolved");
+        assert_eq!(data["cause"]["kind"], "fundingAttemptStopped");
+        assert!(data["transactionHash"].is_string());
+        assert!(data["signedTransaction"].is_string());
+        assert_eq!(data["transactionHash"], data["cause"]["transactionHash"]);
+        assert_eq!(
+            data["signedTransaction"],
+            data["cause"]["signedTransaction"]
+        );
+        assert_eq!(backend.submissions.lock().unwrap().len(), 1);
+    }
 }
 
 #[tokio::test]

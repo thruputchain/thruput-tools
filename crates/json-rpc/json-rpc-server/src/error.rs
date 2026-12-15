@@ -35,9 +35,7 @@ pub enum RpcServerError {
     TxRejected(String),
 
     /// The scheduler confirmed that the sender has no native tokens.
-    #[error(
-        "transaction rejected: fund the sender with native tokens before submitting a transaction"
-    )]
+    #[error("transaction rejected: fund the sender with native tokens to pay for gas")]
     TxUnfunded { scheduler_code: i32 },
 
     /// Invalid method parameter value.

@@ -308,6 +308,7 @@ mod tests {
         let error = submit_error(&cause, &attempt, Some(hash));
         assert_eq!(error.code(), codes::TRANSACTION_REJECTED);
         assert!(error.message().contains("fund the sender"));
+        assert!(error.message().contains("gas"));
         let raw = serde_json::to_value(error).unwrap();
         assert_eq!(
             raw["data"],
