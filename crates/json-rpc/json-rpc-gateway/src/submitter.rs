@@ -1190,6 +1190,7 @@ mod tests {
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError,
+            SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded,
         ]);
         let metrics = GatewayMetrics::for_tests();
         let processor = SubmitProcessor {
@@ -1199,7 +1200,7 @@ mod tests {
         };
         let mut items = Vec::new();
         let mut replies = Vec::new();
-        for byte in 0..4 {
+        for byte in 0..5 {
             let (reply, waiter) = oneshot::channel();
             items.push(Item {
                 attempt: SubmissionAttempt::default(),
@@ -1217,6 +1218,11 @@ mod tests {
         let admitted = replies.remove(0).await.expect("admitted reply");
         let retryable = replies.remove(0).await.expect("retryable reply");
         let internal = replies.remove(0).await.expect("internal reply");
+        let unfunded = replies.remove(0).await.expect("unfunded reply");
+        assert_eq!(
+            unfunded,
+            Err(RpcServerError::TxUnfunded { scheduler_code: 4 })
+        );
         assert!(matches!(rejected, Err(RpcServerError::TxRejected(_))));
         assert!(admitted.is_ok());
         assert!(matches!(retryable, Err(RpcServerError::Overloaded(_))));
@@ -1224,13 +1230,13 @@ mod tests {
             internal,
             Err(RpcServerError::BackendUnavailable(_))
         ));
-        assert_eq!(mock.seen(), vec![4]);
+        assert_eq!(mock.seen(), vec![5]);
 
         let snapshot = GatewayHealthSnapshot::for_test(HealthStatus::Starting, None, &[]);
         let body = metrics.gather(&snapshot).expect("metrics should encode");
         for expected in [
             "groundhog_gateway_submitted_transactions_total{outcome=\"ok\"} 1",
-            "groundhog_gateway_submitted_transactions_total{outcome=\"tx_rejected\"} 1",
+            "groundhog_gateway_submitted_transactions_total{outcome=\"tx_rejected\"} 2",
             "groundhog_gateway_submitted_transactions_total{outcome=\"overloaded\"} 1",
             "groundhog_gateway_submitted_transactions_total{outcome=\"backend_unavailable\"} 1",
         ] {

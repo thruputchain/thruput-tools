@@ -4,7 +4,8 @@
 use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::block::{ChainTip, consensus_value_hash};
 use thruput_node_rpc::{
-    DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitOutcome, consensus::ConsensusValue,
+    DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitOutcome, SchedulerErrorCode,
+    consensus::ConsensusValue,
 };
 use xdrs::XDRDiscriminant;
 
@@ -27,6 +28,9 @@ pub enum TipAnswer {
 pub fn submit_result(outcome: SchedGatewaySubmitOutcome) -> Result<(), RpcServerError> {
     match outcome {
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted => Ok(()),
+        SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded => Err(RpcServerError::TxUnfunded {
+            scheduler_code: SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens.0,
+        }),
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected => {
             Err(RpcServerError::TxRejected(
                 "scheduler rejected authentication for the signed transaction".into(),
@@ -143,6 +147,7 @@ pub fn native_submit_result(
     match outcome {
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted => Ok(()),
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected
+        | SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded
         | SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable
         | SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError => {
             attempt.rejected();
@@ -166,6 +171,7 @@ mod tests {
         for outcome in [
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected,
+            SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError,
             SchedGatewaySubmitOutcome(4242),
@@ -181,6 +187,7 @@ mod tests {
                     assert!(matches!(evidence, AttemptAdmission::Unknown));
                 }
                 SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected
+                | SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded
                 | SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable
                 | SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError => {
                     assert_eq!(result, submit_result(outcome));

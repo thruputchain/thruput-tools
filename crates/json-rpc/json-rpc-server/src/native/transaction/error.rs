@@ -10,6 +10,7 @@ use thruput_json_rpc_types::{
             codes,
         },
     },
+    responses::{SchedulerError, SchedulerErrorName},
     transaction::TxHash,
 };
 
@@ -35,23 +36,6 @@ pub(crate) fn submit_error(
     hash: Option<TxHash>,
 ) -> ErrorObjectOwned {
     let admission = attempt.cancel();
-    if matches!(error, RpcServerError::TxRejected(_))
-        && !matches!(
-            admission,
-            AttemptAdmission::NotAttempted | AttemptAdmission::Rejected
-        )
-    {
-        // A rejection is definite only with evidence of the refusal; a sent
-        // attempt whose refusal was not recorded may still have been admitted.
-        return submit_error(
-            &RpcServerError::invalid_data(
-                BackendDataInvalidReason::InconsistentResult,
-                "rejection without a recorded refusal",
-            ),
-            attempt,
-            hash,
-        );
-    }
     let (code, data) = match error {
         RpcServerError::TxInvalid(_) | RpcServerError::TxInvalidDetailed(_) => (
             codes::TRANSACTION_INVALID,
@@ -69,23 +53,19 @@ pub(crate) fn submit_error(
                 },
             },
         ),
-        RpcServerError::TxRejected(_) => (
-            codes::TRANSACTION_REJECTED,
-            ErrorData::TransactionRejected {
-                admission,
-                transaction_hash: hash,
-                reason: match admission {
-                    AttemptAdmission::NotAttempted => {
-                        Some(Reason::Known(TransactionRejectedReason::Expired))
-                    }
-                    AttemptAdmission::Rejected => Some(Reason::Known(
-                        TransactionRejectedReason::AuthenticationRejected,
-                    )),
-                    _ => None,
-                },
-                error: None,
-            },
-        ),
+        error if error.is_tx_rejection() => {
+            let Some(data) = rejection_data(error, admission, hash) else {
+                return submit_error(
+                    &RpcServerError::invalid_data(
+                        BackendDataInvalidReason::InconsistentResult,
+                        "rejection without a recorded refusal",
+                    ),
+                    attempt,
+                    hash,
+                );
+            };
+            (codes::TRANSACTION_REJECTED, data)
+        }
         RpcServerError::BackendTimeout => (
             codes::BACKEND_TIMEOUT,
             ErrorData::BackendTimeout {
@@ -131,6 +111,38 @@ pub(crate) fn submit_error(
         _ => error.to_string(),
     };
     ErrorObjectOwned::owned(code, message, Some(data))
+}
+
+// Only expiry can be established locally. A scheduler refusal requires
+// evidence from this attempt, even if the backend returns a rejection.
+fn rejection_data(
+    cause: &RpcServerError,
+    admission: AttemptAdmission,
+    transaction_hash: Option<TxHash>,
+) -> Option<ErrorData> {
+    let (reason, error) = match (cause, admission) {
+        (RpcServerError::TxRejected(_), AttemptAdmission::NotAttempted) => {
+            (Some(TransactionRejectedReason::Expired), None)
+        }
+        (RpcServerError::TxRejected(_), AttemptAdmission::Rejected) => (
+            Some(TransactionRejectedReason::AuthenticationRejected),
+            None,
+        ),
+        (RpcServerError::TxUnfunded { scheduler_code }, AttemptAdmission::Rejected) => (
+            None,
+            Some(SchedulerError::Scheduler {
+                code: *scheduler_code,
+                name: Some(SchedulerErrorName::InsufficientNativeTokens),
+            }),
+        ),
+        _ => return None,
+    };
+    Some(ErrorData::TransactionRejected {
+        admission,
+        transaction_hash,
+        reason: reason.map(Reason::Known),
+        error,
+    })
 }
 
 fn bound(detail: &TxInvalidDetail) -> Option<ExecutorBoundDetail> {
@@ -280,6 +292,33 @@ mod tests {
             ),
             "{raw}"
         );
+    }
+
+    #[test]
+    fn unfunded_submission_requires_refusal_and_reports_the_scheduler_error() {
+        let cause = RpcServerError::TxUnfunded { scheduler_code: 4 };
+        let attempt = SubmissionAttempt::default();
+        let hash = TxHash(Base58([1; 32].into()));
+        assert!(attempt.begin_dispatch());
+        assert_eq!(
+            submit_error(&cause, &attempt, Some(hash)).code(),
+            codes::BACKEND_DATA_INVALID
+        );
+        attempt.rejected();
+        let error = submit_error(&cause, &attempt, Some(hash));
+        assert_eq!(error.code(), codes::TRANSACTION_REJECTED);
+        assert!(error.message().contains("fund the sender"));
+        let raw = serde_json::to_value(error).unwrap();
+        assert_eq!(
+            raw["data"],
+            json!({
+                "kind": "transactionRejected",
+                "admission": "rejected",
+                "transactionHash": hash,
+                "error": {"source": "scheduler", "code": 4, "name": "insufficientNativeTokens"}
+            })
+        );
+        assert_known(&raw);
     }
 
     #[test]

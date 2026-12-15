@@ -573,7 +573,7 @@ impl LocalAirdropRpc {
                 Err(error) => Some(classify_backend_error(error)),
             }
         };
-        if let Some(error) = submit_error.take_if(|error| is_deterministic_failure(error)) {
+        if let Some(error) = submit_error.take_if(|error| error.is_tx_rejection()) {
             attempt.set_terminal(true)?;
             return Err(error);
         }
@@ -1037,10 +1037,6 @@ fn classify_backend_error(error: RpcServerError) -> RpcServerError {
         )),
         other => other,
     }
-}
-
-fn is_deterministic_failure(error: &RpcServerError) -> bool {
-    matches!(error, RpcServerError::TxRejected(_))
 }
 
 fn dropped_funding_error(error: &SchedulerTransactionError) -> RpcServerError {
