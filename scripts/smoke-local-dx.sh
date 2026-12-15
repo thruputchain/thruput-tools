@@ -923,7 +923,6 @@ if [[ "${SMOKE_STANDALONE_GATEWAY:-0}" == "1" ]]; then
 
     log "Starting standalone gateway from runtime manifest: $GATEWAY_RPC_URL"
     "$GATEWAY" --runtime-manifest "$RUNTIME_MANIFEST" --listen "127.0.0.1:$GATEWAY_PORT" \
-        --scheduler-reconnect-grace-ms 0 \
         > "$WORK/gateway.out" 2> "$WORK/gateway.err" &
     GATEWAY_PID=$!
     if ! wait_for_gateway_rpc "$GATEWAY_RPC_URL"; then
