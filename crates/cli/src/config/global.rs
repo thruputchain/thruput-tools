@@ -26,6 +26,15 @@ pub(crate) enum AddressFormat {
     Strkey,
 }
 
+impl AddressFormat {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Base58 => "base58",
+            Self::Strkey => "strkey",
+        }
+    }
+}
+
 pub(crate) fn load_address_format() -> Result<Option<AddressFormat>, CliError> {
     load_global_field("address_format")
 }
@@ -43,15 +52,6 @@ pub(crate) fn save_address_format(format: Option<AddressFormat>) -> Result<bool,
         }
         Ok(())
     })
-}
-
-impl AddressFormat {
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Base58 => "base58",
-            Self::Strkey => "strkey",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

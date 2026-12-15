@@ -775,8 +775,8 @@ mod tests {
     use crate::artifacts::ArtifactOptions;
     use crate::codec::{
         CallMetadata, ContractMetadata, MethodMetadata, SpecMethodMetadata, build_type_def_index,
-        decode_return as decode_return_value, decode_spec_value, encode_args as encode_calldata,
-        parse_contract_address,
+        decode_return_with_addresses as decode_return_value, decode_spec_value,
+        encode_args as encode_calldata, parse_contract_address,
     };
     use crate::contract_spec::{InterfaceSpec, load_built_registered_interfaces};
     use crate::tx_utils::summarize_exec_status;

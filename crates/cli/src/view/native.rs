@@ -15,7 +15,7 @@ use super::{
 };
 use crate::Print;
 use crate::abort_json::AbortReport;
-use crate::codec::{decode_abort, decode_return};
+use crate::codec::{decode_abort, decode_return_with_addresses};
 use crate::result::{CommandError, CommandResult};
 
 /// Resolve the same local inputs as `view`, then simulate through an explicitly
@@ -207,7 +207,7 @@ impl NativeViewReport {
         let metadata = prepared.resolved.metadata.as_ref();
         let return_value = match &simulation.output {
             InvocationOutput::Return { return_data } => {
-                decode_return(&return_data.0, metadata, addresses)
+                decode_return_with_addresses(&return_data.0, metadata, addresses)
             }
             _ => None,
         };

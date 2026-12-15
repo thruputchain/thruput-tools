@@ -10,8 +10,8 @@ use thruput_xdr::types::ContractAddress;
 
 pub(crate) use thruput_client::codec::{
     AbortDecodeError, AddressFormatter, CallMetadata, ContractMetadata, DecodedAbort,
-    MethodMetadata, SpecMethodMetadata, TypeDefIndex,
-    decode_return_with_addresses as decode_return, format_contract_address, is_erc20_too_large,
+    MethodMetadata, SpecMethodMetadata, TypeDefIndex, decode_return_with_addresses,
+    format_contract_address, is_erc20_too_large,
 };
 
 pub(crate) fn encode_args(

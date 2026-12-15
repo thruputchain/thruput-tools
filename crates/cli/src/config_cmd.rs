@@ -290,7 +290,7 @@ pub fn set(
     emit_mutation(report, warnings, cmd, print)
 }
 
-/// Unset one typed profile field in a selected config layer.
+/// Unset a profile field or reset the global address format.
 #[allow(clippy::too_many_arguments)]
 pub fn unset(
     start: &Path,

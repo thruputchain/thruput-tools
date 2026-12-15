@@ -210,10 +210,8 @@ pub fn run(
                 if let Some(package) = package {
                     print.detail("package", package);
                 }
-                print.detail(
-                    "wallet",
-                    plan.wallet_name.as_deref().unwrap_or(&print.address_text(&plan.wallet_address)),
-                );
+                let address = print.address_text(&plan.wallet_address);
+                print.detail("wallet", plan.wallet_name.as_deref().unwrap_or(&address));
                 print.detail("profile", &plan.profile_name);
                 if let Some(native) = &plan.native {
                     print.detail("RPC", &plan.rpc_url);

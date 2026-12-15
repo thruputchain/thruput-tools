@@ -19,7 +19,7 @@ use crate::{
     CliError, Print,
     abort_json::AbortReport,
     account_resolution::ResolvedTransactionSender,
-    codec::{decode_abort, decode_return, parse_contract_address},
+    codec::{decode_abort, decode_return_with_addresses, parse_contract_address},
     native_rpc::{self, failure_observations},
     result::{CommandError, CommandResult},
     signing_context::WalletSigningContext,
@@ -305,8 +305,11 @@ impl NativeCallReport {
         if let ReceiptExecution::Return { return_data } = &receipt.execution {
             match prepared.signed.decode_return(&return_data.0) {
                 Ok(bytes) => {
-                    return_value =
-                        decode_return(&bytes, prepared.resolved.metadata.as_ref(), addresses);
+                    return_value = decode_return_with_addresses(
+                        &bytes,
+                        prepared.resolved.metadata.as_ref(),
+                        addresses,
+                    );
                     child_return_data = Some(HexBytes(bytes));
                 }
                 Err(error) => return_decode_error = Some(error.to_string()),
