@@ -10,7 +10,6 @@ use thruput_json_rpc_types::{ContractAddress, events::IdentifiedEvent};
 use xdr_common::VecM;
 
 use crate::account_resolution::resolve_address_target;
-use crate::codec::format_contract_address;
 use crate::config::{ProfileOverrides, resolve_profile_with_overrides};
 use crate::events::fetch_event_page;
 use crate::events_json::RawEventReport;
@@ -299,13 +298,16 @@ fn print_transfers(report: &TokenTransfersReport, continuation_requested: bool, 
     if print.is_quiet() {
         return;
     }
-    let token = format_contract_address(&report.token_address.0);
-    if !report.token_input.eq_ignore_ascii_case(&token) {
+    let token = print.address(&report.token_address.0);
+    if print.address_text(&report.token_input) != token {
         print.detail("token", terminal_safe(&report.token_input));
     }
     print.detail("token address", token);
     if let Some(filter) = &report.participant_filter {
-        print.detail("participant filter", format_participant_filter(filter));
+        print.detail(
+            "participant filter",
+            format_participant_filter(filter, print),
+        );
     }
     print.detail("latest indexed block", *report.latest_block);
     print.detail("oldest retained block", *report.oldest_block);
@@ -328,10 +330,10 @@ fn print_transfers(report: &TokenTransfersReport, continuation_requested: bool, 
                 print.detail("sequence", record.raw.sequence_number);
                 print.detail("txn", format_tx_hash(&record.raw.tx_hash));
                 if let Some(from) = transfer.from {
-                    print.detail("from", format_contract_address(&from.0));
+                    print.detail("from", print.address(&from.0));
                 }
                 if let Some(to) = transfer.to {
-                    print.detail("to", format_contract_address(&to.0));
+                    print.detail("to", print.address(&to.0));
                 }
                 print.detail("raw amount", &transfer.raw_amount);
             } else {
@@ -372,35 +374,35 @@ fn print_transfers(report: &TokenTransfersReport, continuation_requested: bool, 
     }
 }
 
-fn format_participant_filter(filter: &TokenParticipantFilter) -> String {
+fn format_participant_filter(filter: &TokenParticipantFilter, print: &Print) -> String {
+    let participant = |input: &str, address: &ContractAddress| {
+        let formatted = print.address(&address.0);
+        if print.address_text(input) == formatted {
+            formatted
+        } else {
+            format!("{} ({formatted})", terminal_safe(input))
+        }
+    };
     match filter {
-        TokenParticipantFilter::From { input, address } => format!(
-            "from {} ({})",
-            terminal_safe(input),
-            format_contract_address(&address.0)
-        ),
-        TokenParticipantFilter::To { input, address } => format!(
-            "to {} ({})",
-            terminal_safe(input),
-            format_contract_address(&address.0)
-        ),
+        TokenParticipantFilter::From { input, address } => {
+            format!("from {}", participant(input, address))
+        }
+        TokenParticipantFilter::To { input, address } => {
+            format!("to {}", participant(input, address))
+        }
         TokenParticipantFilter::FromTo {
             from_input,
             from,
             to_input,
             to,
         } => format!(
-            "from {} ({}) to {} ({})",
-            terminal_safe(from_input),
-            format_contract_address(&from.0),
-            terminal_safe(to_input),
-            format_contract_address(&to.0),
+            "from {} to {}",
+            participant(from_input, from),
+            participant(to_input, to),
         ),
-        TokenParticipantFilter::Account { input, address } => format!(
-            "account {} ({})",
-            terminal_safe(input),
-            format_contract_address(&address.0)
-        ),
+        TokenParticipantFilter::Account { input, address } => {
+            format!("account {}", participant(input, address))
+        }
     }
 }
 

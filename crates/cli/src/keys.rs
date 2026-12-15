@@ -152,7 +152,7 @@ pub fn generate(
     print.group(crate::print::Outcome::Success, "Key generated", |print| {
         print.success(format_args!("Generated {} key `{name}`", info.scheme));
         print.detail("public key", info.public_key_label());
-        print.detail("account address", &info.address);
+        print.detail("account address", print.address_text(&info.address));
         if fund {
             print.note("Faucet funding is not implemented yet; generated key only");
         }
@@ -213,7 +213,7 @@ pub fn import(name: &str, cmd: &'static str, print: &Print) -> Result<(), CliErr
             &[
                 ("Name".into(), name.into()),
                 ("Public key".into(), public_key_strkey.clone()),
-                ("Account address".into(), info.address.clone()),
+                ("Account address".into(), print.address_text(&info.address)),
                 (
                     "Default".into(),
                     match is_default {
@@ -235,7 +235,7 @@ pub fn import(name: &str, cmd: &'static str, print: &Print) -> Result<(), CliErr
         }
         print.success(format_args!("Imported key `{name}`"));
         print.detail("public key", &public_key_strkey);
-        print.detail("account address", &info.address);
+        print.detail("account address", print.address_text(&info.address));
     }
     let report = KeysImportReport {
         schema_version: KEYS_IMPORT_JSON_SCHEMA_VERSION,
@@ -301,7 +301,7 @@ pub fn list(cmd: &'static str, print: &Print) -> Result<(), CliError> {
                 } else {
                     key.name.clone()
                 },
-                key.address.clone(),
+                print.address_text(&key.address),
                 key.public_key_label(),
             ]
         })
@@ -317,7 +317,7 @@ pub fn list(cmd: &'static str, print: &Print) -> Result<(), CliError> {
                 "{marker} {} public-key={} account-address={}",
                 key.name,
                 key.public_key_label(),
-                key.address
+                print.address_text(&key.address)
             )
         }),
     )

@@ -7,14 +7,16 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::dirs::config_file_path;
-use super::global::{LocalRuntimeState, validate_local_runtime_state};
+use super::global::{AddressFormat, LocalRuntimeState, validate_local_runtime_state};
 use super::project::{Network, ProjectProfile};
 use crate::CliError;
 
 pub const CONFIG_GET_JSON_SCHEMA_VERSION: u32 = 3;
 pub const CONFIG_PROFILES_JSON_SCHEMA_VERSION: u32 = 1;
 
-/// A scalar profile field managed by `thruput config`.
+/// A scalar field managed by `thruput config`.
+///
+/// `AddressFormat` is a global setting. The other fields belong to a profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConfigField {
@@ -23,6 +25,7 @@ pub enum ConfigField {
     NetworkHash,
     DefaultKey,
     DefaultWallet,
+    AddressFormat,
 }
 
 impl ConfigField {
@@ -52,8 +55,16 @@ impl ConfigField {
                 }
                 Ok(ConfigFieldValue::String(value.to_owned()))
             }
+            Self::AddressFormat => parse_address_format(value)
+                .map(|format| ConfigFieldValue::String(format.as_str().to_owned())),
         }
     }
+}
+
+/// Parse the global address format setting.
+pub(crate) fn parse_address_format(value: &str) -> Result<AddressFormat, CliError> {
+    <AddressFormat as clap::ValueEnum>::from_str(value.trim(), false)
+        .map_err(|_| invalid_field(ConfigField::AddressFormat, "expected base58 or strkey"))
 }
 
 /// Parse a profile or local-node network identity as canonical base58.
@@ -76,6 +87,7 @@ impl std::fmt::Display for ConfigField {
             Self::NetworkHash => "network-hash",
             Self::DefaultKey => "default-key",
             Self::DefaultWallet => "default-wallet",
+            Self::AddressFormat => "address-format",
         })
     }
 }
@@ -90,6 +102,7 @@ impl FromStr for ConfigField {
             "network-hash" => Ok(Self::NetworkHash),
             "default-key" => Ok(Self::DefaultKey),
             "default-wallet" => Ok(Self::DefaultWallet),
+            "address-format" => Ok(Self::AddressFormat),
             _ => Err(CliError::ConfigFieldUnsupported(value.trim().to_owned())),
         }
     }
@@ -584,7 +597,7 @@ pub(crate) fn load_global_field<T: DeserializeOwned>(key: &str) -> Result<Option
         .transpose()
         .map_err(|error| CliError::ConfigFileInvalid {
             path,
-            message: format!("{key} is invalid: {error}"),
+            message: format!("{key} is invalid: {}", error.message()),
         })
 }
 

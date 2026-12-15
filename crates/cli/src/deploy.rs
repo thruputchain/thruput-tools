@@ -210,18 +210,16 @@ pub fn run(
                 if let Some(package) = package {
                     print.detail("package", package);
                 }
-                print.detail(
-                    "wallet",
-                    plan.wallet_name.as_deref().unwrap_or(&plan.wallet_address),
-                );
+                let address = print.address_text(&plan.wallet_address);
+                print.detail("wallet", plan.wallet_name.as_deref().unwrap_or(&address));
                 print.detail("profile", &plan.profile_name);
                 if let Some(native) = &plan.native {
                     print.detail("RPC", &plan.rpc_url);
-                    print.detail("sender", &native.sender);
+                    print.detail("sender", print.address_text(&native.sender));
                     print.detail("network hash", &native.network_hash);
                     print.detail("contract hash", &native.contract_hash);
                     print.detail("deployment nonce", &native.deployment_nonce);
-                    print.detail("predicted address", &plan.predicted_address);
+                    print.detail("predicted address", print.address_text(&plan.predicted_address));
                     print.detail("funding (native tokens)", &native.funding_tokens);
                     print_initializer(native.initializer.as_ref(), print);
                     print.detail("expiry height", native.expiry_height);
@@ -266,8 +264,11 @@ pub fn run(
 
     // Print result using the invocation directory retained before submission.
     let tx_hash_formatted = format_tx_hash(&tx_hash);
-    let decoded_abort =
-        crate::tx_utils::decode_receipt_abort(&receipt, prepared.initializer_metadata.as_ref());
+    let decoded_abort = crate::tx_utils::decode_receipt_abort(
+        &receipt,
+        prepared.initializer_metadata.as_ref(),
+        print.address_formatter(),
+    );
     let insufficient_funding =
         is_insufficient_deploy_funding(&receipt, decoded_abort.as_ref(), Some(&prepared));
     print.group(
@@ -284,7 +285,7 @@ pub fn run(
                         .as_deref()
                         .expect("bug: successful deploy must resolve a contract address");
                     print.success("Deployed contract");
-                    print.detail("address", contract_addr_hex);
+                    print.detail("address", print.address_text(contract_addr_hex));
                     print.detail("tx", &tx_hash_formatted);
                     print.detail("height", *receipt.block_height);
                     print.detail("gas used", receipt.gas_used);
@@ -330,7 +331,10 @@ pub fn run(
                     name,
                     contract_addr_hex,
                 ) {
-                    Ok(_) => print.detail("alias", format_args!("{name} -> {contract_addr_hex}")),
+                    Ok(_) => print.detail(
+                        "alias",
+                        format_args!("{name} -> {}", print.address_text(contract_addr_hex)),
+                    ),
                     // The contract is deployed; only the local record failed.
                     // Say that rather than confirming an alias that was never
                     // written, and do not fail a command whose on-chain work
@@ -409,7 +413,7 @@ fn command_error_for_deploy_receipt(
                 "fund the signing wallet before retrying; when the selected profile has a faucet, run `thruput airdrop <WALLET>`".to_owned()
             },
             |prepared| {
-                let [balance, airdrop] = deploy_funding_commands(prepared);
+                let [balance, airdrop] = deploy_funding_commands(prepared, &prepared.wallet_address);
                 format!(
                     "fund the signing wallet before retrying; inspect it with `{balance}`, then run `{airdrop}` when the selected profile has a faucet"
                 )
@@ -452,11 +456,8 @@ fn is_insufficient_deploy_funding(
     crate::codec::is_erc20_too_large(decoded_abort)
 }
 
-fn deploy_funding_commands(prepared: &PreparedDeploy) -> [String; 2] {
-    let wallet = prepared
-        .wallet_name
-        .as_deref()
-        .unwrap_or(&prepared.wallet_address);
+fn deploy_funding_commands(prepared: &PreparedDeploy, address: &str) -> [String; 2] {
+    let wallet = prepared.wallet_name.as_deref().unwrap_or(address);
     let wallet = render_shell_arg(wallet);
     let profile = render_shell_arg(&format!("--profile={}", prepared.profile_name));
     [
@@ -466,15 +467,13 @@ fn deploy_funding_commands(prepared: &PreparedDeploy) -> [String; 2] {
 }
 
 fn print_insufficient_deploy_funding(prepared: &PreparedDeploy, print: &Print) {
-    let wallet = prepared
-        .wallet_name
-        .as_deref()
-        .unwrap_or(&prepared.wallet_address);
+    let address = print.address_text(&prepared.wallet_address);
+    let wallet = prepared.wallet_name.as_deref().unwrap_or(&address);
     let wallet = crate::terminal::terminal_safe(wallet);
     print.warn(format_args!(
         "Deploy failed because wallet `{wallet}` has insufficient native tokens for deployment"
     ));
-    print.detail("wallet address", &prepared.wallet_address);
+    print.detail("wallet address", &address);
     print.detail(
         "profile",
         crate::terminal::terminal_safe(&prepared.profile_name),
@@ -482,7 +481,7 @@ fn print_insufficient_deploy_funding(prepared: &PreparedDeploy, print: &Print) {
     print.status(
         "The project alias and prior deployment are not the cause; fund the selected wallet and retry the original deploy command.",
     );
-    print.next_steps(&deploy_funding_commands(prepared));
+    print.next_steps(&deploy_funding_commands(prepared, &address));
 }
 
 fn print_dry_run(
@@ -499,10 +498,10 @@ fn print_dry_run(
         ));
         print.status(format_args!(
             "  predicted address: {}",
-            prepared.predicted_address
+            print.address_text(&prepared.predicted_address)
         ));
         if let Some(native) = &prepared.native {
-            print.detail("sender", &native.sender);
+            print.detail("sender", print.address_text(&native.sender));
             print.detail("network hash", &native.network_hash);
             print.detail("contract hash", &native.contract_hash);
             print.detail("deployment nonce", &native.deployment_nonce);
@@ -1025,7 +1024,10 @@ fn report_unverified_native_deploy(
         }
     }
     print.detail("tx", &tx_hash);
-    print.detail("predicted address", &prepared.predicted_address);
+    print.detail(
+        "predicted address",
+        print.address_text(&prepared.predicted_address),
+    );
     print.detail("signed tx", &prepared.tx_hex);
     print.note(&hint);
     print.json(&CommandResult::failure_with_error(
@@ -1356,7 +1358,11 @@ mod tests {
         ))
         .expect("bug: ERC20 exception should encode");
         let receipt = failed_receipt(Some(HexBytes(abort_data)));
-        let decoded_abort = crate::tx_utils::decode_receipt_abort(&receipt, None);
+        let decoded_abort = crate::tx_utils::decode_receipt_abort(
+            &receipt,
+            None,
+            crate::codec::format_contract_address,
+        );
 
         let error = command_error_for_deploy_receipt(&receipt, decoded_abort.as_ref(), None)
             .expect("native token overdraft should be classified");
@@ -1374,7 +1380,11 @@ mod tests {
     #[test]
     fn unrelated_revert_remains_generic_deploy_failure() {
         let receipt = failed_receipt(Some(HexBytes(vec![0x01, 0x02])));
-        let decoded_abort = crate::tx_utils::decode_receipt_abort(&receipt, None);
+        let decoded_abort = crate::tx_utils::decode_receipt_abort(
+            &receipt,
+            None,
+            crate::codec::format_contract_address,
+        );
 
         let error = command_error_for_deploy_receipt(&receipt, decoded_abort.as_ref(), None)
             .expect("reverted receipt should remain a command failure");
@@ -1408,7 +1418,7 @@ mod tests {
         };
 
         assert_eq!(
-            deploy_funding_commands(&prepared),
+            deploy_funding_commands(&prepared, &prepared.wallet_address),
             [
                 "thruput balance --profile=-preview -- -alice",
                 "thruput airdrop --profile=-preview -- -alice",

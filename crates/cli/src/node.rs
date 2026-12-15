@@ -579,7 +579,7 @@ pub(crate) fn prepare_stop_signal()
 }
 
 fn add_startup_account_report(payload: &mut serde_json::Value, started: &StartedLocalNode) {
-    match startup_wallet(started) {
+    match startup_wallet(started, crate::codec::format_contract_address) {
         Ok(wallet) => payload["selectedWallet"] = json!(wallet),
         Err(error) => payload["walletHint"] = json!(error.to_string()),
     }
@@ -613,7 +613,10 @@ struct StartupWallet {
     default_wallet_warning: Option<String>,
 }
 
-fn startup_wallet(started: &StartedLocalNode) -> Result<Option<StartupWallet>, CliError> {
+fn startup_wallet(
+    started: &StartedLocalNode,
+    format_address: thruput_client::codec::AddressFormatter,
+) -> Result<Option<StartupWallet>, CliError> {
     let Some(key) = started.selected_key.as_deref() else {
         return Ok(None);
     };
@@ -662,7 +665,7 @@ fn startup_wallet(started: &StartedLocalNode) -> Result<Option<StartupWallet>, C
                 .iter()
                 .any(|a| a.wallet_address.0 == address)
         });
-    let address = crate::codec::format_contract_address(&address);
+    let address = format_address(&address);
     let funding_hint = (!has_initial_allocation).then(|| {
         format!(
             "This wallet has no initial allocation. {}",
@@ -723,13 +726,13 @@ fn print_started_local_node(
                         format_args!(
                             "{} raw native token units to {} (nonce 0)",
                             account.initial_storage_tokens,
-                            crate::codec::format_contract_address(&account.wallet_address.0)
+                            print.address(&account.wallet_address.0)
                         ),
                     );
                 }
             }
         }
-        match startup_wallet(started) {
+        match startup_wallet(started, print.address_formatter()) {
             Ok(Some(wallet)) => {
                 print.detail(
                     "selected wallet",

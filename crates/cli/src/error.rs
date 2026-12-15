@@ -233,12 +233,15 @@ pub enum CliError {
     #[hint("use a non-empty profile name without control characters")]
     ProfileNameInvalid(&'static str),
     #[error("unsupported config field `{0}`")]
-    #[hint("supported fields: network, rpc-url, network-hash, default-key, default-wallet")]
+    #[hint(
+        "supported fields: network, rpc-url, network-hash, default-key, default-wallet, address-format"
+    )]
     ConfigFieldUnsupported(String),
     #[error("invalid value for config field `{field}`: {message}")]
     #[hint(
         "use local, futurenet, devnet (compatibility alias), or mainnet for network; absolute HTTP(S) URLs; \
-         base58 encoding of exactly 32 bytes for network-hash; and a non-empty default key"
+         base58 encoding of exactly 32 bytes for network-hash; a non-empty default key; \
+         and base58 or strkey for address-format"
     )]
     #[details]
     ConfigValueInvalid { field: String, message: String },

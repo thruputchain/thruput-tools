@@ -6745,6 +6745,148 @@ fn create_empty_wallet(
 }
 
 #[test]
+fn address_format_rejects_invalid_values_and_profile_scope_without_writing() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let global = config.join("thruput/config.toml");
+    let before = std::fs::read(&global).unwrap();
+    for args in [
+        &["set", "address-format", "hex"][..],
+        &["set", "address-format", "strkey", "--project"],
+        &["unset", "address-format", "--profile", "default"],
+        &["set", "default-key", "owner"],
+    ] {
+        let output = thruput()
+            .args(["--json", "config"])
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        assert_eq!(std::fs::read(&global).unwrap(), before);
+    }
+}
+
+#[test]
+fn config_mutation_json_reads_back_for_profile_fields_and_the_address_format() {
+    use thruput_cli::config::{ConfigField, ConfigMutationReport, ConfigScope};
+
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let report = |args: &[&str]| -> ConfigMutationReport {
+        let output = thruput()
+            .args(["--json", "config"])
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        serde_json::from_value(envelope["data"].clone()).unwrap()
+    };
+
+    // Surrounding whitespace is ignored, as for the profile fields.
+    let global = report(&["set", " address-format ", " strkey "]);
+    assert_eq!(global.schema_version, 2);
+    assert_eq!(global.profile, None);
+    assert_eq!(global.scope, ConfigScope::Global);
+    assert_eq!(global.path, config.join("thruput/config.toml"));
+    assert_eq!(global.field, Some(ConfigField::AddressFormat));
+    assert!(global.changed);
+    assert!(!report(&["set", "address-format", "strkey"]).changed);
+    assert!(report(&["unset", "address-format"]).changed);
+
+    let profile = report(&[
+        "set",
+        "rpc-url",
+        "http://127.0.0.1:2",
+        "--profile",
+        "default",
+        "--project",
+    ]);
+    assert_eq!(profile.schema_version, 2);
+    assert_eq!(profile.profile.as_deref(), Some("default"));
+    assert_eq!(profile.field, Some(ConfigField::RpcUrl));
+}
+
+#[test]
+fn invalid_saved_address_format_warns_and_falls_back_to_base58() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let run = || {
+        thruput()
+            .args(["keys", "ls"])
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap()
+    };
+    let expected = run();
+    let global = config.join("thruput/config.toml");
+    let mut contents = std::fs::read_to_string(&global).unwrap();
+    contents.insert_str(0, "address_format = \"StrKey\"\n");
+    std::fs::write(&global, contents).unwrap();
+
+    let output = run();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, expected.stdout);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("expected `base58` or `strkey`; showing addresses as base58"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn address_format_preference_is_global_and_only_affects_human_output() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let run = |args: &[&str]| {
+        let output = thruput()
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let default = run(&["keys", "ls"]);
+    run(&["config", "set", "address-format", "strkey"]);
+    let created = create_empty_wallet(&project, &config, &[]);
+    let report: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let base58 = report["data"]["wallet"].as_str().unwrap();
+    let address = thruput_client::codec::parse_contract_address(base58).unwrap();
+    let strkey = thruput_signing::strkey::format_contract_address(&address);
+    assert!(default.contains(base58));
+    assert!(
+        std::fs::read_to_string(project.join("thruput.toml"))
+            .unwrap()
+            .contains(base58)
+    );
+    assert_eq!(run(&["keys", "ls", "--address-format", "base58"]), default);
+    for args in [
+        &["keys", "ls"][..],
+        &["wallet", "ls"],
+        &["config", "get"],
+        &["config", "get", "--sources"],
+    ] {
+        let text = run(args);
+        assert!(text.contains(&strkey) && !text.contains(base58), "{text}");
+        let json = run(&[&["--json", "--address-format", "strkey"][..], args].concat());
+        assert!(json.contains(base58) && !json.contains(&strkey), "{json}");
+    }
+    run(&["config", "unset", "address-format"]);
+    assert_eq!(run(&["keys", "ls"]), default);
+}
+
+#[test]
 fn wallet_create_is_offline_idempotent_and_funding_is_explicit() {
     let (_tmp, project, config) = empty_wallet_fixture();
     let first = create_empty_wallet(&project, &config, &[]);
@@ -8691,6 +8833,43 @@ fn transfer_dry_run_json_outputs_signed_wallet_wrapped_native_token_transfer() {
         recipient
     );
     assert_eq!(raw_amount, 105_000_000);
+}
+
+#[cfg(unix)]
+#[test]
+fn address_format_applies_to_both_accounts_before_transfer_confirmation() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path();
+    let sender = advertised_dev_wallet_address(0);
+    let manifest = write_runtime_manifest(project, 0, &sender, None);
+    let (rpc_url, server) = spawn_chain_tip_rpc(42);
+    std::fs::write(project.join("thruput.toml"), format!(
+        "default_profile = 'default'\n[profile.default]\nrpc_url = '{rpc_url}'\ndefault_key = 'dev-0'\nruntime_manifest = '{}'\n", manifest.display()
+    )).unwrap();
+    let recipient = thruput_encoding::encode(&[0xab; 32]);
+    let mut command = thruput();
+    command
+        .args(["transfer", &recipient, "1", "--address-format", "strkey"])
+        .env("XDG_CONFIG_HOME", project.join("fixture-config"))
+        .current_dir(project);
+    let (child, mut terminal) = spawn_with_terminal(command);
+    let reader = terminal_output_reader(&terminal);
+    terminal.write_all(b"n\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = strip_terminal_styles(&reader.join().unwrap());
+    assert!(output.status.success(), "{text}");
+    server.join().unwrap();
+    let (review, _) = text
+        .split_once("Submit this transfer?")
+        .expect("missing transfer prompt");
+    for raw in [&sender, &recipient] {
+        let address = thruput_client::codec::parse_contract_address(raw).unwrap();
+        let strkey = thruput_signing::strkey::format_contract_address(&address);
+        assert!(
+            review.contains(&strkey) && !review.contains(raw),
+            "{review}"
+        );
+    }
 }
 
 #[test]
@@ -11916,6 +12095,8 @@ fn tx_show_json_returns_committed_status_and_matching_receipt() {
     let output = thruput()
         .args([
             "--json",
+            "--address-format",
+            "strkey",
             "tx",
             "show",
             &hash,
@@ -12058,7 +12239,15 @@ fn tx_show_human_output_includes_raw_committed_receipt_data() {
     );
 
     let output = thruput()
-        .args(["tx", "show", &hash, "--rpc-url", &rpc_url])
+        .args([
+            "tx",
+            "show",
+            &hash,
+            "--rpc-url",
+            &rpc_url,
+            "--address-format",
+            "strkey",
+        ])
         .current_dir(tmp.path())
         .output()
         .unwrap();
@@ -12071,7 +12260,9 @@ fn tx_show_human_output_includes_raw_committed_receipt_data() {
     assert!(stderr.contains(&format!("hash: {hash}")));
     assert!(stderr.contains("receipt block height: 43"));
     assert!(stderr.contains(r#""result":"abort""#));
-    assert!(stderr.contains(r#"event: {"address""#));
+    let emitter = thruput_signing::strkey::format_contract_address(&[0x11; 32].into());
+    assert!(stderr.contains(&format!(r#"event: {{"address":"{emitter}""#)));
+    assert!(stderr.contains(r#""data":"0xaabb""#));
     assert!(stderr.contains("abort data: 0xeeff"));
     assert!(!stderr.contains("return data:"));
 }

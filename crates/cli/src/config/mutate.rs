@@ -9,11 +9,12 @@ use super::atomic::{
     ConfigFileKind, insert_preserving_decor, transact_document, transact_document_with_peer,
 };
 use super::dirs::config_file_path;
+use super::global::{AddressFormat, save_address_format};
 use super::project::{ProjectProfile, find_project_config};
 use super::read::{ConfigField, ConfigFieldValue, ConfigScope, validate_profile_name};
 use crate::CliError;
 
-pub const CONFIG_MUTATION_JSON_SCHEMA_VERSION: u32 = 1;
+pub const CONFIG_MUTATION_JSON_SCHEMA_VERSION: u32 = 2;
 pub const CONFIG_NEW_JSON_SCHEMA_VERSION: u32 = 1;
 pub const CONFIG_REMOVE_JSON_SCHEMA_VERSION: u32 = 1;
 
@@ -69,11 +70,13 @@ impl ProfileRemovalConfirmation {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigMutationReport {
     pub schema_version: u32,
-    pub profile: String,
+    /// The profile that changed. Absent for a global setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     pub scope: ConfigScope,
     pub path: PathBuf,
     pub changed: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<ConfigField>,
 }
 
@@ -271,6 +274,7 @@ pub fn set_profile_field(
     global: bool,
     project: bool,
 ) -> Result<ConfigMutationReport, CliError> {
+    require_profile_field(field)?;
     let profile = validate_profile_name(profile)?;
     let field_value = field.parse_value(raw_value)?;
     let destination = mutation_destination(start, global, project)?;
@@ -304,6 +308,7 @@ pub fn unset_profile_field(
     global: bool,
     project: bool,
 ) -> Result<ConfigMutationReport, CliError> {
+    require_profile_field(field)?;
     let profile = validate_profile_name(profile)?;
     let destination = mutation_destination(start, global, project)?;
     let changed = transact_document(
@@ -411,6 +416,30 @@ fn mutation_destination(
     })
 }
 
+fn require_profile_field(field: ConfigField) -> Result<(), CliError> {
+    if field == ConfigField::AddressFormat {
+        return Err(CliError::InvalidArgument {
+            argument: field.to_string(),
+            message: "this setting is global, not a profile field".into(),
+        });
+    }
+    Ok(())
+}
+
+/// Set the global address format, or reset it with `None`.
+pub(crate) fn set_address_format(
+    format: Option<AddressFormat>,
+) -> Result<ConfigMutationReport, CliError> {
+    Ok(ConfigMutationReport {
+        schema_version: CONFIG_MUTATION_JSON_SCHEMA_VERSION,
+        profile: None,
+        scope: ConfigScope::Global,
+        path: config_file_path()?,
+        changed: save_address_format(format)?,
+        field: Some(ConfigField::AddressFormat),
+    })
+}
+
 fn mutation_report(
     profile: String,
     destination: MutationDestination,
@@ -419,7 +448,7 @@ fn mutation_report(
 ) -> ConfigMutationReport {
     ConfigMutationReport {
         schema_version: CONFIG_MUTATION_JSON_SCHEMA_VERSION,
-        profile,
+        profile: Some(profile),
         scope: destination.scope,
         path: destination.path,
         changed,
@@ -645,6 +674,7 @@ fn field_key(field: ConfigField) -> &'static str {
         ConfigField::NetworkHash => "network_hash",
         ConfigField::DefaultKey => "default_key",
         ConfigField::DefaultWallet => "default_wallet",
+        ConfigField::AddressFormat => "address_format",
     }
 }
 
@@ -676,7 +706,10 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use super::{prepare_profile_removal, remove_confirmed_profile};
+    use super::{
+        ConfigField, prepare_profile_removal, remove_confirmed_profile, set_profile_field,
+        unset_profile_field,
+    };
 
     #[test]
     fn confirmed_removal_rejects_profile_replaced_after_prompt() {
@@ -691,5 +724,21 @@ mod tests {
 
         assert_eq!(error.code(), "config_changed_during_confirmation");
         assert_eq!(fs::read_to_string(path).unwrap(), replacement);
+    }
+
+    #[test]
+    fn profile_mutations_reject_the_global_address_format() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("thruput.toml");
+        let contents = "[profile.staging]\nnetwork = \"devnet\"\n";
+        fs::write(&path, contents).unwrap();
+        let field = ConfigField::AddressFormat;
+
+        let set = set_profile_field(tmp.path(), "staging", field, "strkey", false, true);
+        let unset = unset_profile_field(tmp.path(), "staging", field, false, true);
+
+        assert_eq!(set.unwrap_err().code(), "invalid_argument");
+        assert_eq!(unset.unwrap_err().code(), "invalid_argument");
+        assert_eq!(fs::read_to_string(path).unwrap(), contents);
     }
 }

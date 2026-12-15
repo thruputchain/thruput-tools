@@ -12,7 +12,6 @@ use thruput_xdr::event::{kMaxEventLength, kMaxTopics};
 use xdr_common::VecM;
 
 use crate::account_resolution::resolve_address_target;
-use crate::codec::format_contract_address;
 use crate::config::{ProfileOverrides, resolve_profile_with_overrides};
 use crate::event_spec::ValidatedEventSpec;
 use crate::events_json::{
@@ -94,7 +93,7 @@ pub fn list(
     let _ = task.finish();
     let spec_report = event_spec.as_ref().map(|spec| spec.report(selected_event));
     let events = match &event_spec {
-        Some(spec) => spec.decode_events(page.events),
+        Some(spec) => spec.decode_events(page.events, print.address_formatter()),
         None => page
             .events
             .into_iter()
@@ -251,8 +250,8 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
     if print.is_quiet() {
         return;
     }
-    let address = format_contract_address(&report.contract_address.0);
-    if !report.contract_input.eq_ignore_ascii_case(&address) {
+    let address = print.address(&report.contract_address.0);
+    if print.address_text(&report.contract_input) != address {
         print.detail("contract", terminal_safe(&report.contract_input));
     }
     print.detail("emitter", &address);
@@ -282,10 +281,7 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
             print.detail("sequence", item.raw.sequence_number);
             print.detail("txn", format_tx_hash(&item.raw.tx_hash));
             if item.raw.contract_address != report.contract_address {
-                print.detail(
-                    "event emitter",
-                    format_contract_address(&item.raw.contract_address.0),
-                );
+                print.detail("event emitter", print.address(&item.raw.contract_address.0));
             }
             let decoded = item.decoded.as_ref();
             if let Some(decoded) = decoded {

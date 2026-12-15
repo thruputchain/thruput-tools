@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### CLI address format
+
+Use `--address-format strkey` to show account and contract addresses as `Z`
+StrKeys, including in confirmation prompts. Set the default for all profiles
+with `thruput config set address-format strkey`. JSON output and saved
+addresses still use base58.
+
+- **Breaking:** with `--json`, `config set`, `config unset` and `config use`
+  report `data.schemaVersion` 2. `profile` is absent when the field is the
+  global `address-format`. Other output is unchanged.
+- An invalid `address_format` in the global config gives a warning, and
+  addresses show as base58.
+
 ### Post-quantum TLS key exchange
 
 HTTPS connections from the tools offer the hybrid post-quantum key exchange
