@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Post-quantum TLS key exchange
+
+HTTPS connections from the tools offer the hybrid post-quantum key exchange
+`X25519MLKEM768` first, falling back to classical groups for servers without it.
+
+- `thruput`, `thruput-faucet` and `thruput-testkit` install aws-lc-rs as the
+  process TLS provider before building an HTTPS client. Before, building a
+  JSON-RPC client over HTTPS installed *ring*, which has no post-quantum key
+  exchange: the faucet's and testkit's RPC connections, and any HTTPS client
+  built later in the same process, offered only classical groups.
+- An application that embeds `thruput-json-rpc-client` calls
+  `thruput_json_rpc_client::install_crypto_provider()` before building its
+  first HTTPS transport to get the same behavior. Call it once: it panics if a
+  TLS provider is already installed, as one is after an HTTPS transport has
+  been built.
+- The OTLP trace exporter in `hog-gateway` and `thruput-faucet` uses aws-lc-rs
+  instead of *ring* for `https` collector endpoints.
+- Tools build with `rustls` 0.23.48, whose aws-lc-rs provider prefers
+  post-quantum key exchange whatever crate features are enabled.
+
 ## 0.49.1
 
 ### TypeScript bindings for generic types
