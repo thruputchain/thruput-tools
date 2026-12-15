@@ -23,7 +23,7 @@ pub(crate) const WALLET_COMMAND: &str = "vanity.wallet";
 pub(crate) const CONTRACT_COMMAND: &str = "vanity.contract";
 const SCHEMA_VERSION: u32 = 1;
 const MAX_ACCOUNT_NONCE: u64 = i64::MAX as u64;
-// 58^43 < 2^256 < 58^44. The encoder’s conservative buffer bound is 45.
+// 58^43 < 2^256 < 58^44, so 44 characters is the exact maximum for 32 bytes.
 const MAX_ADDRESS_LEN: usize = 44;
 const ATTEMPT_COUNT_BATCH: u64 = 256;
 
@@ -366,7 +366,7 @@ struct WalletIdentity {
 #[serde(rename_all = "camelCase")]
 struct ContractIdentity {
     deployer: Base58<ContractAddress>,
-    contract_hash: String,
+    contract_hash: Base58<SHA256Hash>,
     deployment_nonce: String,
 }
 
@@ -431,11 +431,11 @@ pub(crate) fn contract(
     )?;
     let identity = ContractIdentity {
         deployer: Base58(deployer),
-        contract_hash: prefixed_hex(hash),
+        contract_hash: Base58(hash),
         deployment_nonce: prefixed_hex(nonce(hit.index)),
     };
     print.detail("deployer", identity.deployer);
-    print.detail("contract hash", &identity.contract_hash);
+    print.detail("contract hash", identity.contract_hash);
     print.detail("deployment nonce", &identity.deployment_nonce);
     emit(CONTRACT_COMMAND, &hit, identity, print)
 }
@@ -538,23 +538,20 @@ pub(crate) struct ContractMatch {
 impl ContractMatch {
     pub(crate) fn read(path: &Path) -> Result<Self, CliError> {
         let report: MatchReport<ContractIdentity> = read_match(path, CONTRACT_COMMAND)?;
-        let decode = |text: &str, field| {
-            let mut bytes = [0; 32];
-            if let Some(hex) = text.strip_prefix("0x")
-                && hex::decode_to_slice(hex, &mut bytes).is_ok()
-            {
-                return Ok(SHA256Hash::from(bytes));
-            }
-            Err(invalid_match(
-                path,
-                format!("{field} must be 0x-prefixed hex for 32 bytes"),
-            ))
-        };
+        let mut nonce = [0; 32];
+        report
+            .identity
+            .deployment_nonce
+            .strip_prefix("0x")
+            .and_then(|hex| hex::decode_to_slice(hex, &mut nonce).ok())
+            .ok_or_else(|| {
+                invalid_match(path, "deploymentNonce must be 0x-prefixed hex for 32 bytes")
+            })?;
         Ok(Self {
             address: report.address.0,
             deployer: report.identity.deployer.0,
-            contract_hash: decode(&report.identity.contract_hash, "contractHash")?,
-            deployment_nonce: decode(&report.identity.deployment_nonce, "deploymentNonce")?,
+            contract_hash: report.identity.contract_hash.0,
+            deployment_nonce: SHA256Hash::from(nonce),
         })
     }
 

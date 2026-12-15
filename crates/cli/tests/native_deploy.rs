@@ -937,9 +937,8 @@ fn human_vanity_output_retains_the_match_identity() {
     let nonce = SHA256Hash::from(
         thruput_json_rpc_types::hex::decode_fixed_hex::<32>(value("deployment nonce:")).unwrap(),
     );
-    let hash = SHA256Hash::from(
-        thruput_json_rpc_types::hex::decode_fixed_hex::<32>(value("contract hash:")).unwrap(),
-    );
+    let hash =
+        SHA256Hash::from(thruput_encoding::decode_fixed::<32>(value("contract hash:")).unwrap());
     let deployer = thruput_signing::strkey::parse_contract_address(deployer).unwrap();
     let address = derive_deploy_address(&deployer, &nonce, &hash).unwrap();
     assert_eq!(
@@ -1225,7 +1224,7 @@ async fn vanity_deploy_reuses_the_matched_nonce_and_checks_the_receipt_before_sa
             matched["deploymentNonce"]
         );
         assert_eq!(
-            thruput_json_rpc_types::hex::prefixed_hex(hash),
+            thruput_encoding::encode(hash.as_ref()),
             matched["contractHash"]
         );
         assert_eq!(identity(&tx).1, matched["address"]);

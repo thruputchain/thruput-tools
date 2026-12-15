@@ -567,13 +567,14 @@ thruput airdrop vanity-alice
 ```
 
 `--vanity` requires `--name`. Wallet creation uses the key name from the match
-unless you pass `--key`. Either way, it checks the owner's public key and rederives the address before
-saving the binding. Use `thruput wallet use vanity-alice` to make it the
-profile's default transaction wallet. The profile's signing key must own it.
+unless you pass `--key`. Either way, it checks the owner's public key and
+rederives the address before saving the binding. Use
+`thruput wallet use vanity-alice` to make it the profile's default transaction
+wallet. The profile's signing key must own it.
 
-For a contract, use the Base58 address of the native wallet that will deploy
-and the exact compiled artifact. Here `DEPLOYER` is the address of the effective
-wallet in the selected profile. Pass `--wallet` to `deploy` if you need to select
+For a contract, use the address of the native wallet that will deploy, as
+Base58 or a `Z` StrKey, and the exact compiled artifact. Here `DEPLOYER` is the
+address of the effective wallet in the selected profile. Pass `--wallet` to `deploy` if you need to select
 a different saved wallet.
 
 ```bash
@@ -595,9 +596,9 @@ address. `--vanity` requires a native deployer and cannot be combined with
 The JSON output uses the standard CLI envelope. Both commands report
 `data.schemaVersion: 1`, `address`, `attempts` as a decimal string, and
 `elapsedMs`. Wallet matches include `key`, `ownerPublicKey`, and `accountNonce`
-as a decimal string. Contract matches include `deployer` and the
-`0x`-prefixed `contractHash` and `deploymentNonce`. Match files contain only
-public data.
+as a decimal string. Contract matches include `deployer`, the Base58
+`contractHash`, and the `0x`-prefixed `deploymentNonce`, in the same forms as
+`deploy --json`. Match files contain only public data.
 
 ### `thruput airdrop`
 
