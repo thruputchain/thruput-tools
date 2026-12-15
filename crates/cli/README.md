@@ -509,9 +509,19 @@ commands still load the signer and reject a selected wallet with a different own
 With no default wallet selected, a key uses its nonce-zero native account for
 calls, transfers and deployments. Saved wallets do not change this. To send
 from a saved wallet, select it with `wallet use` or pass the command's wallet
-option. To send from the nonce-zero account again, run
-`thruput config unset default-wallet --profile <NAME>`. A key name as an address target also means the nonce-zero account,
+option. A key name as an address target also means the nonce-zero account,
 unless a saved wallet or contract alias has that name.
+
+To send from the nonce-zero account again, clear the selection:
+
+```bash
+thruput config unset default-wallet --profile local             # outside a project
+thruput config unset default-wallet --profile local --project   # inside a project
+thruput config unset default-wallet --profile local --global
+```
+
+A project profile inherits `default_wallet` from the global profile of the same
+name. If both layers set it, clear both.
 
 `wallet create` does not change the default wallet. Repeat creation of the
 identical binding leaves it unchanged. An existing name for a different account

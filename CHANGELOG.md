@@ -39,7 +39,9 @@ the sender.
   key's nonce-zero account unless a saved wallet or contract alias has that
   name.
 - `thruput config unset default-wallet --profile <NAME>` clears the selection,
-  and `config set` accepts `default-wallet` too.
+  and `config set` accepts `default-wallet` too. Inside a project, add
+  `--project` or `--global`. A project profile inherits the global value, so
+  clear both layers if both set it.
 
 ## 0.49.1
 
