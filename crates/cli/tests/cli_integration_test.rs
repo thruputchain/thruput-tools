@@ -6834,8 +6834,10 @@ fn invalid_saved_address_format_warns_and_falls_back_to_base58() {
     assert!(output.status.success());
     assert_eq!(output.stdout, expected.stdout);
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("address_format is invalid"), "{stderr}");
-    assert!(stderr.contains("showing addresses as base58"), "{stderr}");
+    assert!(
+        stderr.contains("expected `base58` or `strkey`; showing addresses as base58"),
+        "{stderr}"
+    );
 }
 
 #[test]

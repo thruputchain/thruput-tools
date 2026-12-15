@@ -597,7 +597,7 @@ pub(crate) fn load_global_field<T: DeserializeOwned>(key: &str) -> Result<Option
         .transpose()
         .map_err(|error| CliError::ConfigFileInvalid {
             path,
-            message: format!("{key} is invalid: {error}"),
+            message: format!("{key} is invalid: {}", error.message()),
         })
 }
 
