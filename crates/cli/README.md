@@ -1283,6 +1283,22 @@ Editable fields are `network`, `rpc-url`, `network-hash`, `default-key`, and
 exists in the selected layer. `config unset` removes only the selected layer's
 field, so removing a project override may reveal an inherited global value.
 
+`address-format` is a global setting, not a profile field. Set it without
+`--profile` or `--project`:
+
+```bash
+thruput config set address-format strkey   # show addresses as Z StrKeys
+thruput config unset address-format        # back to base58
+```
+
+It changes how human output shows account and contract addresses. JSON output,
+RPC and saved addresses stay base58. `--address-format base58|strkey` overrides
+it for one command. An invalid saved value gives a warning, and addresses show
+as base58.
+
+With `--json`, `config set`, `config unset` and `config use` report
+`data.schemaVersion` 2. `profile` is absent for `address-format`.
+
 Mutations always target one physical file:
 
 | Location | Scope behavior |
@@ -1330,6 +1346,7 @@ can also use the active local node endpoint and runtime artifacts written by
 |------|-------------|
 | `-q`, `--quiet` | Suppress status messages |
 | `--json` | Emit structured JSON output |
+| `--address-format <base58\|strkey>` | Show addresses in this form in human output |
 
 `--json` output uses `camelCase` field names throughout. Values such as enum
 names and map keys taken from your own data (key, profile and contract names)
@@ -1341,7 +1358,8 @@ unversioned with `snake_case` fields.
 
 `--profile` selects runtime configuration on commands such as `build`, `test`,
 `deploy`, `call`, `storage`, and `status`. On `config set` and `config unset`,
-the required `--profile` names the mutation target instead. `--rpc-url` and
+`--profile` names the mutation target instead. It is required for every field
+except the global `address-format`. `--rpc-url` and
 `--runtime-manifest` are available on RPC-facing commands when you need a
 one-off endpoint or local-dev account override. Stored signing keys are global;
 profiles may name a default key.

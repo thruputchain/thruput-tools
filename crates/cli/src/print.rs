@@ -42,9 +42,13 @@ impl Print {
     pub(crate) fn with_address_format(mut self, format: Option<AddressFormat>) -> Self {
         if !self.json {
             // A broken config must not prevent unrelated commands from running.
-            self.address_format = format
-                .or_else(|| crate::config::load_address_format().ok().flatten())
-                .unwrap_or_default();
+            let saved = || {
+                crate::config::load_address_format().unwrap_or_else(|error| {
+                    self.warn(format_args!("{error}; showing addresses as base58"));
+                    None
+                })
+            };
+            self.address_format = format.or_else(saved).unwrap_or_default();
         }
         self
     }

@@ -6768,6 +6768,77 @@ fn address_format_rejects_invalid_values_and_profile_scope_without_writing() {
 }
 
 #[test]
+fn config_mutation_json_reads_back_for_profile_fields_and_the_address_format() {
+    use thruput_cli::config::{ConfigField, ConfigMutationReport, ConfigScope};
+
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let report = |args: &[&str]| -> ConfigMutationReport {
+        let output = thruput()
+            .args(["--json", "config"])
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        serde_json::from_value(envelope["data"].clone()).unwrap()
+    };
+
+    // Surrounding whitespace is ignored, as for the profile fields.
+    let global = report(&["set", " address-format ", " strkey "]);
+    assert_eq!(global.schema_version, 2);
+    assert_eq!(global.profile, None);
+    assert_eq!(global.scope, ConfigScope::Global);
+    assert_eq!(global.path, config.join("thruput/config.toml"));
+    assert_eq!(global.field, Some(ConfigField::AddressFormat));
+    assert!(global.changed);
+    assert!(!report(&["set", "address-format", "strkey"]).changed);
+    assert!(report(&["unset", "address-format"]).changed);
+
+    let profile = report(&[
+        "set",
+        "rpc-url",
+        "http://127.0.0.1:2",
+        "--profile",
+        "default",
+        "--project",
+    ]);
+    assert_eq!(profile.schema_version, 2);
+    assert_eq!(profile.profile.as_deref(), Some("default"));
+    assert_eq!(profile.field, Some(ConfigField::RpcUrl));
+}
+
+#[test]
+fn invalid_saved_address_format_warns_and_falls_back_to_base58() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let run = || {
+        thruput()
+            .args(["keys", "ls"])
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap()
+    };
+    let expected = run();
+    let global = config.join("thruput/config.toml");
+    let mut contents = std::fs::read_to_string(&global).unwrap();
+    contents.insert_str(0, "address_format = \"StrKey\"\n");
+    std::fs::write(&global, contents).unwrap();
+
+    let output = run();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, expected.stdout);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("address_format is invalid"), "{stderr}");
+    assert!(stderr.contains("showing addresses as base58"), "{stderr}");
+}
+
+#[test]
 fn address_format_preference_is_global_and_only_affects_human_output() {
     let (_tmp, project, config) = empty_wallet_fixture();
     let run = |args: &[&str]| {

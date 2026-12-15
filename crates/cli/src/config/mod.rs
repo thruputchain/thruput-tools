@@ -14,9 +14,7 @@ fn line_column(contents: &str, offset: usize) -> (usize, usize) {
     (line, current_line.chars().count() + 1)
 }
 
-pub(crate) use global::{
-    AddressFormat, load_address_format, save_address_format, save_default_key_if_unset,
-};
+pub(crate) use global::{AddressFormat, load_address_format, save_default_key_if_unset};
 
 pub use dirs::{cache_dir, config_dir, home_dir, keys_dir};
 pub use global::{
@@ -30,7 +28,7 @@ pub use mutate::{
     NewProfileOptions, create_profile, remove_profile, set_profile_field, unset_profile_field,
     use_profile,
 };
-pub(crate) use mutate::{prepare_profile_removal, remove_confirmed_profile};
+pub(crate) use mutate::{prepare_profile_removal, remove_confirmed_profile, set_address_format};
 pub use project::{
     Network, ProfileOverrides, ProjectProfile, ResolvedProfile, SavedWalletBinding, WalletKind,
     active_profile_name, find_project_config, load_project_profiles, parse_contract_alias,
@@ -42,6 +40,7 @@ pub use project::{
 pub(crate) use project::{
     prepare_profile_wallet_removal, remove_prepared_profile_wallet, save_native_wallet,
 };
+pub(crate) use read::parse_address_format;
 pub use read::{
     CONFIG_GET_JSON_SCHEMA_VERSION, CONFIG_PROFILES_JSON_SCHEMA_VERSION, ConfigField,
     ConfigFieldValue, ConfigGetReport, ConfigProfileRow, ConfigProfileStatus, ConfigProfilesReport,

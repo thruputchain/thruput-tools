@@ -225,33 +225,19 @@ fn update_address_format(
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    use clap::ValueEnum;
     if profile.is_some() || project {
         return Err(CliError::InvalidArgument {
             argument: "address-format".into(),
             message: "this setting is global; omit --profile and --project".into(),
         });
     }
-    let format = value
-        .map(|value| crate::config::AddressFormat::from_str(value, false))
-        .transpose()
-        .map_err(|_| CliError::ConfigValueInvalid {
-            field: "address-format".into(),
-            message: "expected base58 or strkey".into(),
-        })?;
-    let changed = crate::config::save_address_format(format)?;
-    let effective = format.unwrap_or_default();
-    print.status(format_args!("Address format: {}", effective.as_str()));
-    print.json(&CommandResult::new(
-        cmd,
-        serde_json::json!({
-            "schemaVersion": crate::config::CONFIG_MUTATION_JSON_SCHEMA_VERSION,
-            "scope": "global",
-            "field": "address-format",
-            "changed": changed,
-            "addressFormat": effective,
-        }),
-    ))
+    let format = value.map(crate::config::parse_address_format).transpose()?;
+    let report = crate::config::set_address_format(format)?;
+    print.status(format_args!(
+        "Address format: {}",
+        format.unwrap_or_default().as_str()
+    ));
+    print.json(&CommandResult::new(cmd, report))
 }
 
 fn required_profile(profile: Option<&str>) -> Result<&str, CliError> {
@@ -273,10 +259,10 @@ pub fn set(
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    if field == "address-format" {
+    let field = ConfigField::from_str(field)?;
+    if field == ConfigField::AddressFormat {
         return update_address_format(Some(value), profile, project, cmd, print);
     }
-    let field = ConfigField::from_str(field)?;
     let report = set_profile_field(
         start,
         required_profile(profile)?,
@@ -301,10 +287,10 @@ pub fn unset(
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    if field == "address-format" {
+    let field = ConfigField::from_str(field)?;
+    if field == ConfigField::AddressFormat {
         return update_address_format(None, profile, project, cmd, print);
     }
-    let field = ConfigField::from_str(field)?;
     let report = unset_profile_field(start, required_profile(profile)?, field, global, project)?;
     render_mutation("Unset", &report, print);
     if !print.is_json() {
@@ -342,7 +328,7 @@ fn render_mutation(action: &str, report: &ConfigMutationReport, print: &Print) {
             } else {
                 "No change for"
             };
-            let profile = terminal_safe(&report.profile);
+            let profile = terminal_safe(report.profile.as_deref().unwrap_or_default());
             if let Some(field) = report.field {
                 print.success(format_args!("{state} `{field}` in profile `{profile}`"));
             } else {
@@ -402,7 +388,7 @@ fn render_inherited_fallback(
     }
     let Some((value, ConfigSourceKind::Global)) = load_persisted_config(start)
         .ok()
-        .and_then(|config| config.resolve(&report.profile).ok())
+        .and_then(|config| config.resolve(report.profile.as_deref()?).ok())
         .and_then(|profile| merged_field(&profile, field))
     else {
         return;
@@ -442,6 +428,7 @@ fn merged_field(
             profile.values.default_wallet.clone()?,
             profile.sources.default_wallet.as_ref()?,
         ),
+        ConfigField::AddressFormat => return None,
     };
     Some((value, source.kind))
 }
