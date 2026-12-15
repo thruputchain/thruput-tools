@@ -24,6 +24,10 @@ const SHARED_CODES: &[(&str, &str)] = &[
     ("missing_rpc_url", "LocalNodeUnavailable"),
     ("cargo_failed", "CargoFailedWithOutput"),
     ("node_supervisor_error", "NodeExitedBeforeReady"),
+    (
+        "protocol_intro_rejected",
+        "NodeSupervisorShapeIntroRejected",
+    ),
     ("invalid_event_limit", "InvalidTokenTransferLimit"),
     ("invalid_event_cursor", "InvalidTokenTransferCursor"),
     ("invalid_event_options", "InvalidTokenTransferOptions"),

@@ -392,6 +392,13 @@ pub enum CliError {
         message: String,
         expected_protocol: Option<String>,
     },
+    #[error("node supervisor error: {0}")]
+    #[code("protocol_intro_rejected")]
+    #[hint(
+        "the node's procedures differ from the ones this thruput node calls; use a \
+        hog-devnode and a thruput node built from compatible protocol versions"
+    )]
+    NodeSupervisorShapeIntroRejected(String),
     #[error("local node already running: {0}")]
     #[hint("stop the running `thruput node` process before starting another local node")]
     LocalNodeAlreadyRunning(String),

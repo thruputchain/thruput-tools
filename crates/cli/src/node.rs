@@ -1342,6 +1342,9 @@ fn map_node_supervisor_error(err: &thruput_node_supervisor::NodeSupervisorError)
             message,
             expected_protocol: expected_protocol.clone(),
         },
+        thruput_node_supervisor::NodeSupervisorError::ShapeIntroRejected { .. } => {
+            CliError::NodeSupervisorShapeIntroRejected(message)
+        }
         thruput_node_supervisor::NodeSupervisorError::ExitedBeforeReady {
             program, status, ..
         } => CliError::NodeExitedBeforeReady {
@@ -2017,6 +2020,25 @@ mod tests {
         assert!(
             matches!(err, CliError::Other(message) if message.contains("requires block driver interval"))
         );
+    }
+
+    #[test]
+    fn shape_intro_rejection_keeps_the_intro_code_without_the_override_hint() {
+        let err = NodeSupervisorError::ShapeIntroRejected {
+            reason: "ViewGateway rejected procedure 2".to_string(),
+        };
+        let cli_error = map_node_supervisor_error(&err);
+
+        assert!(matches!(
+            cli_error,
+            CliError::NodeSupervisorShapeIntroRejected(_)
+        ));
+        assert_eq!(cli_error.code(), "protocol_intro_rejected");
+        let hint = cli_error
+            .hint()
+            .expect("shape rejection should have a specific hint");
+        assert!(hint.contains("compatible protocol versions"));
+        assert!(!hint.contains("--hogd-protocol"));
     }
 
     #[test]

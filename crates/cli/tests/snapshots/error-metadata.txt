@@ -257,6 +257,10 @@ NodeSupervisorProtocolIntroRejected
   code: protocol_intro_rejected
   hint: computed
 
+NodeSupervisorShapeIntroRejected
+  code: protocol_intro_rejected
+  hint text: the node's procedures differ from the ones this thruput node calls; use a hog-devnode and a thruput node built from compatible protocol versions
+
 LocalNodeAlreadyRunning
   code: local_node_already_running
   hint text: stop the running `thruput node` process before starting another local node
