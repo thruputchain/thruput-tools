@@ -65,7 +65,7 @@ fn malformed_events_are_rejected_and_empty_data_is_preserved() {
 }
 
 #[test]
-fn malformed_events_are_counted_without_dropping_the_good_ones() {
+fn one_malformed_event_rejects_the_whole_payload() {
     let good = TxEmittedEvent {
         contract_address: [1; 32].into(),
         num_topics: 1,
@@ -77,10 +77,11 @@ fn malformed_events_are_counted_without_dropping_the_good_ones() {
         serialized_event: BytesM(vec![0; TOPIC_SIZE]),
     };
 
-    let parsed = parse_emitted_events(VecM::<_>(vec![good, malformed]), None);
+    let events = parse_emitted_events(VecM::<_>(vec![good.clone()]), None)
+        .expect("a well-formed payload should parse");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].contract_address.0, [1; 32].into());
+    assert_eq!(events[0].data.0, vec![9; 4]);
 
-    assert_eq!(parsed.events.len(), 1);
-    assert_eq!(parsed.dropped, 1);
-    assert_eq!(parsed.events[0].contract_address.0, [1; 32].into());
-    assert_eq!(parsed.events[0].data.0, vec![9; 4]);
+    assert!(parse_emitted_events(VecM::<_>(vec![good, malformed]), None).is_none());
 }

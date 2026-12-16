@@ -113,15 +113,9 @@ fn output(value: InvocationFrameOutput) -> Result<out::InvocationOutput, RpcServ
 fn events<const MAX: u32>(
     value: VecM<TxEmittedEvent, MAX>,
 ) -> Result<Vec<out::EmittedEvent>, RpcServerError> {
-    let parsed = crate::event::parse_emitted_events(value, None);
-    if parsed.dropped != 0 {
-        return Err(invalid(
-            Reason::InvalidEncoding,
-            "malformed simulation event",
-        ));
-    }
-    Ok(parsed
-        .events
+    let events = crate::event::parse_emitted_events(value, None)
+        .ok_or_else(|| invalid(Reason::InvalidEncoding, "malformed simulation event"))?;
+    Ok(events
         .into_iter()
         .map(|event| {
             let thruput_json_rpc_types::events::EmittedEvent {

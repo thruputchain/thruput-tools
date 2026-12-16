@@ -21,19 +21,6 @@ pub const TOPIC_SIZE: usize = 32;
 /// Most topics an event may declare.
 pub const MAX_TOPICS: u32 = 3;
 
-/// Events parsed from one hogd payload, with the malformed ones counted.
-///
-/// Parsing skips a malformed event and counts it in `dropped`, so a caller
-/// can reject the payload, as the native decoders do, without re-walking the
-/// input.
-#[derive(Debug, Default)]
-pub struct ParsedEvents {
-    /// Events that parsed cleanly, in wire order.
-    pub events: Vec<EmittedEvent>,
-    /// How many events were dropped as malformed.
-    pub dropped: usize,
-}
-
 /// Parse a `TxEmittedEvent` into an `EmittedEvent` with split topics and data.
 ///
 /// Returns `None` if the event is malformed — `num_topics` above
@@ -43,7 +30,7 @@ pub struct ParsedEvents {
 pub fn parse_emitted_event(raw: TxEmittedEvent, tx_hash: Option<TxHash>) -> Option<EmittedEvent> {
     let num_topics = raw.num_topics;
     if num_topics > MAX_TOPICS {
-        tracing::warn!(?tx_hash, num_topics, "event has too many topics, skipping");
+        tracing::warn!(?tx_hash, num_topics, "event has too many topics");
         return None;
     }
 
@@ -54,7 +41,7 @@ pub fn parse_emitted_event(raw: TxEmittedEvent, tx_hash: Option<TxHash>) -> Opti
             ?tx_hash,
             num_topics,
             event_len = bytes.len(),
-            "serialized_event too short for declared topics, skipping"
+            "serialized_event too short for declared topics"
         );
         return None;
     }
@@ -78,24 +65,19 @@ pub fn parse_emitted_event(raw: TxEmittedEvent, tx_hash: Option<TxHash>) -> Opti
     })
 }
 
-/// Parse every event in a hogd payload, counting the malformed ones.
+/// Parse every event in a hogd payload, in wire order.
 ///
-/// The const bound is the payload's own cap — receipts and view results
-/// declare different ones — so callers pass their wire vector as it comes.
-/// `tx_hash` identifies committed transactions; simulations pass `None`.
+/// Returns `None` if any event is malformed, so a payload is either decoded
+/// whole or rejected. The const bound is the payload's own cap — receipts and
+/// view results declare different ones — so callers pass their wire vector as
+/// it comes. `tx_hash` identifies committed transactions; simulations pass
+/// `None`.
 pub fn parse_emitted_events<const MAX: u32>(
     raw: VecM<TxEmittedEvent, MAX>,
     tx_hash: Option<TxHash>,
-) -> ParsedEvents {
-    let mut parsed = ParsedEvents {
-        events: Vec::with_capacity(raw.0.len()),
-        dropped: 0,
-    };
-    for event in raw.0 {
-        match parse_emitted_event(event, tx_hash) {
-            Some(event) => parsed.events.push(event),
-            None => parsed.dropped += 1,
-        }
-    }
-    parsed
+) -> Option<Vec<EmittedEvent>> {
+    raw.0
+        .into_iter()
+        .map(|event| parse_emitted_event(event, tx_hash))
+        .collect()
 }

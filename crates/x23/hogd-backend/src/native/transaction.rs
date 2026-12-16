@@ -117,12 +117,8 @@ pub fn receipt(
     };
     let decode = || {
         let execution = execution(log.exec_result, log.root_output)?;
-        let parsed = crate::event::parse_emitted_events(log.events, Some(tx_hash));
-        if parsed.dropped != 0 {
-            return Err(invalid(Reason::InvalidEncoding, "malformed receipt event").into());
-        }
-        let events = parsed
-            .events
+        let events = crate::event::parse_emitted_events(log.events, Some(tx_hash))
+            .ok_or_else(|| invalid(Reason::InvalidEncoding, "malformed receipt event"))?
             .into_iter()
             .map(|event| out::EmittedEvent {
                 address: event.contract_address,
