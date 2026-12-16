@@ -216,8 +216,8 @@ pub struct GatewayContext {
     /// `dbgateway_get_items` RPC per fired batch.
     pub storage_batcher: StorageReadBatcher,
 
-    /// Request coalescer for `chainTip` and `chainConfig`. One DB configuration RPC
-    /// can satisfy many concurrent client requests.
+    /// Request coalescer for `getChainTip` and `getChainConfig`. One DB configuration
+    /// RPC can satisfy many concurrent client requests.
     pub tip_coalescer: TipCoalescer,
 
     /// x23 RPC client to hogd `ViewGateway`.
