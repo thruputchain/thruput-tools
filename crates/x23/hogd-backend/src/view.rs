@@ -19,6 +19,10 @@ use xdr_common::{BytesM, VecM};
 
 /// Build a batch with the remaining caller budget, rounded down to milliseconds.
 /// Every call runs at `block_timepoint`.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "public API of a published crate: by-value would break its callers"
+)]
 pub fn view_batch_query(
     request: thruput_json_rpc_types::view::ViewBatchRequest,
     gas_limit: u64,
@@ -46,6 +50,10 @@ pub fn view_batch_query(
 
 /// Restate a built batch at `block_timepoint` for a retry, with the caller's
 /// remaining budget, so a retry does not rebuild the calls.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "public API of a published crate: by-value would break its callers"
+)]
 pub fn restate_view_batch(
     query: &mut thruput_view::ViewGatewayBatchQuery,
     block_timepoint: &TimePoint,
@@ -111,6 +119,10 @@ pub fn view_query(
 /// and picks its snapshot after the caller picks the timepoint, so a block
 /// committed in between can refuse a timepoint that was valid when stated.
 /// Callers retry once at a timepoint at or after `tip` when this holds.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "public API of a published crate: by-value would break its callers"
+)]
 pub fn view_timepoint_refused(stated: &TimePoint, tip: &TimePoint) -> bool {
     **tip > **stated
 }

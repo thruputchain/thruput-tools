@@ -116,6 +116,10 @@ pub enum IterationOrder {
 /// Where to begin iteration on the initial call.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq, Hash)]
 #[serde(tag = "kind", rename_all = "camelCase", from = "BlockAnchorFields")]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "the wire `kind` tags derive from the variant names"
+)]
 pub enum BlockAnchor {
     AtBeginning,
     AtEnd,

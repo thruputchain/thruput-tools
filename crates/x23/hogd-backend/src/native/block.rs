@@ -7,6 +7,10 @@ use xdrs::XDRDiscriminant;
 
 /// Only an explicit authoritative indexer miss is absence. RPC/decoding failures
 /// must reach this function's caller as errors, never as a synthetic miss.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "public API of a published crate: by-value would break its callers"
+)]
 pub fn block_lookup(
     height: &BlockHeight,
     result: BlockLookupResult,

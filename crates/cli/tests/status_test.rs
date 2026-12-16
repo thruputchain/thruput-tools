@@ -26,7 +26,7 @@ fn status_succeeds_when_fully_configured() {
     let _devnode_binary = EnvGuard::set("THRUPUT_DEVNODE_BINARY", &devnode);
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -77,7 +77,7 @@ fn collect_report_prefers_profile_default_key_over_global_default() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -85,7 +85,7 @@ fn collect_report_prefers_profile_default_key_over_global_default() {
     )
     .unwrap();
     thruput_cli::keys::generate(
-        &Some("bob".into()),
+        Some("bob"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -138,7 +138,7 @@ fn collect_report_warns_when_global_default_key_is_missing_on_disk() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -204,7 +204,7 @@ counter = "{project_counter}"
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -285,7 +285,7 @@ fn quiet_status_exits_zero_with_no_output_when_fully_configured() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",

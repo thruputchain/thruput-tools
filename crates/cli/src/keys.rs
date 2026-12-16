@@ -114,13 +114,13 @@ pub struct KeySummary {
 
 /// Generate a new signing key of the given scheme.
 pub fn generate(
-    name: &Option<String>,
+    name: Option<&str>,
     scheme: KeyScheme,
     fund: bool,
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    let name = name.as_deref().unwrap_or(DEFAULT_KEY_NAME);
+    let name = name.unwrap_or(DEFAULT_KEY_NAME);
     validate_stored_key_name(name)?;
 
     let path = key_path(name)?;

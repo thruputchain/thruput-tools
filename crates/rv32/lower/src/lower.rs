@@ -162,6 +162,10 @@ pub fn lower(elf_bytes: &[u8]) -> Result<Lowered> {
 }
 
 /// [`lower`] with an explicit data address space.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "public API of a published crate: by-value would break its callers"
+)]
 pub fn lower_with(elf_bytes: &[u8], options: &LowerOptions) -> Result<Lowered> {
     if options.memory_bytes == 0 {
         return Err(invalid("memory_bytes must be nonzero"));
