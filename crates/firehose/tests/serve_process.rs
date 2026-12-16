@@ -91,13 +91,13 @@ async fn serve_http_health_is_starting_then_healthy_then_stale_without_writer() 
     );
     let mut writer = Store::open(&archive).unwrap();
     let mut first = fixture();
-    first.origin.first_height = 0.into();
+    first.origin.first_height = thruput_xdr::types::BlockHeight::from_blocks(0);
     first
         .block
         .payload
         .consensus_value
         .proposal_header
-        .block_height = 0.into();
+        .block_height = thruput_xdr::types::BlockHeight::from_blocks(0);
     common::rehash(&mut first);
     let appended = tokio::time::Instant::now();
     writer.append(&first).unwrap();

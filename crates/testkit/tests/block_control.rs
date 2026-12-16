@@ -86,9 +86,9 @@ async fn block_controls_send_decimal_nanoseconds_and_decode_results() {
 
     let block = network.produce_block().await.unwrap();
     assert_eq!(block.height, 7);
-    assert_eq!(*block.timepoint, 1_700_000_000_000_000_000);
+    assert_eq!(block.timepoint.as_unix_nanos(), 1_700_000_000_000_000_000);
     network
-        .produce_block_at(TimePoint::new(1_700_000_000_000_000_000))
+        .produce_block_at(TimePoint::from_unix_nanos(1_700_000_000_000_000_000))
         .await
         .unwrap();
     let blocks = network
@@ -100,20 +100,20 @@ async fn block_controls_send_decimal_nanoseconds_and_decode_results() {
         [8, 9]
     );
     let next = network
-        .set_next_block_timepoint(TimePoint::new(1_800_000_000_000_000_000))
+        .set_next_block_timepoint(TimePoint::from_unix_nanos(1_800_000_000_000_000_000))
         .await
         .unwrap();
-    assert_eq!(*next, 1_800_000_000_000_000_000);
+    assert_eq!(next.as_unix_nanos(), 1_800_000_000_000_000_000);
     let next = network
         .increase_time(Duration::from_hours(72))
         .await
         .unwrap();
-    assert_eq!(*next, 1_800_259_200_000_000_000);
+    assert_eq!(next.as_unix_nanos(), 1_800_259_200_000_000_000);
     let next = network
         .set_block_time_step(Some(Duration::ZERO))
         .await
         .unwrap();
-    assert_eq!(*next, 1_800_259_200_000_000_000);
+    assert_eq!(next.as_unix_nanos(), 1_800_259_200_000_000_000);
     network.set_block_time_step(None).await.unwrap();
     network
         .set_block_driver(BlockDriverMode::Interval, Some(Duration::from_millis(250)))

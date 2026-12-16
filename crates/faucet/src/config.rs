@@ -383,7 +383,7 @@ pub struct NativeTokenConfig {
     pub token_address: ContractAddress,
     /// Display decimals for native token amounts.
     pub decimals: u32,
-    /// Standard ERC20-compatible transfer entrypoint.
+    /// Standard Token-compatible transfer entrypoint.
     pub transfer_entrypoint: HexBytes,
 }
 
@@ -852,7 +852,7 @@ mod tests {
         [network.native_token]
         token_address = "11111111111111111111111111111112"
         decimals = 7
-        transfer_entrypoint = "0x63285b3523f9dc3f"
+        transfer_entrypoint = "0x0d6f079f53749760"
 
         [network.faucet]
         wallet_address = "__FAUCET_ADDRESS__"

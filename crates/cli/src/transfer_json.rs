@@ -92,15 +92,15 @@ mod tests {
     fn committed_report_serializes_decoded_abort_fields() {
         let report = TransferCommittedReport {
             common: report_common(),
-            block_height: thruput_json_rpc_types::BlockHeight::from(43),
+            block_height: thruput_json_rpc_types::BlockHeight::from_blocks(43),
             execution: ReceiptExecution::Abort {
                 abort_data: HexBytes(vec![0x01]),
             },
             events: vec![],
             gas_used: 1_500,
             abort: AbortReport {
-                abort_exception: Some("ERC20Error".into()),
-                abort_exception_crate: Some("thruput-erc20-if".into()),
+                abort_exception: Some("TokenError".into()),
+                abort_exception_crate: Some("thruput-token-if".into()),
                 abort_exception_version: Some("0.1".into()),
                 abort_value: Some(serde_json::json!("TooLarge")),
                 abort_decode_error: None,
@@ -109,8 +109,8 @@ mod tests {
 
         let value = serde_json::to_value(report).expect("bug: report should serialize");
 
-        assert_eq!(value["abortException"], "ERC20Error");
-        assert_eq!(value["abortExceptionCrate"], "thruput-erc20-if");
+        assert_eq!(value["abortException"], "TokenError");
+        assert_eq!(value["abortExceptionCrate"], "thruput-token-if");
         assert_eq!(value["abortExceptionVersion"], "0.1");
         assert_eq!(value["abortValue"], "TooLarge");
         assert!(value.get("abortDecodeError").is_none());
@@ -120,7 +120,7 @@ mod tests {
     fn committed_report_omits_absent_abort_fields() {
         let report = TransferCommittedReport {
             common: report_common(),
-            block_height: thruput_json_rpc_types::BlockHeight::from(43),
+            block_height: thruput_json_rpc_types::BlockHeight::from_blocks(43),
             execution: ReceiptExecution::Return {
                 return_data: HexBytes(vec![]),
             },

@@ -10,6 +10,7 @@ use thruput_indexer::{
 };
 use thruput_json_rpc_types::ConsensusValue;
 use thruput_x23_transport::try_connect;
+use thruput_xdr::types::BlockHeight;
 use thruput_xdr::{
     PROTOCOL_VERSION,
     header::ProposalHeader,
@@ -38,7 +39,7 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
         &self,
         height: BlockHeight,
     ) -> Result<BlockLookupResult, ProgramError> {
-        match *height {
+        match height.as_blocks() {
             1 | 2 => {
                 let hash = SHA256Hash::from([7; 32]);
                 Ok(BlockLookupResult::BlockFound {
@@ -49,12 +50,15 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
                         proposal_txs_hash: hash.into(),
                         upgrades: VecM(vec![]),
                         proposal_header: ProposalHeader {
+                            outbound_hash: thruput_xdr::outbound_queue::OutboundHash::new(
+                                [0; 32].into(),
+                            ),
                             ext: ExtensionPoint::_0,
                             network_hash: hash.into(),
                             config_hash: hash.into(),
                             proposer: [2; 32].into(),
-                            block_timepoint: 123.into(),
-                            block_height: 1.into(),
+                            block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(123),
+                            block_height: BlockHeight::from_blocks(1),
                             txs_hash: hash.into(),
                             storage_hash: hash.into(),
                             events_hash: hash.into(),
@@ -148,12 +152,12 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
             let mut page = history_page(query.limit);
             if query.limit == 11 {
                 // Within indexed coverage, but not the requested block.
-                page.refs.0[0].height = 2.into();
+                page.refs.0[0].height = BlockHeight::from_blocks(2);
             }
             return Ok(TransactionRefPageResult::IndexerQueryOk { page });
         }
         Ok(TransactionRefPageResult::Default {
-            outcome: match *query.height {
+            outcome: match query.height.as_blocks() {
                 7 => Outcome::IndexerQueryInvalidCursor,
                 8 => Outcome::IndexerQueryHistoryUnavailable,
                 height => unreachable!("no test pages block {height}"),
@@ -176,13 +180,17 @@ fn history_page(case: u32) -> thruput_indexer::TransactionRefPage {
                 .into_iter()
                 .map(|byte| thruput_indexer::TransactionRef {
                     tx_hash: SHA256Hash::from([byte; 32]),
-                    height: if case == 11 { 5.into() } else { 1.into() },
+                    height: if case == 11 {
+                        BlockHeight::from_blocks(5)
+                    } else {
+                        BlockHeight::from_blocks(1)
+                    },
                 })
                 .collect(),
         ),
         cursor: BytesM(if case == 12 { vec![1, 2, 3] } else { vec![] }),
-        latest_block: 4.into(),
-        oldest_block: 1.into(),
+        latest_block: BlockHeight::from_blocks(4),
+        oldest_block: BlockHeight::from_blocks(1),
     }
 }
 
@@ -236,26 +244,30 @@ async fn check_native_blocks(ctx: &Arc<GatewayContext>, health: &crate::health::
     let backend = crate::backend::GatewayBackend::new(ctx.clone());
     assert!(
         backend
-            .native_block(context(), 1.into())
+            .native_block(context(), BlockHeight::from_blocks(1))
             .await
             .unwrap()
             .is_some()
     );
     assert!(
         backend
-            .native_block(context(), 3.into())
+            .native_block(context(), BlockHeight::from_blocks(3))
             .await
             .unwrap()
             .is_none()
     );
     for height in [2, 4] {
         assert!(matches!(
-            backend.native_block(context(), height.into()).await,
+            backend
+                .native_block(context(), BlockHeight::from_blocks(height))
+                .await,
             Err(RpcServerError::BackendDataInvalid { .. })
         ));
     }
     assert!(matches!(
-        backend.native_block(context(), 5.into()).await,
+        backend
+            .native_block(context(), BlockHeight::from_blocks(5))
+            .await,
         Err(RpcServerError::BackendUnavailable(_))
     ));
     let metrics = ctx.metrics.gather(&health.snapshot().await).unwrap();
@@ -266,7 +278,9 @@ async fn check_native_blocks(ctx: &Arc<GatewayContext>, health: &crate::health::
     }
     let deadline = RpcRequestContext::new(Some(std::time::Duration::from_millis(20)));
     assert!(matches!(
-        backend.native_block(deadline, 6.into()).await,
+        backend
+            .native_block(deadline, BlockHeight::from_blocks(6))
+            .await,
         Err(RpcServerError::BackendTimeout)
     ));
 }
@@ -288,7 +302,7 @@ async fn check_native_history(ctx: &Arc<GatewayContext>, health: &crate::health:
         limit: Some(limit),
     };
     let block = |height: i64| input::BlockPageRequest {
-        block_height: height.into(),
+        block_height: BlockHeight::from_blocks(height),
         start: None,
         cursor: Some(HexBytes(vec![1, 2, 3])),
         limit: Some(1),
@@ -383,7 +397,7 @@ async fn check_native_history_page_metrics(
             limit,
         };
         let block = input::BlockPageRequest {
-            block_height: 1.into(),
+            block_height: BlockHeight::from_blocks(1),
             start: None,
             cursor,
             limit,

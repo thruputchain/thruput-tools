@@ -33,13 +33,13 @@ minutes = 0
 crate = "thruput-domain-separator"
 minutes = 0
 [[allow.package]]
-crate = "thruput-erc20-if"
+crate = "thruput-token-if"
 minutes = 0
 [[allow.package]]
-crate = "thruput-erc20-pausable-if"
+crate = "thruput-token-pausable-if"
 minutes = 0
 [[allow.package]]
-crate = "thruput-erc20-permit-if"
+crate = "thruput-token-permit-if"
 minutes = 0
 [[allow.package]]
 crate = "thruput-event"

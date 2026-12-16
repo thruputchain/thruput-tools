@@ -52,12 +52,13 @@ fn test_consensus_value() -> ConsensusValue {
         ext: ExtensionPoint::_0,
         prev_hash: ConsensusValueHash::new(XdrHash::from([7; 32])),
         proposal_header: ProposalHeader {
+            outbound_hash: thruput_xdr::outbound_queue::OutboundHash::new([0; 32].into()),
             ext: ExtensionPoint::_0,
             network_hash: NetworkHash::new(XdrHash::from([1; 32])),
             config_hash: ConfigHash::new(XdrHash::from([8; 32])),
             proposer: ValidatorID::new([2; 32]),
-            block_timepoint: TimePoint::new(123),
-            block_height: BlockHeight::from(99i64),
+            block_timepoint: TimePoint::from_unix_nanos(123),
+            block_height: BlockHeight::from_blocks(99i64),
             txs_hash: TxsHash::new(XdrHash::from([3; 32])),
             storage_hash: StorageShortHash::new(XdrHash::from([4; 32])),
             events_hash: EventsHash::new(XdrHash::from([5; 32])),
@@ -77,7 +78,7 @@ fn test_network_descriptor() -> NetworkDescriptor {
         NativeTokenDescriptor::new(
             zero_address(),
             7,
-            HexBytes(vec![0x63, 0x28, 0x5b, 0x35, 0x23, 0xf9, 0xdc, 0x3f]),
+            HexBytes(vec![0x0d, 0x6f, 0x07, 0x9f, 0x53, 0x74, 0x97, 0x60]),
         ),
         FaucetDescriptor::new(zero_address()),
     )
@@ -93,7 +94,7 @@ fn test_network_descriptor() -> NetworkDescriptor {
 #[test]
 fn chain_tip_wire_format() {
     let tip = ChainTip {
-        height: BlockHeight::from(42i64),
+        height: BlockHeight::from_blocks(42i64),
         block_hash: zero_hash(),
     };
     let v: Value = serde_json::to_value(&tip).unwrap();
@@ -119,7 +120,7 @@ fn network_descriptor_wire_format_is_public_and_camel_case() {
     assert_eq!(value["nativeToken"]["decimals"], 7);
     assert_eq!(
         value["nativeToken"]["transferEntrypoint"],
-        "0x63285b3523f9dc3f"
+        "0x0d6f079f53749760"
     );
     assert_eq!(value["airdrop"]["rawAmount"], "100000000");
     assert!(value["airdrop"].get("amountTokens").is_none());
@@ -164,7 +165,7 @@ fn transaction_status_pending() {
 #[test]
 fn transaction_status_committed() {
     let s = TransactionStatus::Committed {
-        height: BlockHeight::from(100i64),
+        height: BlockHeight::from_blocks(100i64),
     };
     let v: Value = serde_json::to_value(&s).unwrap();
     assert_eq!(v["status"], "committed");
@@ -179,11 +180,11 @@ fn committed_height_is_required_and_zero_is_a_real_height() {
     for (json, expected) in [
         (
             serde_json::json!({"status": "committed", "height": "0"}),
-            BlockHeight::from(0),
+            BlockHeight::from_blocks(0),
         ),
         (
             serde_json::json!({"status": "committed", "height": "42"}),
-            BlockHeight::from(42),
+            BlockHeight::from_blocks(42),
         ),
     ] {
         let status: TransactionStatus = serde_json::from_value(json.clone()).unwrap();
@@ -220,7 +221,7 @@ fn transaction_status_unknown() {
 fn transaction_receipt_wire_format() {
     let receipt = TransactionReceipt {
         tx_hash: TxHash(zero_hash()),
-        height: BlockHeight::from(50i64),
+        height: BlockHeight::from_blocks(50i64),
         status: ExecStatus::Ok,
         events: vec![],
         return_data: None,
@@ -318,7 +319,7 @@ fn emitted_event_wire_format() {
 fn identified_event_wire_format() {
     let event = IdentifiedEvent {
         tx_hash: TxHash(zero_hash()),
-        block_height: BlockHeight::from(10i64),
+        block_height: BlockHeight::from_blocks(10i64),
         sequence_number: 0,
         event: EmittedEvent {
             contract_address: zero_address(),
@@ -416,7 +417,9 @@ fn request_types_reject_unknown_fields() {
     for anchor in [
         BlockAnchor::AtBeginning,
         BlockAnchor::AtEnd,
-        BlockAnchor::AtHeight { height: 7.into() },
+        BlockAnchor::AtHeight {
+            height: BlockHeight::from_blocks(7),
+        },
     ] {
         let events = serde_json::to_value(EventQuery {
             filters: EventFilterList(VecM(vec![filter.clone()])),
@@ -476,11 +479,11 @@ fn transaction_ref_page_wire_format() {
     let page = TransactionRefPage {
         refs: vec![TransactionRef {
             tx_hash: TxHash(Base58(thruput_xdr::types::SHA256Hash::from([0xab; 32]))),
-            height: BlockHeight::from(7),
+            height: BlockHeight::from_blocks(7),
         }],
         cursor: PaginationCursor(vec![0x01, 0x02]),
-        latest_block: BlockHeight::from(9),
-        oldest_block: BlockHeight::from(0),
+        latest_block: BlockHeight::from_blocks(9),
+        oldest_block: BlockHeight::from_blocks(0),
     };
     let v: Value = serde_json::to_value(&page).unwrap();
     assert_eq!(
@@ -530,11 +533,11 @@ fn consensus_value_hash_has_stable_golden_vector() {
         .expect("bug: valid consensus value should hash");
     assert_eq!(
         hex::encode(hash.0.as_ref()),
-        "77027501d110d5b4b92b76f64f3953f3f7a41f1280e31ae7de433e3f9677f9b0"
+        "e905f6f99bfbc223775daaf3a48ef92bec257f0f543eed4f280448ffb3b74cea"
     );
     assert_eq!(
         serde_json::to_value(hash).unwrap(),
-        "91Zgy2dZ6Gv3z68UQaQGVLDyQSnFudJNFRgpYvR8u4kw"
+        "GgdGbLzefUFiZe6W3tTDiZwaaQbr1LnpZGHGPNYiWqLd"
     );
 }
 

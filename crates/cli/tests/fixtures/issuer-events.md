@@ -1,14 +1,14 @@
 # Issuer token events
 
 `issuer-events.json` contains RV32 runtime events from
-[SDK 0.56.0](https://github.com/thruputchain/thruput-sdk-rs/tree/afcbd97b081a15ac5eddda33cd4492682182bd82).
-Regenerate from `example-contracts/` in that checkout:
+[SDK token fixtures](https://github.com/thruputchain/thruput-sdk-rs/tree/f3eac5dd0d5c0c36fdd07604ff0102db7ab259a4).
+Regenerate from `fixtures/` in that checkout:
 
 ```sh
-thruput build -p erc20_issuer -- --locked -Zbuild-std=core,alloc
-ISSUER_TOKEN_RV32_ARTIFACT="$PWD/../target/thruput/erc20_issuer.rv32a" \
+thruput build -p token_issuer -- --locked -Zbuild-std=core,alloc
+ISSUER_TOKEN_RV32_ARTIFACT="$PWD/../target/thruput/token_issuer.rv32a" \
 ISSUER_TOKEN_CLI_EVENTS_OUT=/tmp/issuer-events.json \
-  cargo test -p erc20_issuer --locked export_cli_event_fixture -- --ignored
+  cargo test -p token_issuer --locked export_cli_event_fixture -- --ignored
 ```
 
 Clawback emits a standard burn plus context; only the burn contributes to

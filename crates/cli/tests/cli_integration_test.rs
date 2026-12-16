@@ -936,7 +936,7 @@ const HELP_CASES: &[(&[&str], &[HelpText])] = {
             &["token", "transfers"],
             &[
                 Has("exactly one newest-first page"),
-                Has("canonical ERC20 TransferEvent"),
+                Has("canonical Token TransferEvent"),
                 Has("MintEvent"),
                 Has("BurnEvent"),
                 Has("--from"),
@@ -2415,7 +2415,7 @@ fn node_hogd_dev_binary_json_binds_public_host_and_starts_supervisor() {
                 other => panic!("unexpected chain tip: {other:?}"),
             }
         });
-    assert_eq!(*tip.block_height, 0);
+    assert_eq!(tip.block_height.as_blocks(), 0);
 
     let pid = read_pid_file(&pid_path);
     let journal_path = data_dir.join("groundhog-funding.json");
@@ -6625,6 +6625,7 @@ fn deploy_live_json_reports_actionable_native_token_overdraft() {
         stdout["error"]["details"]["reason"],
         "nativeTokenTransferOverdraft"
     );
+    assert_eq!(stdout["error"]["details"]["tokenError"], "tooLarge");
     assert!(stdout["error"]["hint"].as_str().is_some_and(|hint| {
         hint.contains("thruput balance --profile=default -- alice")
             && hint.contains("thruput airdrop --profile=default -- alice")
@@ -8811,7 +8812,8 @@ fn transfer_dry_run_json_outputs_signed_wallet_wrapped_native_token_transfer() {
         signed_tx_entrypoint_from_decoded(&signed_tx),
         "0xc3edb11fdd6d5d58"
     );
-    assert_eq!(*signed_tx.tx.uniquifier.block_expiry_height, 1042);
+    let expiry = signed_tx.tx.uniquifier.block_expiry_height;
+    assert_eq!(expiry.as_blocks(), 1042);
     assert_eq!(
         data["txHash"],
         thruput_encoding::encode(
@@ -8825,7 +8827,7 @@ fn transfer_dry_run_json_outputs_signed_wallet_wrapped_native_token_transfer() {
         target,
         thruput_encoding::encode(thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN.as_ref())
     );
-    assert_eq!(entrypoint, "0x63285b3523f9dc3f");
+    assert_eq!(entrypoint, "0x0d6f079f53749760");
     let (calldata_recipient, raw_amount): (thruput_xdr::types::ContractAddress, u128) =
         xdrs::cxs::decode(&target_calldata).unwrap();
     assert_eq!(
@@ -8951,7 +8953,7 @@ fn transfer_dry_run_on_a_hosted_profile_uses_protocol_native_token_constants() {
         target,
         thruput_encoding::encode(thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN.as_ref())
     );
-    assert_eq!(entrypoint, "0x63285b3523f9dc3f");
+    assert_eq!(entrypoint, "0x0d6f079f53749760");
 }
 
 #[test]
@@ -9436,10 +9438,10 @@ fn transfer_live_committed_failures_preserve_receipt_context() {
 #[test]
 fn transfer_live_decodes_standard_exception_abort() {
     let abort_data = xdrs::cxs::encode(&(
-        <thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR,
-        thruput_erc20_if::ERC20Error::TooLarge,
+        <thruput_token_if::TokenError as thruput_sdk::exn::Exn>::SELECTOR,
+        thruput_token_if::TokenError::TooLarge,
     ))
-    .expect("bug: ERC20 exception should encode");
+    .expect("bug: Token exception should encode");
     let abort_hex = format!("0x{}", hex::encode(&abort_data));
 
     let run = run_transfer_live_mock_with_hash(
@@ -9458,8 +9460,8 @@ fn transfer_live_decodes_standard_exception_abort() {
     let stdout: serde_json::Value = serde_json::from_slice(&run.output.stdout).unwrap();
     assert_eq!(stdout["ok"], false);
     assert_eq!(stdout["data"]["execution"]["abortData"], abort_hex);
-    assert_eq!(stdout["data"]["abortException"], "ERC20Error");
-    assert_eq!(stdout["data"]["abortExceptionCrate"], "thruput-erc20-if");
+    assert_eq!(stdout["data"]["abortException"], "TokenError");
+    assert_eq!(stdout["data"]["abortExceptionCrate"], "thruput-token-if");
     assert_eq!(stdout["data"]["abortExceptionVersion"], "0.1");
     assert_eq!(stdout["data"]["abortValue"], "TooLarge");
     assert!(stdout["data"].get("abortDecodeError").is_none());
@@ -11396,14 +11398,14 @@ fn call_live_json_decodes_library_abort() {
 }
 
 #[test]
-fn call_live_json_decodes_erc20_permit_abort() {
+fn call_live_json_decodes_token_permit_abort() {
     // No local metadata declares the exception, so it resolves through the
-    // same standard-exception registry an ERC20 abort does.
+    // same standard-exception registry a Token abort does.
     let abort_data = xdrs::cxs::encode(&(
-        <thruput_erc20_permit_if::ERC20PermitError as thruput_sdk::exn::Exn>::SELECTOR,
-        thruput_erc20_permit_if::ERC20PermitError::ExceedsGrant,
+        <thruput_token_permit_if::TokenPermitError as thruput_sdk::exn::Exn>::SELECTOR,
+        thruput_token_permit_if::TokenPermitError::ExceedsGrant,
     ))
-    .expect("bug: ERC20 permit exception should encode");
+    .expect("bug: Token permit exception should encode");
     let abort_hex = format!("0x{}", hex::encode(&abort_data));
     let output = run_live_call(sample_reverted_call_receipt(42, &abort_hex), true);
 
@@ -11415,10 +11417,10 @@ fn call_live_json_decodes_erc20_permit_abort() {
     assert_eq!(stdout["error"]["code"], "transaction_reverted");
     assert_eq!(stdout["data"]["execution"]["result"], "abort");
     assert_eq!(stdout["data"]["execution"]["abortData"], abort_hex);
-    assert_eq!(stdout["data"]["abortException"], "ERC20PermitError");
+    assert_eq!(stdout["data"]["abortException"], "TokenPermitError");
     assert_eq!(
         stdout["data"]["abortExceptionCrate"],
-        "thruput-erc20-permit-if"
+        "thruput-token-permit-if"
     );
     assert_eq!(stdout["data"]["abortExceptionVersion"], "0.1");
     assert_eq!(stdout["data"]["abortValue"], "ExceedsGrant");
@@ -14572,16 +14574,16 @@ fn events_list_preserves_rpc_errors() {
 fn transfer_signature() -> String {
     format!(
         "0x{}",
-        hex::encode(*thruput_erc20_if::TransferEvent::SIGNATURE)
+        hex::encode(*thruput_token_if::TransferEvent::SIGNATURE)
     )
 }
 
 fn mint_signature() -> String {
-    format!("0x{}", hex::encode(*thruput_erc20_if::MintEvent::SIGNATURE))
+    format!("0x{}", hex::encode(*thruput_token_if::MintEvent::SIGNATURE))
 }
 
 fn burn_signature() -> String {
-    format!("0x{}", hex::encode(*thruput_erc20_if::BurnEvent::SIGNATURE))
+    format!("0x{}", hex::encode(*thruput_token_if::BurnEvent::SIGNATURE))
 }
 
 fn all_token_event_filters(token: &str) -> serde_json::Value {
@@ -15883,7 +15885,7 @@ fn assert_transfer_submission(signed_hex: &str, expected_sender: &str) -> Transf
         target,
         thruput_encoding::encode(thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN.as_ref())
     );
-    assert_eq!(entrypoint, "0x63285b3523f9dc3f");
+    assert_eq!(entrypoint, "0x0d6f079f53749760");
     let (recipient, raw_amount): (thruput_xdr::types::ContractAddress, u128) =
         xdrs::cxs::decode(&calldata).unwrap();
     assert_eq!(
@@ -16762,10 +16764,10 @@ fn sample_failed_deploy_receipt(height: i64) -> serde_json::Value {
 
 fn sample_insufficient_funding_deploy_receipt(height: i64) -> serde_json::Value {
     let abort_data = xdrs::cxs::encode(&(
-        <thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR,
-        thruput_erc20_if::ERC20Error::TooLarge,
+        <thruput_token_if::TokenError as thruput_sdk::exn::Exn>::SELECTOR,
+        thruput_token_if::TokenError::TooLarge,
     ))
-    .expect("bug: ERC20 exception should encode");
+    .expect("bug: Token exception should encode");
     serde_json::json!({
         "transactionHash": mock_tx_hash(),
         "blockHeight": height.to_string(),

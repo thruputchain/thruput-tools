@@ -12,15 +12,11 @@ use thruput_signing::{
     LocalSigner, PubkeyAccount, SignTransactionParams, derive_dev_account_signer,
     sign_and_encode_transaction_hex, transaction_hash,
 };
-use thruput_xdr::contract::ContractEntrypointID;
 use thruput_xdr::types::{ContractAddress, NetworkHash};
 use tokio::io::AsyncReadExt;
 
 use crate::BenchError;
 use thruput_json_rpc_types::{base58::Base58, transaction::TxHash};
-
-const NATIVE_TOKEN_BALANCE_ENTRYPOINT: ContractEntrypointID =
-    ContractEntrypointID::new(0x41ac_95d6_e06e_2620_u64.to_be_bytes());
 
 const MAX_RUNTIME_MANIFEST_BYTES: u64 = 1024 * 1024;
 
@@ -66,7 +62,7 @@ pub(super) fn generate_tx_batch(
                 thruput_signing::default_wallet::BuildDefaultWalletCallTransaction {
                     account: &native,
                     target_address: thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN,
-                    target_entrypoint: NATIVE_TOKEN_BALANCE_ENTRYPOINT,
+                    target_entrypoint: thruput_signing::NATIVE_TOKEN_BALANCE_OF_ENTRYPOINT,
                     target_calldata: &calldata,
                     gas_limit: 20_000_000,
                     target_gas_limit: 10_000_000,

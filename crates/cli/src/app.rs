@@ -2102,9 +2102,9 @@ impl EventsCommand {
 
 #[derive(Subcommand)]
 enum TokenCommand {
-    /// List one page of canonical ERC20 transfer history
+    /// List one page of canonical Token transfer history
     #[command(
-        long_about = "List exactly one newest-first page of canonical ERC20 TransferEvent, MintEvent, and BurnEvent records.\n\n\
+        long_about = "List exactly one newest-first page of canonical Token TransferEvent, MintEvent, and BurnEvent records.\n\n\
                       Participant filters are applied by the server. --account matches transfers \
                       where the address is either sender or recipient, including mints and burns. \
                       --from excludes mints; --to excludes burns. A zero address is a real participant, \

@@ -141,7 +141,7 @@ pub struct NativeTokenDescriptor {
     pub token_address: ContractAddress,
     /// Display decimals for native token amounts.
     pub decimals: u32,
-    /// Standard ERC20-compatible transfer entrypoint.
+    /// Standard Token-compatible transfer entrypoint.
     pub transfer_entrypoint: HexBytes,
 }
 

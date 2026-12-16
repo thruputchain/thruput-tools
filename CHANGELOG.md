@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Token interfaces
+
+- **Breaking:** the native transfer selector is now `0x0d6f079f53749760`.
+  Regenerate bindings and update faucet configurations with the runtime.
+  The ABI uses `ThruputToken`, `ThruputNft` and `ThruputInterfaceDiscovery`.
+  Generated TypeScript uses `Token`, `Nft` and `InterfaceDiscovery` unless
+  another interface already uses the short name.
+- **Breaking:** `deploy --json` reports `error.details.tokenError` instead
+  of `error.details.erc20Error` for insufficient native token funding.
+
 ### CLI address format
 
 Use `--address-format strkey` to show account and contract addresses as `Z`

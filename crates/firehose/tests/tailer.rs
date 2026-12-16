@@ -58,7 +58,7 @@ fn discovery_verifies_only_the_tip_and_empty_has_startup_grace() {
         .payload
         .consensus_value
         .proposal_header
-        .block_height = 10.into();
+        .block_height = thruput_xdr::types::BlockHeight::from_blocks(10);
     common::rehash(&mut tip);
     fs::write(
         dir.path().join(format!("{:020}.xdr", 10)),
@@ -92,13 +92,13 @@ async fn empty_archive_publishes_first_nonzero_record_to_tip_subscriber() {
         assert_eq!(tailer.tip(), -1);
     }
     let mut first = fixture();
-    first.origin.first_height = 700_000.into();
+    first.origin.first_height = thruput_xdr::types::BlockHeight::from_blocks(700_000);
     first
         .block
         .payload
         .consensus_value
         .proposal_header
-        .block_height = 700_000.into();
+        .block_height = thruput_xdr::types::BlockHeight::from_blocks(700_000);
     common::rehash(&mut first);
     let mut writer = Store::open(dir.path()).unwrap();
     writer.append(&first).unwrap();

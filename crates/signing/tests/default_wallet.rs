@@ -36,7 +36,7 @@ fn native_call_binds_address_auth_and_canonical_child_layout() {
         "c3edb11fdd6d5d58"
     );
     assert_eq!(tx.invocation.gas_limit, 1000);
-    assert_eq!(*tx.uniquifier.block_expiry_height, 37);
+    assert_eq!(tx.uniquifier.block_expiry_height.as_blocks(), 37);
     assert_eq!(tx.uniquifier.nonce, 11);
     assert!(tx.contracts_to_deploy.is_empty());
     // Canonical WalletCall has fixed eight-byte entrypoint data. A small

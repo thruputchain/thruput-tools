@@ -25,12 +25,12 @@ fn invalid(reason: BackendDataInvalidReason, message: &str) -> RpcServerError {
 
 fn height(value: BlockHeight) -> Result<(), RpcServerError> {
     // hogd's initial DbTip uses -1 until genesis commits.
-    if *value == -1 {
+    if value.as_blocks() == -1 {
         return Err(RpcServerError::BackendUnavailable(
             "no committed snapshot".into(),
         ));
     }
-    if *value < 0 {
+    if value.as_blocks() < 0 {
         return Err(invalid(
             BackendDataInvalidReason::InconsistentResult,
             "negative committed snapshot height",

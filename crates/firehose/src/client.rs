@@ -372,12 +372,12 @@ mod tests {
         let origin = thruput_indexer::IndexerOutboxOrigin {
             protocol: thruput_xdr::PROTOCOL_VERSION,
             epoch_sequence: 1,
-            first_height: 1.into(),
+            first_height: thruput_xdr::types::BlockHeight::from_blocks(1),
             first_prev_hash: thruput_xdr::types::ConsensusValueHash::new([0; 32].into()),
         };
         let initialized = thruput_indexer::IndexerInitializedProgress {
             origin,
-            contiguous_height: 0.into(),
+            contiguous_height: thruput_xdr::types::BlockHeight::from_blocks(0),
             last_consensus_hash: thruput_xdr::types::ConsensusValueHash::new([0; 32].into()),
         };
         for progress in [

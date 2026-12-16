@@ -10,7 +10,7 @@ fn native_descriptor_requires_no_legacy_wallet_metadata() {
         "networkHash": thruput_encoding::encode(&[0x00; 32]),
         "genesisHash": thruput_encoding::encode(&[0x00; 32]),
         "endpoints": { "rpcUrl": "https://rpc.example" },
-        "nativeToken": { "tokenAddress": thruput_encoding::encode(&[0x00; 32]), "decimals": 7, "transferEntrypoint": "0x63285b3523f9dc3f" },
+        "nativeToken": { "tokenAddress": thruput_encoding::encode(&[0x00; 32]), "decimals": 7, "transferEntrypoint": "0x0d6f079f53749760" },
         "faucet": { "walletAddress": thruput_encoding::encode(&[0x00; 32]) }
     });
     let descriptor: NetworkDescriptor = serde_json::from_value(value).unwrap();

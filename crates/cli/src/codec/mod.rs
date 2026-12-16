@@ -11,7 +11,7 @@ use thruput_xdr::types::ContractAddress;
 pub(crate) use thruput_client::codec::{
     AbortDecodeError, AddressFormatter, CallMetadata, ContractMetadata, DecodedAbort,
     MethodMetadata, SpecMethodMetadata, TypeDefIndex, decode_return_with_addresses,
-    format_contract_address, is_erc20_too_large,
+    format_contract_address, is_token_too_large,
 };
 
 pub(crate) fn encode_args(
@@ -98,7 +98,7 @@ mod tests {
     }
     #[test]
     fn declared_exception_wins_over_ambient_selector_collision() {
-        let selector = <thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR;
+        let selector = <thruput_token_if::TokenError as thruput_sdk::exn::Exn>::SELECTOR;
         let metadata = CallMetadata::Spec(SpecMethodMetadata {
             interface_name: "Counter".into(),
             version: "0.1.0".into(),
@@ -157,35 +157,35 @@ mod tests {
     }
 
     #[test]
-    fn decode_abort_decodes_erc20_error_without_metadata() {
+    fn decode_abort_decodes_token_error_without_metadata() {
         let bytes = xdrs::cxs::encode(&(
-            <thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR,
-            thruput_erc20_if::ERC20Error::TooLarge,
+            <thruput_token_if::TokenError as thruput_sdk::exn::Exn>::SELECTOR,
+            thruput_token_if::TokenError::TooLarge,
         ))
-        .expect("bug: ERC20 exception should encode");
+        .expect("bug: Token exception should encode");
 
-        let decoded = decode_abort(&bytes, None).expect("bug: ERC20 exception should decode");
+        let decoded = decode_abort(&bytes, None).expect("bug: Token exception should decode");
 
-        assert_eq!(decoded.exception.as_deref(), Some("ERC20Error"));
+        assert_eq!(decoded.exception.as_deref(), Some("TokenError"));
         assert_eq!(decoded.value, serde_json::json!("TooLarge"));
-        assert_eq!(decoded.exception_crate, Some("thruput-erc20-if"));
+        assert_eq!(decoded.exception_crate, Some("thruput-token-if"));
         assert_eq!(decoded.exception_version, Some("0.1"));
     }
 
     #[test]
-    fn decode_abort_decodes_erc20_permit_error_without_metadata() {
+    fn decode_abort_decodes_token_permit_error_without_metadata() {
         let bytes = xdrs::cxs::encode(&(
-            <thruput_erc20_permit_if::ERC20PermitError as thruput_sdk::exn::Exn>::SELECTOR,
-            thruput_erc20_permit_if::ERC20PermitError::NotSpender,
+            <thruput_token_permit_if::TokenPermitError as thruput_sdk::exn::Exn>::SELECTOR,
+            thruput_token_permit_if::TokenPermitError::NotSpender,
         ))
-        .expect("bug: ERC20 permit exception should encode");
+        .expect("bug: Token permit exception should encode");
 
         let decoded =
-            decode_abort(&bytes, None).expect("bug: ERC20 permit exception should decode");
+            decode_abort(&bytes, None).expect("bug: Token permit exception should decode");
 
-        assert_eq!(decoded.exception.as_deref(), Some("ERC20PermitError"));
+        assert_eq!(decoded.exception.as_deref(), Some("TokenPermitError"));
         assert_eq!(decoded.value, serde_json::json!("NotSpender"));
-        assert_eq!(decoded.exception_crate, Some("thruput-erc20-permit-if"));
+        assert_eq!(decoded.exception_crate, Some("thruput-token-permit-if"));
         assert_eq!(decoded.exception_version, Some("0.1"));
     }
 
@@ -198,9 +198,9 @@ mod tests {
         // token refuses the grant, or the token refuses the transfer itself.
         for name in [
             "LibraryExn",
-            "ERC20Error",
+            "TokenError",
             "SignedOpError",
-            "ERC20PermitError",
+            "TokenPermitError",
         ] {
             assert!(
                 thruput_spec_tool::describe::lookup(name).is_some(),

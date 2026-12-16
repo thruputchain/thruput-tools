@@ -3,9 +3,9 @@ use std::time::Duration;
 
 use rpc_driver::{ProgramError, RpcServer, ServiceMap};
 use thruput_json_rpc_server::native::read::NativeSimulationPlane;
-use thruput_json_rpc_types::ContractAddress;
 use thruput_json_rpc_types::hex::HexBytes;
 use thruput_json_rpc_types::protocol_token::protocol_text;
+use thruput_json_rpc_types::{BlockHeight, ContractAddress};
 use thruput_node_rpc::SchedulerGetTipResult;
 use thruput_node_rpc::sched_coord::{
     SchedulerCoord_SchedulerCoord1, SchedulerCoord_SchedulerCoord1_Dispatcher,
@@ -66,17 +66,17 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
             shared_view::public_view_auth_claim()
         );
         assert_ne!(query.calls.0[0].auth_claim, query.calls.0[1].auth_claim);
-        if let Some(requested) = query.min_height.filter(|height| **height > 42) {
+        if let Some(requested) = query.min_height.filter(|height| height.as_blocks() > 42) {
             return Ok(ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable {
                 height_unavailable: ViewGatewayHeightUnavailable {
                     requested,
-                    observed: 42.into(),
+                    observed: BlockHeight::from_blocks(42),
                 },
             });
         }
         Ok(ViewGatewayBatchResult::ViewGatewayBatchOk {
             payload: ViewGatewayBatchPayload {
-                height: 42.into(),
+                height: BlockHeight::from_blocks(42),
                 results: VecM(
                     query
                         .calls
@@ -112,9 +112,11 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
         if self.mode == FakeViewGatewayMode::ViewSlow {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
-        let echo = query.block_timepoint.to_be_bytes().to_vec();
+        let echo = query.block_timepoint.as_unix_nanos().to_be_bytes().to_vec();
         let (height, return_buffer) = match self.mode {
-            FakeViewGatewayMode::RefuseBefore(tip, _) if *query.block_timepoint < tip => {
+            FakeViewGatewayMode::RefuseBefore(tip, _)
+                if query.block_timepoint.as_unix_nanos() < tip =>
+            {
                 return Ok(ViewGatewayResult::ViewGatewayInvalidInput {
                     error_code: thruput_xdr::syscall_error::SyscallErrorCode(7),
                 });
@@ -130,7 +132,7 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
         Ok(ViewGatewayResult::ViewGatewayOk {
             payload: ViewGatewayPayload {
                 gas_consumed: query.invocation.gas_limit,
-                height: height.into(),
+                height: BlockHeight::from_blocks(height),
                 output: InvocationFrameOutput::Return {
                     return_buffer: BytesM(return_buffer),
                 },
@@ -372,7 +374,7 @@ async fn native_local_simulation_preserves_snapshot_and_deadline() {
             caller: None,
             assumed_auth: None,
             gas_limit: Some(100),
-            min_state_block_height: Some(42.into()),
+            min_state_block_height: Some(BlockHeight::from_blocks(42)),
         };
         // Only the slow gateway gets a short deadline; a tight one would also
         // cut off a healthy reply on a loaded machine.
@@ -386,7 +388,7 @@ async fn native_local_simulation_preserves_snapshot_and_deadline() {
             assert!(matches!(result, Err(RpcServerError::BackendTimeout)));
         } else {
             let result = result.unwrap();
-            assert_eq!(*result.state_block_height, 42);
+            assert_eq!(result.state_block_height.as_blocks(), 42);
             assert_eq!(result.gas_used, 100);
             assert!(matches!(
                 result.output,
@@ -414,7 +416,7 @@ async fn native_local_batch_preserves_order_and_freshness_evidence() {
     .unwrap();
     for floor in [42, 43] {
         let request = input::SimulateInvocationsRequest {
-            min_state_block_height: Some(floor.into()),
+            min_state_block_height: Some(BlockHeight::from_blocks(floor)),
             invocations: [3, 4]
                 .into_iter()
                 .map(|weight| input::Invocation {
@@ -446,7 +448,7 @@ async fn native_local_batch_preserves_order_and_freshness_evidence() {
         if floor == 42 {
             let result = result.unwrap();
             assert_eq!(result.results.len(), 2);
-            assert_eq!(*result.state_block_height, 42);
+            assert_eq!(result.state_block_height.as_blocks(), 42);
             for (index, item) in result.results.iter().enumerate() {
                 assert_eq!(item.gas_used, 300 + 100 * u64::try_from(index).unwrap());
                 assert!(
@@ -549,8 +551,8 @@ impl SchedulerCoord_SchedulerCoord1 for FakeTipScheduler {
 
 fn db_tip(height: i64, timepoint: u64) -> thruput_node_rpc::DbTip {
     use thruput_xdr::types::{
-        BlockHeight, ConfigHash, ConsensusValueHash, EventsHash, ExtensionPoint, NetworkHash,
-        Protocol, SHA256Hash, StorageShortHash, TimePoint, TxsHash,
+        ConfigHash, ConsensusValueHash, EventsHash, ExtensionPoint, NetworkHash, Protocol,
+        SHA256Hash, StorageShortHash, TimePoint, TxsHash,
     };
     let hash = || SHA256Hash::from([0; 32]);
     thruput_node_rpc::DbTip {
@@ -571,12 +573,13 @@ fn db_tip(height: i64, timepoint: u64) -> thruput_node_rpc::DbTip {
             ext: ExtensionPoint::_0,
             prev_hash: ConsensusValueHash::new(hash()),
             proposal_header: thruput_xdr::header::ProposalHeader {
+                outbound_hash: thruput_xdr::outbound_queue::OutboundHash::new([0; 32].into()),
                 ext: ExtensionPoint::_0,
                 network_hash: NetworkHash::new(hash()),
                 config_hash: ConfigHash::new(hash()),
                 proposer: thruput_xdr::validator::ValidatorID::default(),
-                block_timepoint: TimePoint::new(timepoint),
-                block_height: BlockHeight::from(height),
+                block_timepoint: TimePoint::from_unix_nanos(timepoint),
+                block_height: BlockHeight::from_blocks(height),
                 txs_hash: TxsHash::new(hash()),
                 storage_hash: StorageShortHash::new(hash()),
                 events_hash: EventsHash::new(hash()),

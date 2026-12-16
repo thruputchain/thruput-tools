@@ -369,7 +369,7 @@ fn print_committed(
             }
             print.detail("recipient", print.address(&prepared.recipient));
             print.detail("tx", &tx_hash);
-            print.detail("height", *receipt.block_height);
+            print.detail("height", receipt.block_height.as_blocks());
             print_receipt_data(&receipt, decoded_abort.as_ref(), print);
         },
     );

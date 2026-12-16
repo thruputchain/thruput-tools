@@ -12,6 +12,7 @@ use thruput_json_rpc_types::{
     hex::HexBytes,
 };
 use thruput_xdr::network_config::{NetworkConfig, NetworkConfigV0};
+use thruput_xdr::types::BlockHeight;
 use xdr_common::VecM;
 
 #[derive(Clone, Copy, Default)]
@@ -53,7 +54,7 @@ impl ChainPlane for Backend {
         }
         Ok(TipReading::new(
             ChainTip {
-                height: 42.into(),
+                height: BlockHeight::from_blocks(42),
                 block_hash: Base58([8; 32].into()),
             },
             NetworkConfig::_0 {
@@ -116,7 +117,7 @@ impl NativeTransactionReadPlane for Backend {
             } else {
                 hash
             },
-            block_height: self.receipt_height.unwrap_or(42).into(),
+            block_height: BlockHeight::from_blocks(self.receipt_height.unwrap_or(42)),
             execution: out::ReceiptExecution::Return {
                 return_data: HexBytes(vec![]),
             },
@@ -133,7 +134,7 @@ impl NativeTransactionReadPlane for Backend {
             .status
             .clone()
             .unwrap_or(out::TransactionStatus::Committed {
-                block_height: 42.into(),
+                block_height: BlockHeight::from_blocks(42),
             }))
     }
 }
@@ -181,7 +182,7 @@ async fn invalid_encoding_and_expiry_are_not_attempted() {
     assert_eq!(data(&error)["admission"], "notAttempted");
     assert!(data(&error).get("transactionHash").is_none());
     let mut tx = crate::tx::test_fixtures::canonical_signed_transaction();
-    tx.tx.uniquifier.block_expiry_height = 42.into();
+    tx.tx.uniquifier.block_expiry_height = BlockHeight::from_blocks(42);
     let error = server
         .send_transaction(input::SendTransactionRequest {
             signed_transaction: HexBytes(xdrs::txs::encode(&tx).unwrap()),
@@ -277,7 +278,7 @@ async fn receipt_identity_failure_omits_observation_and_valid_evidence_survives(
             read_error: true,
             observation: Some(ReceiptObservation {
                 transaction_hash: observed,
-                block_height: height.into(),
+                block_height: BlockHeight::from_blocks(height),
             }),
             ..Default::default()
         })
@@ -307,7 +308,10 @@ async fn receipt_height_must_be_nonnegative() {
     .get_transaction_receipt(query())
     .await
     .unwrap();
-    assert_eq!(receipt.map(|receipt| *receipt.block_height), Some(0));
+    assert_eq!(
+        receipt.map(|receipt| receipt.block_height.as_blocks()),
+        Some(0)
+    );
     let error = server(Backend {
         receipt_height: Some(-1),
         ..Default::default()
@@ -322,10 +326,10 @@ async fn receipt_height_must_be_nonnegative() {
 #[tokio::test]
 async fn status_heights_must_be_nonnegative() {
     let committed = |height: i64| out::TransactionStatus::Committed {
-        block_height: height.into(),
+        block_height: BlockHeight::from_blocks(height),
     };
     let failed = |height: i64| out::TransactionStatus::RecentFailure {
-        attempt_block_height: height.into(),
+        attempt_block_height: BlockHeight::from_blocks(height),
         cause: out::FailureCause::ContractRejected {
             contract_index: 0,
             code: out::ContractRejectCode::Duplicate,

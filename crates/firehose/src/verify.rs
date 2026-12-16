@@ -23,7 +23,7 @@ fn digest<T: WriteXDR>(buffer: &mut BufWriter, value: &T) -> Result<SHA256Hash, 
 pub(crate) fn verify(pulled: &EventIndexerPulledBlock) -> Result<(), Error> {
     let payload = &pulled.block.payload;
     let value = &payload.consensus_value;
-    if payload.format_version != 2 || *value.proposal_header.block_height < 0 {
+    if payload.format_version != 2 || value.proposal_header.block_height.as_blocks() < 0 {
         return Err(invalid("unsupported payload format or negative height"));
     }
     let mut buffer = BufWriter::new();

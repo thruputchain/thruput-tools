@@ -1,12 +1,12 @@
 use std::path::Path;
 
-use thruput_erc20_if::{BurnEvent, MintEvent, TransferEvent};
 use thruput_json_rpc_types::events::{
     BlockAnchor, ContractAddressList, EventFilter, EventFilterList, EventQuery, EventTopicFilter,
     IterationOrder, PaginationCursor, TopicList,
 };
 use thruput_json_rpc_types::hex::Topic;
 use thruput_json_rpc_types::{ContractAddress, events::IdentifiedEvent};
+use thruput_token_if::{BurnEvent, MintEvent, TransferEvent};
 use xdr_common::VecM;
 
 use crate::account_resolution::resolve_address_target;
@@ -23,7 +23,7 @@ use crate::token_json::{
 use crate::tx_utils::format_tx_hash;
 use crate::{CliError, Print};
 
-/// List one newest-first page of canonical ERC20 transfer events.
+/// List one newest-first page of canonical Token transfer events.
 #[expect(clippy::too_many_arguments)]
 pub fn transfers(
     token_input: &str,
@@ -309,8 +309,8 @@ fn print_transfers(report: &TokenTransfersReport, continuation_requested: bool, 
             format_participant_filter(filter, print),
         );
     }
-    print.detail("latest indexed block", *report.latest_block);
-    print.detail("oldest retained block", *report.oldest_block);
+    print.detail("latest indexed block", report.latest_block.as_blocks());
+    print.detail("oldest retained block", report.oldest_block.as_blocks());
 
     if report.records.is_empty() {
         let message = if !report.cursor.0.is_empty() {
@@ -326,7 +326,7 @@ fn print_transfers(report: &TokenTransfersReport, continuation_requested: bool, 
             print.status("");
             if let Some(transfer) = &record.transfer {
                 print.status(transfer_kind_label(transfer.kind));
-                print.detail("height", *record.raw.block_height);
+                print.detail("height", record.raw.block_height.as_blocks());
                 print.detail("sequence", record.raw.sequence_number);
                 print.detail("txn", format_tx_hash(&record.raw.tx_hash));
                 if let Some(from) = transfer.from {
@@ -339,10 +339,11 @@ fn print_transfers(report: &TokenTransfersReport, continuation_requested: bool, 
             } else {
                 print.warn(format_args!(
                     "malformed transfer event at height {} sequence {}",
-                    *record.raw.block_height, record.raw.sequence_number
+                    record.raw.block_height.as_blocks(),
+                    record.raw.sequence_number
                 ));
                 print.status("malformed transfer");
-                print.detail("height", *record.raw.block_height);
+                print.detail("height", record.raw.block_height.as_blocks());
                 print.detail("sequence", record.raw.sequence_number);
                 print.detail("txn", format_tx_hash(&record.raw.tx_hash));
                 for (index, topic) in record.raw.topics.iter().enumerate() {
@@ -416,10 +417,10 @@ fn transfer_kind_label(kind: TokenTransferKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use thruput_erc20_if::{BurnEvent, CONTRACT_ADDR_ZERO, MintEvent, TransferEvent};
     use thruput_json_rpc_types::events::{EmittedEvent, IdentifiedEvent};
     use thruput_json_rpc_types::hex::{HexBytes, Topic};
     use thruput_json_rpc_types::{BlockHeight, ContractAddress};
+    use thruput_token_if::{BurnEvent, CONTRACT_ADDR_ZERO, MintEvent, TransferEvent};
 
     use super::{address_topic, decode_transfer_record, transfer_filters};
     use crate::token_json::{TokenTransferDecodeStatus, TokenTransferKind};
@@ -432,7 +433,7 @@ mod tests {
             tx_hash: thruput_json_rpc_types::transaction::TxHash(
                 thruput_xdr::types::SHA256Hash::from([0x44; 32]).into(),
             ),
-            block_height: BlockHeight::from(8),
+            block_height: BlockHeight::from_blocks(8),
             sequence_number: 0,
             event: EmittedEvent {
                 contract_address: ContractAddress::from(thruput_xdr::types::ContractAddress::from(

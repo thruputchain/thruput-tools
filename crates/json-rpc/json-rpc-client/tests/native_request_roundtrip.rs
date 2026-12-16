@@ -84,8 +84,8 @@ struct Backend {
 
 impl Backend {
     fn block_at(&self, height: BlockHeight) -> Option<BlockInfo> {
-        self.heights.lock().unwrap().push(*height);
-        (*height != 0).then(|| block(height))
+        self.heights.lock().unwrap().push(height.as_blocks());
+        (height.as_blocks() != 0).then(|| block(height))
     }
 }
 
@@ -102,7 +102,9 @@ fn block(height: BlockHeight) -> BlockInfo {
         network_hash: hash(),
         config_hash: hash(),
         proposer: Base58(thruput_xdr::validator::ValidatorID::from([0x73; 32])),
-        block_timepoint: 1_700_000_000_000_000_000u64.into(),
+        block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(
+            1_700_000_000_000_000_000u64,
+        ),
         block_height: height,
         txs_hash: hash(),
         storage_hash: hash(),
@@ -134,7 +136,7 @@ async fn get_block(
         .request(
             "getBlockByHeight",
             NamedParams(BlockQuery {
-                block_height: height.into(),
+                block_height: thruput_xdr::types::BlockHeight::from_blocks(height),
             }),
         )
         .await
@@ -176,16 +178,17 @@ async fn native_requests_roundtrip_through_named_params() {
     let value = get_block(&client, 812).await.unwrap().unwrap();
     assert_eq!(
         serde_json::to_value(value).unwrap(),
-        serde_json::to_value(block(812.into())).unwrap()
+        serde_json::to_value(block(thruput_xdr::types::BlockHeight::from_blocks(812))).unwrap()
     );
     assert!(get_block(&client, 0).await.unwrap().is_none());
     for height in [9_007_199_254_740_993, i64::MAX] {
         assert_eq!(
-            *get_block(&client, height)
+            get_block(&client, height)
                 .await
                 .unwrap()
                 .unwrap()
-                .block_height,
+                .block_height
+                .as_blocks(),
             height
         );
     }

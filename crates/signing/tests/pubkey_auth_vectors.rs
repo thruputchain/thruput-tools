@@ -21,10 +21,10 @@ use thruput_signing::default_wallet::{
     BuildDefaultWalletCallTransaction, build_default_wallet_call_transaction,
 };
 use thruput_signing::{
-    LocalSigner, MLDSA65_PUBLIC_KEY_LEN, MLDSA65_SIGNATURE_LEN, MlDsa65Signer,
-    NATIVE_TOKEN_TRANSFER_ENTRYPOINT, PubkeyAccount, SchemeSigner, SignTransactionParams, Signer,
-    encode_signed_transaction_xdr, encode_transaction_xdr, native_token_transfer_calldata,
-    sign_transaction, transaction_hash, verify_mldsa65,
+    LocalSigner, MLDSA65_PUBLIC_KEY_LEN, MLDSA65_SIGNATURE_LEN, MlDsa65Signer, PubkeyAccount,
+    SchemeSigner, SignTransactionParams, Signer, encode_signed_transaction_xdr,
+    encode_transaction_xdr, native_token_transfer_calldata, sign_transaction, transaction_hash,
+    verify_mldsa65,
 };
 use thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN;
 use thruput_xdr::transaction::SignedTransaction;
@@ -196,7 +196,7 @@ fn default_wallet_transactions_build_sign_and_encode_identically() {
             assert_eq!(call.target, hex::encode(ADDRESS_NATIVE_TOKEN.as_ref()));
             assert_eq!(
                 call.entrypoint,
-                hex::encode(NATIVE_TOKEN_TRANSFER_ENTRYPOINT.as_ref())
+                "63285b3523f9dc3f" // Historical entrypoint signed in the frozen vector.
             );
             let receiver = ContractAddress::new(bytes(&transfer.receiver));
             let amount = transfer.amount.parse().expect("bug: decimal amount");

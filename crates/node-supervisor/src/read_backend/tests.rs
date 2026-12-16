@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use std::{net::SocketAddr, time::Duration};
+use thruput_xdr::types::BlockHeight;
 
 use rpc_driver::{FixedSerialPool, ProgramError, RpcServer, ServiceMap};
 use thruput_db_gateway::AddressAndKeyBatch;
@@ -154,7 +155,7 @@ impl SchedGateway_SchedGateway1 for FakeScheduler {
                     },
                     error_source: SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                     error_code: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                 })
                 .collect(),
         ))
@@ -296,7 +297,7 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             return Err(ProgramError::msg("indexer not ready"));
         }
         Ok(thruput_indexer::BlockLookupResult::Default {
-            outcome: if *height == 0 {
+            outcome: if height.as_blocks() == 0 {
                 thruput_indexer::BlockLookupOutcome::BlockNotFound
             } else {
                 thruput_indexer::BlockLookupOutcome(999)
@@ -321,8 +322,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: IdxEventPage {
                 events: VecM(events.clone()),
                 cursor: BytesM(next_cursor.clone()),
-                latest_block: IdxBlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: IdxBlockHeight::from(0_i64),
+                latest_block: IdxBlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: IdxBlockHeight::from_blocks(0_i64),
             },
         })
     }
@@ -339,8 +340,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: IdxTransactionPage {
                 transactions: VecM(vec![]),
                 cursor: BytesM(vec![]),
-                latest_block: IdxBlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: IdxBlockHeight::from(0_i64),
+                latest_block: IdxBlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: IdxBlockHeight::from_blocks(0_i64),
             },
         })
     }
@@ -362,8 +363,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: TransactionRefPage {
                 refs: VecM(vec![]),
                 cursor: BytesM(vec![]),
-                latest_block: IdxBlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: IdxBlockHeight::from(0_i64),
+                latest_block: IdxBlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: IdxBlockHeight::from_blocks(0_i64),
             },
         })
     }
@@ -479,14 +480,14 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
                 };
                 Ok(DbGatewayResult::kRPCNone {
                     payload: DbGatewayPayload {
-                        block_height: IdxBlockHeight::from(CANNED_STORAGE_HEIGHT),
+                        block_height: IdxBlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                         items: VecM(vec![item]),
                     },
                 })
             }
             FakeDbGatewayMode::Found => Ok(DbGatewayResult::kRPCNone {
                 payload: DbGatewayPayload {
-                    block_height: IdxBlockHeight::from(CANNED_STORAGE_HEIGHT),
+                    block_height: IdxBlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                     items: VecM(vec![DbGatewayItemResult::kRPCNone {
                         item: WireStorageItem::kItemTypeBytestring {
                             bytestring: BytesM(CANNED_STORAGE_VALUE.to_vec()),
@@ -496,7 +497,7 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
             }),
             FakeDbGatewayMode::NotFound => Ok(DbGatewayResult::kRPCNone {
                 payload: DbGatewayPayload {
-                    block_height: IdxBlockHeight::from(CANNED_STORAGE_HEIGHT),
+                    block_height: IdxBlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                     items: VecM(vec![DbGatewayItemResult::Default {
                         error: RPCError::kRPCNotFound,
                     }]),
@@ -508,13 +509,13 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
             }),
             FakeDbGatewayMode::EmptyPayload => Ok(DbGatewayResult::kRPCNone {
                 payload: DbGatewayPayload {
-                    block_height: IdxBlockHeight::from(CANNED_STORAGE_HEIGHT),
+                    block_height: IdxBlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                     items: VecM(vec![]),
                 },
             }),
             FakeDbGatewayMode::ItemDefaultError => Ok(DbGatewayResult::kRPCNone {
                 payload: DbGatewayPayload {
-                    block_height: IdxBlockHeight::from(CANNED_STORAGE_HEIGHT),
+                    block_height: IdxBlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                     items: VecM(vec![DbGatewayItemResult::Default {
                         error: RPCError::kRPCUnrecoverable,
                     }]),
@@ -637,7 +638,7 @@ fn canned_storage_address() -> thruput_json_rpc_types::ContractAddress {
 
 fn canned_failure_diagnostic() -> thruput_trace::TxFailureDiagnostic {
     thruput_trace::TxFailureDiagnostic {
-        attempt_height: IdxBlockHeight::from(CANNED_FAILURE_HEIGHT),
+        attempt_height: IdxBlockHeight::from_blocks(CANNED_FAILURE_HEIGHT),
         cause: thruput_trace::TxFailureCause::TxFailureDbConflict {
             conflict: thruput_trace::DbConflictDiagnostic {
                 addrkey: thruput_xdr::types::AddressAndKey {
@@ -671,7 +672,8 @@ async fn native_receipt_known_hash_returns_some_with_correct_height() {
     // Assert
     let receipt = result.expect("bug: receipt should be Some for known tx hash");
     assert_eq!(
-        *receipt.block_height, CANNED_HEIGHT_A,
+        receipt.block_height.as_blocks(),
+        CANNED_HEIGHT_A,
         "receipt height should match CANNED_HEIGHT_A"
     );
     assert_eq!(
@@ -798,7 +800,7 @@ async fn native_storage_found_returns_item_with_snapshot_height() {
         [VecM(vec![expected])],
         "DbGateway should receive exactly the requested key"
     );
-    assert_eq!(*read.state_block_height, CANNED_STORAGE_HEIGHT);
+    assert_eq!(read.state_block_height.as_blocks(), CANNED_STORAGE_HEIGHT);
     let item = read.item.expect("bug: canned key should return an item");
     let item_json = serde_json::to_value(item).expect("bug: storage item should serialize");
     assert_eq!(item_json["kind"], "bytestring");
@@ -827,7 +829,7 @@ async fn native_storage_not_found_returns_none_with_snapshot_height() {
         .expect("bug: storage miss should still succeed");
 
     // Assert
-    assert_eq!(*read.state_block_height, CANNED_STORAGE_HEIGHT);
+    assert_eq!(read.state_block_height.as_blocks(), CANNED_STORAGE_HEIGHT);
     assert!(
         read.item.is_none(),
         "kRPCNotFound should map to an absent storage item"
@@ -894,7 +896,7 @@ fn canned_auth_data() -> AddressAuthData {
     AddressAuthData {
         public_keys,
         required_weight: 2,
-        last_written_height: IdxBlockHeight::from(1),
+        last_written_height: IdxBlockHeight::from_blocks(1),
     }
 }
 
@@ -914,7 +916,7 @@ async fn native_registered_auth_projects_registered_signers_at_snapshot_height()
 
     // Assert
     assert_eq!(read.address, canned_storage_address());
-    assert_eq!(*read.state_block_height, CANNED_STORAGE_HEIGHT);
+    assert_eq!(read.state_block_height.as_blocks(), CANNED_STORAGE_HEIGHT);
     let auth_data = read
         .configuration
         .expect("bug: canned address has auth data");
@@ -950,7 +952,7 @@ async fn native_registered_auth_not_found_is_unconfigured_at_snapshot_height() {
         .expect("bug: an address without auth data is a successful read");
 
     // Assert
-    assert_eq!(*read.state_block_height, CANNED_STORAGE_HEIGHT);
+    assert_eq!(read.state_block_height.as_blocks(), CANNED_STORAGE_HEIGHT);
     assert!(read.configuration.is_none());
 }
 
@@ -990,7 +992,7 @@ async fn deployment_and_artifact_missing_have_distinct_results() {
         .native_contract_deployment(RpcRequestContext::unbounded(), canned_storage_address())
         .await
         .unwrap();
-    assert_eq!(*result.state_block_height, CANNED_STORAGE_HEIGHT);
+    assert_eq!(result.state_block_height.as_blocks(), CANNED_STORAGE_HEIGHT);
     assert!(result.deployment.is_none());
     let hash = Base58(thruput_xdr::types::SHA256Hash::from([0; 32]));
     assert!(matches!(
@@ -1036,7 +1038,7 @@ async fn funding_status_wires_the_indexer_and_scheduler_probes() {
         (CANNED_TX_HASH_A, FakeSchedulerMode::NoPending, |status| {
             matches!(
                 status,
-                TransactionStatus::Committed { height } if **height == CANNED_HEIGHT_A
+                TransactionStatus::Committed { height } if height.as_blocks() == CANNED_HEIGHT_A
             )
         }),
         (
@@ -1048,7 +1050,7 @@ async fn funding_status_wires_the_indexer_and_scheduler_probes() {
                     TransactionStatus::RecentFailure {
                         attempt_height,
                         cause: TransactionFailureCause::DbConflict { conflict },
-                    } if **attempt_height == CANNED_FAILURE_HEIGHT
+                    } if attempt_height.as_blocks() == CANNED_FAILURE_HEIGHT
                         && conflict.address.0 == ContractAddress::from(CANNED_FAILURE_ADDRESS)
                         && conflict.code == ConflictCode::ExclusiveLock
                 )
@@ -1197,7 +1199,10 @@ async fn native_events_follow_the_indexer_cursor_and_surface_rpc_failures() {
         first.next_cursor.as_ref().map(|cursor| cursor.0.as_slice()),
         Some(CANNED_EVENT_CURSOR)
     );
-    assert_eq!(*first.latest_indexed_block_height, CANNED_HEIGHT_B);
+    assert_eq!(
+        first.latest_indexed_block_height.as_blocks(),
+        CANNED_HEIGHT_B
+    );
     let second = backend
         .native_events(RpcRequestContext::unbounded(), query(first.next_cursor))
         .await
@@ -1278,7 +1283,7 @@ async fn native_storage_and_auth_use_the_local_db_connection() {
                     .native_registered_auth(RpcRequestContext::unbounded(), address)
                     .await
                     .unwrap();
-                assert_eq!(*result.state_block_height, CANNED_STORAGE_HEIGHT);
+                assert_eq!(result.state_block_height.as_blocks(), CANNED_STORAGE_HEIGHT);
                 assert!(result.configuration.is_some());
             }
             mode => {
@@ -1327,14 +1332,14 @@ async fn native_receipt_and_commitment_use_local_indexer() {
         .unwrap()
         .unwrap();
     assert_eq!(receipt.transaction_hash, hash);
-    assert_eq!(*receipt.block_height, CANNED_HEIGHT_A);
+    assert_eq!(receipt.block_height.as_blocks(), CANNED_HEIGHT_A);
     assert_eq!(receipt.gas_used, CANNED_GAS_USED_A);
     assert!(matches!(
         receipt.execution,
         out::ReceiptExecution::Return { .. }
     ));
     assert!(
-        matches!(backend.native_status(RpcRequestContext::unbounded(), hash).await.unwrap(), out::TransactionStatus::Committed { block_height } if *block_height == CANNED_HEIGHT_A)
+        matches!(backend.native_status(RpcRequestContext::unbounded(), hash).await.unwrap(), out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == CANNED_HEIGHT_A)
     );
 }
 
@@ -1408,13 +1413,15 @@ async fn native_block_miss_invalid_outcome_outage_and_timeout_remain_distinct() 
         } else {
             RpcRequestContext::unbounded()
         };
-        let result = backend.native_block(context, 0.into()).await;
+        let result = backend
+            .native_block(context, BlockHeight::from_blocks(0))
+            .await;
         match mode {
             FakeIndexerMode::Normal => {
                 assert!(result.unwrap().is_none());
                 assert!(matches!(
                     backend
-                        .native_block(RpcRequestContext::unbounded(), 1.into())
+                        .native_block(RpcRequestContext::unbounded(), BlockHeight::from_blocks(1))
                         .await,
                     Err(RpcServerError::BackendDataInvalid { .. })
                 ));
@@ -1473,7 +1480,7 @@ async fn native_history_preserves_typed_outcomes_across_x23() {
                 .native_block_transactions(
                     RpcRequestContext::unbounded(),
                     input::BlockPageRequest {
-                        block_height: 1.into(),
+                        block_height: BlockHeight::from_blocks(1),
                         start: None,
                         cursor: cursor(),
                         limit: Some(1),
@@ -1518,7 +1525,7 @@ async fn native_funding_receipt_rejects_bad_log_identity_events_and_output() {
         if mode == FakeIndexerMode::Normal {
             let receipt = result.unwrap().unwrap();
             assert_eq!(receipt.tx_hash, hash);
-            assert_eq!(*receipt.height, CANNED_HEIGHT_A);
+            assert_eq!(receipt.height.as_blocks(), CANNED_HEIGHT_A);
             assert_eq!(receipt.return_data.unwrap().0, Vec::<u8>::new());
             assert_eq!(receipt.gas_used, CANNED_GAS_USED_A);
         } else {

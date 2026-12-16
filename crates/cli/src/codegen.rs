@@ -25,7 +25,7 @@ impl TsIdPath {
         self.namespaces.iter().chain(std::iter::once(&self.name))
     }
 
-    /// The fully qualified reference, e.g. `thruput_erc20_if.v0_1.ERC20Error`.
+    /// The fully qualified reference, e.g. `thruput_token_if.v0_1.TokenError`.
     fn qualified(&self) -> String {
         self.segments()
             .map(String::as_str)
@@ -34,7 +34,7 @@ impl TsIdPath {
     }
 
     /// Its name in the `__gh_codegen` namespace: the segments joined by `$`,
-    /// e.g. `thruput_erc20_if$v0_1$ERC20Error`. No spec name contains `$`, and
+    /// e.g. `thruput_token_if$v0_1$TokenError`. No spec name contains `$`, and
     /// an escaped segment starts with one, so distinct paths never share it.
     fn alias(&self) -> String {
         self.segments()
@@ -116,10 +116,46 @@ fn ts_id_path(id: &ContractSpecId) -> Result<TsIdPath, CliError> {
     Ok(path)
 }
 
-/// Where an interface's types and methods land in the generated TypeScript:
-/// its name, then its major, as in `ERC20.v0_1`. Name and major are what its
-/// entrypoints hash, so two interfaces never share them.
-fn ts_interface_path(iface: &ContractSpecInterface) -> Result<[String; 2], CliError> {
+/// Shorten standard names only in the public API. A contract can also
+/// declare its own `Token`, in which case both keep their wire names.
+fn public_interface_name<'a>(spec: &ContractSpec, name: &'a str) -> &'a str {
+    let Some(short) = name.strip_prefix("Thruput") else {
+        return name;
+    };
+    let standard = matches!(
+        short,
+        "Token"
+            | "TokenMetadata"
+            | "TokenMint"
+            | "TokenBurn"
+            | "TokenAllowanceExpiry"
+            | "TokenBalanceCleanup"
+            | "TokenAdmin"
+            | "TokenAuthorization"
+            | "TokenClawback"
+            | "TokenPausable"
+            | "TokenPermit"
+            | "Nft"
+            | "NftMetadata"
+            | "NftReceiver"
+            | "InterfaceDiscovery"
+    );
+    if standard
+        && !spec
+            .interfaces
+            .iter()
+            .any(|other| spec_string_text(&other.name).is_ok_and(|n| n == short))
+    {
+        short
+    } else {
+        name
+    }
+}
+
+fn ts_interface_path(
+    spec: &ContractSpec,
+    iface: &ContractSpecInterface,
+) -> Result<[String; 2], CliError> {
     let name = spec_string_text(&iface.name)?;
     let vers = spec_string_text(&iface.vers)?;
     if name.contains('$') {
@@ -128,7 +164,7 @@ fn ts_interface_path(iface: &ContractSpecInterface) -> Result<[String; 2], CliEr
              for the names it escapes. Rename it."
         )));
     }
-    let root = escape_ts_root(name);
+    let root = escape_ts_root(public_interface_name(spec, name));
     validate_ts_identifier(&root, &format!("interface \"{name}\""))?;
     let major = try_major_version_from_string(vers).ok_or_else(|| {
         CliError::TsBindingsFailed(format!(
@@ -684,7 +720,7 @@ struct InterfaceGroup<'a> {
 fn interface_groups(spec: &ContractSpec) -> Result<Vec<InterfaceGroup<'_>>, CliError> {
     let mut groups: Vec<InterfaceGroup> = Vec::new();
     for (index, iface) in spec.interfaces.iter().enumerate() {
-        let [root, major] = ts_interface_path(iface)?;
+        let [root, major] = ts_interface_path(spec, iface)?;
         let version = (major, index, iface);
         match groups.iter_mut().find(|group| group.root == root) {
             Some(group) => group.versions.push(version),
@@ -1238,7 +1274,7 @@ fn spec_type_to_ts_literal(ty: &ContractType) -> Result<String, CliError> {
 }
 
 /// Emit the exported object holding the methods of the interfaces that share
-/// one name, each under its major, as in `ERC20.v0_1.transfer`. It merges with
+/// one name, each under its major, as in `Token.v0_1.transfer`. It merges with
 /// the namespace of the same path holding their types.
 fn emit_interface_object(
     out: &mut String,
@@ -1623,7 +1659,8 @@ fn event_union_name(spec: &ContractSpec) -> Result<String, CliError> {
     let first_iface = spec.interfaces.iter().next().ok_or_else(|| {
         CliError::TsBindingsFailed("contract spec with events has no interfaces".into())
     })?;
-    Ok(format!("{}Event", spec_string_text(&first_iface.name)?))
+    let name = public_interface_name(spec, spec_string_text(&first_iface.name)?);
+    Ok(format!("{name}Event"))
 }
 
 /// Emit the per-contract event union and combined decoder.
@@ -1794,7 +1831,7 @@ fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Re
     for (iface_index, iface) in spec.interfaces.iter().enumerate() {
         let iface_name = spec_string_text(&iface.name)?;
         let iface_vers = spec_string_text(&iface.vers)?;
-        let path = ts_interface_path(iface)?;
+        let path = ts_interface_path(spec, iface)?;
         if !interface_versions.keys().any(|[root, _]| *root == path[0]) {
             reserve_ts_value_name(
                 &mut top_level_values,
@@ -3404,8 +3441,8 @@ mod tests {
 
     #[test]
     fn maps_named_type() {
-        let ty = named(spec_id("ERC20Error"));
-        assert_eq!(ts_type_ref(&ty).unwrap(), "__gh_codegen.demo$v1$ERC20Error");
+        let ty = named(spec_id("TokenError"));
+        assert_eq!(ts_type_ref(&ty).unwrap(), "__gh_codegen.demo$v1$TokenError");
     }
 
     #[test]
@@ -3443,7 +3480,7 @@ mod tests {
     fn generates_enum() {
         let def = ContractTypeDef::TypeDefEnum {
             enum_def: ContractEnumDef {
-                name: spec_id("ERC20Error"),
+                name: spec_id("TokenError"),
                 variants: vec![
                     ContractEnumVariant {
                         name: spec_string("AlreadyInitialized"),
@@ -3460,7 +3497,7 @@ mod tests {
         };
         assert_eq!(
             emit_type_def(&def).unwrap(),
-            "export type ERC20Error = 1n | 2n;"
+            "export type TokenError = 1n | 2n;"
         );
     }
 
@@ -3697,7 +3734,7 @@ export type Result =
     fn interface_types_are_namespaced_apart_from_spec_types() {
         // Spec types named like the generated ones nest under their crate, and
         // the generated ones under their interface's name and major.
-        let mut spec = erc20_spec();
+        let mut spec = token_spec();
         for name in [
             "TransferArgs",
             "TransferResult",
@@ -3706,14 +3743,14 @@ export type Result =
         ] {
             spec.type_defs.0.push(struct_at(spec_id(name)));
         }
-        let output = generate_ts_bindings(&spec, "erc20.spec.xdr").unwrap();
+        let output = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
         for expected in [
-            "export namespace ERC20 {\n\n  export namespace v0_1 {\n\n    export interface \
+            "export namespace Token {\n\n  export namespace v0_1 {\n\n    export interface \
              TransferArgs {",
             "    export interface TransferArgs { \"x\": bigint; }",
             "    export type Exception = __gh_client_contract.ContractException<DeclaredException>;",
             "    export interface Exception { \"x\": bigint; }",
-            "    ERC20.v0_1.TransferArgs,",
+            "    Token.v0_1.TransferArgs,",
         ] {
             assert!(output.contains(expected), "missing {expected}:\n{output}");
         }
@@ -3748,7 +3785,7 @@ export type Result =
         let spec = ContractSpec {
             interfaces: vec![
                 ContractSpecInterface {
-                    name: spec_string("ERC20"),
+                    name: spec_string("Token"),
                     vers: spec_string("0.1.0"),
                     throws: vec![].try_into().unwrap(),
                     methods: vec![ContractSpecMethod {
@@ -3766,7 +3803,7 @@ export type Result =
                     .unwrap(),
                 },
                 ContractSpecInterface {
-                    name: spec_string("ERC20Metadata"),
+                    name: spec_string("TokenMetadata"),
                     vers: spec_string("0.1.0"),
                     throws: vec![].try_into().unwrap(),
                     methods: vec![ContractSpecMethod {
@@ -3791,11 +3828,11 @@ export type Result =
         };
 
         let output = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
-        assert!(output.contains("export const ERC20 = {"));
-        assert!(output.contains("export const ERC20Metadata = {"));
+        assert!(output.contains("export const Token = {"));
+        assert!(output.contains("export const TokenMetadata = {"));
         assert!(output.contains("    initialize: __gh_client_contract.defineContractMethod<"));
-        assert!(output.contains("entrypoint: __gh_entrypoints.ERC20.v0_1.initialize,"));
-        assert!(output.contains("entrypoint: __gh_entrypoints.ERC20Metadata.v0_1.initialize,"));
+        assert!(output.contains("entrypoint: __gh_entrypoints.Token.v0_1.initialize,"));
+        assert!(output.contains("entrypoint: __gh_entrypoints.TokenMetadata.v0_1.initialize,"));
         assert!(output.contains("type: spec.interfaces[0]!.methods[0]!.args[0]!.ty"));
         assert!(output.contains("type: spec.interfaces[1]!.methods[0]!.args[0]!.ty"));
     }
@@ -4497,10 +4534,10 @@ export type Result =
 
     #[test]
     fn invalid_interface_name_errors() {
-        let spec = counter_spec_with_interface_name("erc20.v1", vec![], false);
+        let spec = counter_spec_with_interface_name("token.v1", vec![], false);
 
         let err = generate_ts_bindings(&spec, "counter.spec.xdr").unwrap_err();
-        assert!(err.to_string().contains("erc20.v1"));
+        assert!(err.to_string().contains("token.v1"));
     }
 
     #[test]
@@ -4781,15 +4818,15 @@ export type Result =
         );
     }
 
-    /// ERC20-shaped contract with error enum, throws, and multiple methods.
-    fn erc20_spec() -> ContractSpec {
+    /// Token-shaped contract with error enum, throws, and multiple methods.
+    fn token_spec() -> ContractSpec {
         ContractSpec {
             interfaces: vec![ContractSpecInterface {
-                name: spec_string("ERC20"),
+                name: spec_string("ThruputToken"),
                 vers: spec_string("0.1.0"),
                 throws: vec![ContractExceptionType {
                     selector: 0xb199_47ac_b2fa_14ff,
-                    ty: named(spec_id("ERC20Error")),
+                    ty: named(spec_id("TokenError")),
                 }]
                 .try_into()
                 .unwrap(),
@@ -4836,7 +4873,7 @@ export type Result =
             .unwrap(),
             type_defs: vec![ContractTypeDef::TypeDefEnum {
                 enum_def: ContractEnumDef {
-                    name: spec_id("ERC20Error"),
+                    name: spec_id("TokenError"),
                     variants: vec![
                         ContractEnumVariant {
                             name: spec_string("AlreadyInitialized"),
@@ -4866,27 +4903,41 @@ export type Result =
     }
 
     #[test]
-    fn generates_erc20_bindings() {
-        let spec = erc20_spec();
-        let output = generate_ts_bindings(&spec, "erc20.spec.xdr").unwrap();
+    fn standard_and_local_token_keep_distinct_names() {
+        let spec = spec_with_interfaces(vec![
+            interface("ThruputToken", "0.1.0", "transfer"),
+            interface("Token", "0.1.0", "transfer"),
+        ]);
+        let output = generate_ts_bindings(&spec, "both.spec.xdr").unwrap();
+        for name in ["ThruputToken", "Token"] {
+            assert!(output.contains(&format!("export const {name} = {{")));
+            assert!(output.contains(&format!("interfaceName: \"{name}\"")));
+        }
+    }
+
+    #[test]
+    fn generates_token_bindings() {
+        let spec = token_spec();
+        let output = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
 
         // Entrypoint hashes
+        assert!(output.contains("interfaceName: \"ThruputToken\""));
         assert!(
-            output.contains("63285b3523f9dc3f"),
+            output.contains("0d6f079f53749760"),
             "transfer entrypoint hash missing"
         );
         assert!(
-            output.contains("b921b642d31d7dac"),
+            output.contains("e411796779e1369b"),
             "get_balance entrypoint hash missing"
         );
         assert!(
-            output.contains("41ac95d6e06e2620"),
+            output.contains("16a251e878a2686b"),
             "get_balance_of entrypoint hash missing"
         );
 
         assert!(
-            output.contains("    ERC20Error: {"),
-            "ERC20Error enum values missing"
+            output.contains("    TokenError: {"),
+            "TokenError enum values missing"
         );
         assert!(
             output.contains("\"AlreadyInitialized\": 1n"),
@@ -4896,12 +4947,12 @@ export type Result =
             output.contains("\"Internal\": 100n"),
             "Internal variant missing"
         );
-        assert!(output.contains("export type ERC20Error = 1n | 2n | 3n | 100n;"));
+        assert!(output.contains("export type TokenError = 1n | 2n | 3n | 100n;"));
 
         // Interface object methods
         assert!(
-            output.contains("export const ERC20 = {"),
-            "ERC20 interface object missing"
+            output.contains("export const Token = {"),
+            "Token interface object missing"
         );
         assert!(
             output.contains("  transfer: __gh_client_contract.defineContractMethod<"),
@@ -4936,7 +4987,7 @@ export type Result =
             "getBalanceOf 'accountId' arg type mismatch"
         );
         assert!(
-            output.contains("entrypoint: __gh_entrypoints.ERC20.v0_1.getBalanceOf"),
+            output.contains("entrypoint: __gh_entrypoints.Token.v0_1.getBalanceOf"),
             "getBalanceOf should read the nested camelCase entrypoint key"
         );
         assert!(
@@ -4950,8 +5001,8 @@ export type Result =
         assert!(output.contains("abiName: \"account_id\""));
         assert!(output.contains("publicName: \"accountId\""));
         assert!(output.contains("export type DeclaredException ="));
-        assert!(output.contains("name: \"ERC20Error\";"));
-        assert!(output.contains("value: __gh_codegen.demo$v1$ERC20Error;"));
+        assert!(output.contains("name: \"TokenError\";"));
+        assert!(output.contains("value: __gh_codegen.demo$v1$TokenError;"));
         assert!(output.contains(
             "export type Exception = __gh_client_contract.ContractException<DeclaredException>;"
         ));
@@ -5347,7 +5398,7 @@ export type Result =
     fn duplicate_exception_selectors_report_interface_context() {
         let spec = ContractSpec {
             interfaces: vec![ContractSpecInterface {
-                name: spec_string("ERC20"),
+                name: spec_string("Token"),
                 vers: spec_string("0.1.0"),
                 throws: vec![
                     ContractExceptionType {
@@ -5369,8 +5420,8 @@ export type Result =
             events: vec![].try_into().unwrap(),
         };
 
-        let error = generate_ts_bindings(&spec, "erc20.spec.xdr").unwrap_err();
-        assert!(error.to_string().contains("interface \"ERC20\""));
+        let error = generate_ts_bindings(&spec, "token.spec.xdr").unwrap_err();
+        assert!(error.to_string().contains("interface \"Token\""));
         assert!(
             error
                 .to_string()
@@ -5437,9 +5488,9 @@ export type Result =
 
     #[test]
     fn generation_is_deterministic() {
-        let spec = erc20_spec();
-        let first = generate_ts_bindings(&spec, "erc20.spec.xdr").unwrap();
-        let second = generate_ts_bindings(&spec, "erc20.spec.xdr").unwrap();
+        let spec = token_spec();
+        let first = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
+        let second = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
         assert_eq!(first, second);
     }
 
@@ -6035,7 +6086,7 @@ export type Result =
     #[test]
     fn generated_bindings_match_snapshots() {
         for (name, source_name, spec) in [
-            ("erc20", "erc20.spec.xdr", erc20_spec()),
+            ("token", "token.spec.xdr", token_spec()),
             (
                 "recursive_type",
                 "recursive_type.spec.xdr",

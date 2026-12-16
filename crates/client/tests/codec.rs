@@ -209,8 +209,8 @@ fn spec_string_text_accepts_valid_identifiers() {
         "get_balance"
     );
     assert_eq!(
-        spec_string_text(&spec_string("ERC20Error")).unwrap(),
-        "ERC20Error"
+        spec_string_text(&spec_string("TokenError")).unwrap(),
+        "TokenError"
     );
     assert_eq!(spec_string_text(&spec_string("0.1.0")).unwrap(), "0.1.0");
 }
@@ -231,7 +231,7 @@ fn spec_string_text_rejects_invalid_characters() {
     }
 }
 
-const COUNTER_ERROR_SELECTOR: u64 = 0xb199_47ac_b2fa_14ff;
+const COUNTER_ERROR_SELECTOR: u64 = 0x1919_b9fd_4118_7557;
 
 fn counter_error_type_defs() -> Vec<ContractTypeDef> {
     vec![ContractTypeDef::TypeDefUnion {
@@ -325,7 +325,7 @@ fn decode_abort_decodes_declared_spec_exception() {
     let decoded =
         decode_abort(&bytes, Some(&metadata)).expect("bug: declared spec exception should decode");
 
-    // COUNTER_ERROR_SELECTOR collides with the ambient ERC20Error selector;
+    // COUNTER_ERROR_SELECTOR collides with the ambient TokenError selector;
     // a declared spec exception must win over the ambient fallback.
     assert_eq!(decoded.exception.as_deref(), Some("CounterError"));
     assert_eq!(decoded.value, expected);
@@ -396,7 +396,10 @@ fn decode_abort_reports_trailing_bytes() {
     let message = err.to_string();
     assert!(message.contains("CounterError"), "{message}");
     assert!(message.contains("unread byte"), "{message}");
-    assert!(message.contains("0xb19947acb2fa14ff"), "{message}");
+    assert!(
+        message.contains(&format!("{COUNTER_ERROR_SELECTOR:#018x}")),
+        "{message}"
+    );
 }
 
 #[test]

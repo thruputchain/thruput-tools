@@ -275,7 +275,7 @@ async fn server(outcome: Outcome) -> (String, ServerHandle, Arc<State>) {
             Outcome::Reverted => { receipt["execution"] = json!({"result":"abort","abortData":"0x"}); receipt["execution"].as_object_mut().unwrap().remove("returnData"); },
             Outcome::FundingRejected | Outcome::InitializerRejected => {
                 let abort = if matches!(state.outcome, Outcome::FundingRejected) {
-                    xdrs::cxs::encode(&(<thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR, thruput_erc20_if::ERC20Error::TooLarge)).unwrap()
+                    xdrs::cxs::encode(&(<thruput_token_if::TokenError as thruput_sdk::exn::Exn>::SELECTOR, thruput_token_if::TokenError::TooLarge)).unwrap()
                 } else { xdrs::cxs::encode(&(42u64, 7u64)).unwrap() };
                 receipt["execution"] = json!({"result":"abort","abortData":"0x"});
                 receipt["execution"]["abortData"] = json!(format!("0x{}", hex::encode(abort)));
@@ -520,7 +520,7 @@ async fn native_deploy_decodes_funding_errors_without_misattributing_initializer
                 "transaction_insufficient_funds"
             }
         );
-        assert_eq!(report["data"]["abortException"], "ERC20Error");
+        assert_eq!(report["data"]["abortException"], "TokenError");
         assert_eq!(report["data"]["abortValue"], "TooLarge");
         if init {
             assert!(report["error"]["hint"].is_null());

@@ -177,7 +177,7 @@ pub fn run(
             print.detail("balance deposit (native tokens)", crate::native_token::format_amount(report.balance_deposit()));
             print.detail("deployment collateral (native tokens)", crate::native_token::format_amount(report.deployment_cost()));
             print.detail("minimum funding (native tokens)", &report.minimum_funding_tokens);
-            print.detail("observed height", *report.execution.observed_tip.block_height);
+            print.detail("observed height", report.execution.observed_tip.block_height.as_blocks());
             print.note("The minimum leaves no free balance for future storage. Sender storage and gas capacity are separate.");
             if options.init_method.is_some() {
                 print.note("Initializer storage funding is unknown; choose an explicit total --fund amount.");
@@ -287,7 +287,7 @@ pub fn run(
                     print.success("Deployed contract");
                     print.detail("address", print.address_text(contract_addr_hex));
                     print.detail("tx", &tx_hash_formatted);
-                    print.detail("height", *receipt.block_height);
+                    print.detail("height", receipt.block_height.as_blocks());
                     print.detail("gas used", receipt.gas_used);
                 }
                 other => {
@@ -297,7 +297,7 @@ pub fn run(
                         print.warn(format_args!("Deploy {}", summarize_exec_status(other)));
                     }
                     print.detail("tx", &tx_hash_formatted);
-                    print.detail("height", *receipt.block_height);
+                    print.detail("height", receipt.block_height.as_blocks());
                     print_failed_receipt_data(&receipt, decoded_abort.as_ref(), print);
                 }
             }
@@ -426,7 +426,7 @@ fn command_error_for_deploy_receipt(
                 json!({
                     "reason": "nativeTokenTransferOverdraft",
                     "walletEntrypoint": "deploy",
-                    "erc20Error": "tooLarge",
+                    "tokenError": "tooLarge",
                 }),
             )
             .with_hint(hint),
@@ -441,7 +441,7 @@ fn is_insufficient_deploy_funding(
     prepared: Option<&PreparedDeploy>,
 ) -> bool {
     // Forwarded errors do not identify their stage. An initializer may also
-    // transfer tokens, so its ERC20 error is not proof of a funding failure.
+    // transfer tokens, so its Token error is not proof of a funding failure.
     if prepared.is_some_and(|prepared| {
         prepared
             .native
@@ -453,7 +453,7 @@ fn is_insufficient_deploy_funding(
     if !matches!(receipt.execution, ReceiptExecution::Abort { .. }) {
         return false;
     }
-    crate::codec::is_erc20_too_large(decoded_abort)
+    crate::codec::is_token_too_large(decoded_abort)
 }
 
 fn deploy_funding_commands(prepared: &PreparedDeploy, address: &str) -> [String; 2] {
@@ -1353,10 +1353,10 @@ mod tests {
     #[test]
     fn native_token_overdraft_is_actionable_deploy_failure() {
         let abort_data = xdrs::cxs::encode(&(
-            <thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR,
-            thruput_erc20_if::ERC20Error::TooLarge,
+            <thruput_token_if::TokenError as thruput_sdk::exn::Exn>::SELECTOR,
+            thruput_token_if::TokenError::TooLarge,
         ))
-        .expect("bug: ERC20 exception should encode");
+        .expect("bug: Token exception should encode");
         let receipt = failed_receipt(Some(HexBytes(abort_data)));
         let decoded_abort = crate::tx_utils::decode_receipt_abort(
             &receipt,
@@ -1429,7 +1429,7 @@ mod tests {
     fn failed_receipt(abort_data: Option<HexBytes>) -> TransactionReceipt {
         TransactionReceipt {
             transaction_hash: TxHash(Base58(SHA256Hash::from([0x11; 32]))),
-            block_height: BlockHeight::from(1),
+            block_height: BlockHeight::from_blocks(1),
             execution: ReceiptExecution::Abort {
                 abort_data: abort_data.unwrap_or(HexBytes(vec![])),
             },

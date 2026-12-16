@@ -235,15 +235,15 @@ impl DecodedAbort {
     }
 }
 
-pub fn is_erc20_too_large(decoded_abort: Option<&Result<DecodedAbort, AbortDecodeError>>) -> bool {
+pub fn is_token_too_large(decoded_abort: Option<&Result<DecodedAbort, AbortDecodeError>>) -> bool {
     matches!(
         decoded_abort,
         Some(Ok(DecodedAbort {
             exception: Some(exception),
             value: Value::String(value),
-            exception_crate: Some("thruput-erc20-if"),
+            exception_crate: Some("thruput-token-if"),
             ..
-        })) if exception == "ERC20Error" && value == "TooLarge"
+        })) if exception == "TokenError" && value == "TooLarge"
     )
 }
 

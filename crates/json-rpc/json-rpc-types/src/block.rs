@@ -100,6 +100,7 @@ impl TryFrom<ConsensusValue> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            outbound_hash: _,
         } = proposal_header;
         ensure_base_extension("ProposalHeader.ext", ext)?;
 

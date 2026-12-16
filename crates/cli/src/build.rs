@@ -20,7 +20,7 @@ pub struct BuildResult {
     pub project_root: PathBuf,
     /// Manifest directory of the built package. In a single-package project
     /// this equals `project_root`; in a workspace it is the member's own
-    /// directory (e.g. `<workspace>/erc20`).
+    /// directory (e.g. `<workspace>/token`).
     #[serde(skip_serializing)]
     pub package_root: PathBuf,
     #[serde(skip_serializing)]

@@ -885,8 +885,8 @@ mod tests {
 
     #[test]
     fn method_entrypoint_id_produces_known_hash() {
-        let id = method_entrypoint_id("ERC20", "0.1.0", "transfer");
-        assert_eq!(format_entrypoint_id(id), "0x63285b3523f9dc3f");
+        let id = method_entrypoint_id("ThruputToken", "0.1.0", "transfer");
+        assert_eq!(format_entrypoint_id(id), "0x0d6f079f53749760");
     }
 
     #[test]
@@ -1179,15 +1179,15 @@ mod tests {
 
     #[test]
     #[serial]
-    fn resolves_and_encodes_erc20_methods_from_embedded_spec() {
-        let project = create_temp_project("erc20");
+    fn resolves_and_encodes_token_methods_from_embedded_spec() {
+        let project = create_temp_project("token");
         let project_root =
             std::fs::canonicalize(project.path()).expect("bug: project path should canonicalize");
         let custom_target = project_root.join("custom-target");
-        let rv32 = custom_target.join("thruput").join("erc20.rv32a");
+        let rv32 = custom_target.join("thruput").join("token.rv32a");
         std::fs::create_dir_all(rv32.parent().expect("bug: rv32 parent should exist"))
             .expect("bug: custom target dir should be created");
-        write_spec_artifact(&rv32, &sample_erc20_contract_spec());
+        write_spec_artifact(&rv32, &sample_token_contract_spec());
 
         let artifacts = ArtifactOptions::new(Some(custom_target));
         let _cwd = CurrentDirGuard::enter(&project_root);
@@ -1233,15 +1233,15 @@ mod tests {
         let metadata = resolve_local_contract_metadata(
             &workspace_root,
             "mint",
-            Some("erc20"),
+            Some("token"),
             &ArtifactOptions::default(),
         )
         .expect("bug: an explicit package should resolve at the workspace root")
-        .expect("bug: mint should resolve from the erc20 member sources");
+        .expect("bug: mint should resolve from the token member sources");
 
-        assert_eq!(metadata.interface_name, "Erc20");
+        assert_eq!(metadata.interface_name, "TokenMint");
         assert_eq!(metadata.version, "9.9.9");
-        assert_eq!(metadata.source, workspace_root.join("erc20/src/lib.rs"));
+        assert_eq!(metadata.source, workspace_root.join("token/src/lib.rs"));
     }
 
     #[test]
@@ -1250,7 +1250,7 @@ mod tests {
         let workspace = create_temp_workspace();
         let workspace_root = std::fs::canonicalize(workspace.path())
             .expect("bug: workspace path should canonicalize");
-        let member_root = workspace_root.join("erc20");
+        let member_root = workspace_root.join("token");
 
         let _cwd = CurrentDirGuard::enter(&member_root);
         let metadata = resolve_local_contract_metadata(
@@ -1262,7 +1262,7 @@ mod tests {
         .expect("bug: a member directory should select its own package")
         .expect("bug: mint should resolve from the surrounding member");
 
-        assert_eq!(metadata.interface_name, "Erc20");
+        assert_eq!(metadata.interface_name, "TokenMint");
         assert_eq!(metadata.source, member_root.join("src/lib.rs"));
     }
 
@@ -1335,14 +1335,14 @@ mod tests {
         let workspace = tempfile::tempdir().expect("bug: temp dir should be created");
         std::fs::write(
             workspace.path().join("Cargo.toml"),
-            "[workspace]\nresolver = \"3\"\nmembers = [\"erc20\", \"counter\"]\n\n             [workspace.package]\nversion = \"9.9.9\"\n",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"token\", \"counter\"]\n\n             [workspace.package]\nversion = \"9.9.9\"\n",
         )
         .expect("bug: workspace manifest should be written");
         std::fs::write(workspace.path().join("thruput.toml"), "")
             .expect("bug: thruput.toml should be written");
 
         for (member, interface, method) in [
-            ("erc20", "Erc20", "mint"),
+            ("token", "TokenMint", "mint"),
             ("counter", "Counter", "increment"),
         ] {
             let src = workspace.path().join(member).join("src");
@@ -1397,10 +1397,10 @@ mod tests {
         }
     }
 
-    fn sample_erc20_contract_spec() -> ContractSpec {
+    fn sample_token_contract_spec() -> ContractSpec {
         ContractSpec {
             interfaces: vec![ContractSpecInterface {
-                name: spec_string_bytes("ERC20"),
+                name: spec_string_bytes("TokenMint"),
                 vers: spec_string_bytes("0.1.9"),
                 throws: vec![].try_into().unwrap(),
                 methods: vec![

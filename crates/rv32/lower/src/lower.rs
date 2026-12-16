@@ -43,7 +43,7 @@ pub const INTERFACE_ID_BYTES: usize = 8;
 
 /// The interface table's reader anchor: an ordinary garbage-collectable word
 /// that survives the link only if the SDK's table reader was instantiated (an
-/// ERC-165 impl). Its presence with nonzero size is what admits
+/// `InterfaceDiscovery` impl). Its presence with nonzero size is what admits
 /// [`INTERFACE_TABLE_SECTION`] into the image.
 pub const INTERFACE_TABLE_ANCHOR_SECTION: &str = "thruput_rv32_interfaces_anchor";
 
@@ -285,7 +285,7 @@ fn is_spec_metadata_section(name: &str) -> bool {
 /// Validate the interface table's shape and report duplicate ids.
 ///
 /// Interface ids are 8-byte truncated hashes of `(interface name, MAJOR)`,
-/// and a contract's ERC-165 answer is "is this id in my table", so two
+/// and a contract's `InterfaceDiscovery` answer is "is this id in my table", so two
 /// interfaces that share an id are indistinguishable to callers. The SDK
 /// cannot see this at compile time (the colliding interfaces may come from
 /// different crates), but the linked table shows it: a duplicate record is
@@ -326,7 +326,7 @@ fn check_interface_table(data: &[u8], sections: &[Section]) -> Result<Vec<String
                 let message = format!(
                     "interface table has duplicate id 0x{hex}: two interfaces share an id \
                      (or two contract types in this image implement the same interface); \
-                     ERC-165 callers cannot tell them apart"
+                     InterfaceDiscovery callers cannot tell them apart"
                 );
                 if !warnings.contains(&message) {
                     warnings.push(message);

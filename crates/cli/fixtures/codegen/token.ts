@@ -1,4 +1,4 @@
-// Generated from erc20.spec.xdr - ERC20 interface v0.1.0
+// Generated from token.spec.xdr - ThruputToken interface v0.1.0
 // DO NOT EDIT. Re-run codegen to update.
 
 import * as __gh_protocol from "@thruputchain/protocol";
@@ -9,11 +9,11 @@ import * as __gh_client_contract from "@thruputchain/client/contract";
 const __gh_s = __gh_contract_spec.contractSpecString;
 
 const __gh_entrypoints = {
-  ERC20: {
+  Token: {
     v0_1: {
-      transfer: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("63285b3523f9dc3f")),
-      getBalance: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("b921b642d31d7dac")),
-      getBalanceOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("41ac95d6e06e2620")),
+      transfer: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("0d6f079f53749760")),
+      getBalance: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e411796779e1369b")),
+      getBalanceOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("16a251e878a2686b")),
     },
   },
 } as const;
@@ -22,11 +22,11 @@ export namespace demo {
 
   export namespace v1 {
 
-    export type ERC20Error = 1n | 2n | 3n | 100n;
+    export type TokenError = 1n | 2n | 3n | 100n;
   }
 }
 
-export namespace ERC20 {
+export namespace Token {
 
   export namespace v0_1 {
 
@@ -47,9 +47,9 @@ export namespace ERC20 {
     export type DeclaredException =
       {
         kind: "declared";
-        name: "ERC20Error";
+        name: "TokenError";
         selector: 0xb19947acb2fa14ffn;
-        value: __gh_codegen.demo$v1$ERC20Error;
+        value: __gh_codegen.demo$v1$TokenError;
       };
     export type Exception = __gh_client_contract.ContractException<DeclaredException>;
   }
@@ -58,10 +58,10 @@ export namespace ERC20 {
 export const spec: __gh_client_contract.ContractSpec = {
   interfaces: [
     {
-      name: __gh_s("ERC20"),
+      name: __gh_s("ThruputToken"),
       vers: __gh_s("0.1.0"),
       throws: [
-        { selector: 0xb19947acb2fa14ffn, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("ERC20Error") }, args: [] } } },
+        { selector: 0xb19947acb2fa14ffn, ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("TokenError") }, args: [] } } },
       ],
       methods: [
         {
@@ -95,7 +95,7 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefEnum,
       enum_def: {
-        name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("ERC20Error") },
+        name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("TokenError") },
         variants: [
           { name: __gh_s("AlreadyInitialized"), value: 1n },
           { name: __gh_s("MustBeContractOwner"), value: 2n },
@@ -111,18 +111,18 @@ export const spec: __gh_client_contract.ContractSpec = {
 
 const __gh_codecs = __gh_client_contract.createContractCodecContext(spec.type_defs);
 
-export const ERC20 = {
+export const Token = {
   v0_1: {
     transfer: __gh_client_contract.defineContractMethod<
-      ERC20.v0_1.TransferArgs,
-      ERC20.v0_1.TransferResult,
-      ERC20.v0_1.DeclaredException
+      Token.v0_1.TransferArgs,
+      Token.v0_1.TransferResult,
+      Token.v0_1.DeclaredException
     >({
-      interfaceName: "ERC20",
+      interfaceName: "ThruputToken",
       interfaceVersion: "0.1.0",
       abiName: "transfer",
       publicName: "transfer",
-      entrypoint: __gh_entrypoints.ERC20.v0_1.transfer,
+      entrypoint: __gh_entrypoints.Token.v0_1.transfer,
       effect: spec.interfaces[0]!.methods[0]!.effect,
       args: [
         {
@@ -140,22 +140,22 @@ export const ERC20 = {
       throws: [
         {
           selector: 0xb19947acb2fa14ffn,
-          name: "ERC20Error",
+          name: "TokenError",
           type: spec.interfaces[0]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     getBalance: __gh_client_contract.defineContractMethod<
-      ERC20.v0_1.GetBalanceArgs,
-      ERC20.v0_1.GetBalanceResult,
-      ERC20.v0_1.DeclaredException
+      Token.v0_1.GetBalanceArgs,
+      Token.v0_1.GetBalanceResult,
+      Token.v0_1.DeclaredException
     >({
-      interfaceName: "ERC20",
+      interfaceName: "ThruputToken",
       interfaceVersion: "0.1.0",
       abiName: "get_balance",
       publicName: "getBalance",
-      entrypoint: __gh_entrypoints.ERC20.v0_1.getBalance,
+      entrypoint: __gh_entrypoints.Token.v0_1.getBalance,
       effect: spec.interfaces[0]!.methods[1]!.effect,
       args: [
       ],
@@ -163,22 +163,22 @@ export const ERC20 = {
       throws: [
         {
           selector: 0xb19947acb2fa14ffn,
-          name: "ERC20Error",
+          name: "TokenError",
           type: spec.interfaces[0]!.throws[0]!.ty,
         },
       ],
       codecs: __gh_codecs,
     }),
     getBalanceOf: __gh_client_contract.defineContractMethod<
-      ERC20.v0_1.GetBalanceOfArgs,
-      ERC20.v0_1.GetBalanceOfResult,
-      ERC20.v0_1.DeclaredException
+      Token.v0_1.GetBalanceOfArgs,
+      Token.v0_1.GetBalanceOfResult,
+      Token.v0_1.DeclaredException
     >({
-      interfaceName: "ERC20",
+      interfaceName: "ThruputToken",
       interfaceVersion: "0.1.0",
       abiName: "get_balance_of",
       publicName: "getBalanceOf",
-      entrypoint: __gh_entrypoints.ERC20.v0_1.getBalanceOf,
+      entrypoint: __gh_entrypoints.Token.v0_1.getBalanceOf,
       effect: spec.interfaces[0]!.methods[2]!.effect,
       args: [
         {
@@ -191,7 +191,7 @@ export const ERC20 = {
       throws: [
         {
           selector: 0xb19947acb2fa14ffn,
-          name: "ERC20Error",
+          name: "TokenError",
           type: spec.interfaces[0]!.throws[0]!.ty,
         },
       ],
@@ -202,7 +202,7 @@ export const ERC20 = {
 
 export const demo = {
   v1: {
-    ERC20Error: {
+    TokenError: {
       "AlreadyInitialized": 1n,
       "MustBeContractOwner": 2n,
       "TooLarge": 3n,
@@ -213,5 +213,5 @@ export const demo = {
 
 // The types the namespaces above refer to, under names no declaration can capture.
 export namespace __gh_codegen {
-  export type demo$v1$ERC20Error = demo.v1.ERC20Error;
+  export type demo$v1$TokenError = demo.v1.TokenError;
 }

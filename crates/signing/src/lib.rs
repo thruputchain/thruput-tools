@@ -29,8 +29,8 @@ pub use dev_account::{
     derive_dev_account_signer,
 };
 pub use dev_wallet::{
-    NATIVE_TOKEN_DECIMALS, NATIVE_TOKEN_SCALE, NATIVE_TOKEN_TRANSFER_ENTRYPOINT,
-    native_token_transfer_calldata, wallet_contract_hash,
+    NATIVE_TOKEN_BALANCE_OF_ENTRYPOINT, NATIVE_TOKEN_DECIMALS, NATIVE_TOKEN_SCALE,
+    NATIVE_TOKEN_TRANSFER_ENTRYPOINT, native_token_transfer_calldata, wallet_contract_hash,
 };
 pub use encode::{encode_signed_transaction_xdr, encode_transaction_xdr};
 pub use error::SigningError;

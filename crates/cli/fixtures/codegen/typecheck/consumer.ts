@@ -9,7 +9,7 @@ import type {
 } from "@thruputchain/client/contract";
 import { ExampleContract } from "../typed_contract.js";
 import type { ContractAddress } from "@thruputchain/protocol";
-import type { ERC20 } from "../erc20.js";
+import type { Token as Standard } from "../token.js";
 import {
   $default,
   $spec,
@@ -56,11 +56,11 @@ export const enumModule: merged.v1.baz.Inner = { x: 1n };
 export const eventModule: merged.v1.qux.Detail = { x: 1n };
 
 // An interface's types sit under its name and major.
-export const transfer: ERC20.v0_1.TransferArgs = {
+export const transfer: Standard.v0_1.TransferArgs = {
   to: {} as ContractAddress,
   amount: 1n,
 };
-export const declared: ERC20.v0_1.DeclaredException["value"] = 100n;
+export const declared: Standard.v0_1.DeclaredException["value"] = 100n;
 
 // Escaped names: one path names the type and the value.
 export const frozen: escaped.v1.$default.Kind = escaped.v1.$default.Kind.Frozen;

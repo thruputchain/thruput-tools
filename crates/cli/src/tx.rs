@@ -286,7 +286,7 @@ fn print_show(
         );
     }
     if let Some(receipt) = receipt {
-        print.detail("receipt block height", *receipt.block_height);
+        print.detail("receipt block height", receipt.block_height.as_blocks());
         if let Ok(value) = serde_json::to_string(&receipt.execution) {
             print.detail("execution", terminal_safe(&value));
         }
@@ -305,8 +305,8 @@ fn print_list(target_input: &str, address: &str, page: &TransactionRefPage, prin
         print.detail("target", terminal_safe(target_input));
     }
     print.detail("address", address);
-    print.detail("latest indexed block", *page.latest_block);
-    print.detail("oldest retained block", *page.oldest_block);
+    print.detail("latest indexed block", page.latest_block.as_blocks());
+    print.detail("oldest retained block", page.oldest_block.as_blocks());
     if page.refs.is_empty() {
         if page.cursor.0.is_empty() {
             print.detail("transactions", "none (end of history)");
@@ -320,7 +320,7 @@ fn print_list(target_input: &str, address: &str, page: &TransactionRefPage, prin
                 format_args!(
                     "{} at height {}",
                     format_tx_hash(&transaction.tx_hash),
-                    *transaction.height,
+                    transaction.height.as_blocks(),
                 ),
             );
         }

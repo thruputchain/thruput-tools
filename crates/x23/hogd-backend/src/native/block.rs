@@ -13,7 +13,9 @@ pub fn block_lookup(
 ) -> Result<out::BlockResult, RpcServerError> {
     match result {
         BlockLookupResult::BlockFound { value } => {
-            if *height <= 0.into() || value.proposal_header.block_height != *height {
+            if *height <= thruput_xdr::types::BlockHeight::from_blocks(0)
+                || value.proposal_header.block_height != *height
+            {
                 return Err(invalid(
                     BackendDataInvalidReason::InconsistentResult,
                     "block metadata has an unexpected height",

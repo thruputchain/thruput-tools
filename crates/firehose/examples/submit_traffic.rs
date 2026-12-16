@@ -5,7 +5,7 @@ use thruput_node_rpc::{
 use thruput_signing::{
     PubkeyAccount, SignTransactionParams, derive_dev_account_signer, sign_transaction,
 };
-use thruput_xdr::{PROTOCOL_VERSION, contract::ContractEntrypointID};
+use thruput_xdr::PROTOCOL_VERSION;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -68,9 +68,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             thruput_signing::default_wallet::BuildDefaultWalletCallTransaction {
                 account: &native,
                 target_address: thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN,
-                target_entrypoint: ContractEntrypointID::new(
-                    0x41ac_95d6_e06e_2620_u64.to_be_bytes(),
-                ),
+                target_entrypoint: thruput_signing::NATIVE_TOKEN_BALANCE_OF_ENTRYPOINT,
                 target_calldata: &calldata,
                 gas_limit: 20_000_000,
                 target_gas_limit: 10_000_000,

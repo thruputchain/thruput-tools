@@ -101,7 +101,7 @@ primitive!(
 );
 
 macro_rules! protocol_integer {
-    ($ty:ty, $inner:ty, $name:literal) => {
+    ($ty:ty, $inner:ty, $name:literal, $get:ident, $new:ident) => {
         impl DecimalInteger for $ty {
             const NAME: &'static str = $name;
             const PATTERN: &'static str = <$inner as DecimalInteger>::PATTERN;
@@ -109,18 +109,30 @@ macro_rules! protocol_integer {
             const MAX: &'static str = <$inner as DecimalInteger>::MAX;
 
             fn decimal(&self) -> String {
-                (**self).to_string()
+                self.$get().to_string()
             }
 
             fn parse_decimal(value: &str) -> Option<Self> {
-                <$inner as DecimalInteger>::parse_decimal(value).map(Self::from)
+                <$inner as DecimalInteger>::parse_decimal(value).map(Self::$new)
             }
         }
     };
 }
 
-protocol_integer!(thruput_xdr::types::BlockHeight, i64, "DecimalBlockHeight");
-protocol_integer!(thruput_xdr::types::TimePoint, u64, "DecimalTimePoint");
+protocol_integer!(
+    thruput_xdr::types::BlockHeight,
+    i64,
+    "DecimalBlockHeight",
+    as_blocks,
+    from_blocks
+);
+protocol_integer!(
+    thruput_xdr::types::TimePoint,
+    u64,
+    "DecimalTimePoint",
+    as_unix_nanos,
+    from_unix_nanos
+);
 
 impl<T: DecimalInteger> fmt::Display for Decimal<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

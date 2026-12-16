@@ -12,11 +12,15 @@ pub const NATIVE_TOKEN_DECIMALS: u32 = 7;
 /// Number of raw units in one native token.
 pub const NATIVE_TOKEN_SCALE: u128 = 10_000_000;
 
-/// Canonical native-token ERC-20 `transfer` entrypoint used on every network.
+/// Canonical native-token `transfer` entrypoint used on every network.
 pub const NATIVE_TOKEN_TRANSFER_ENTRYPOINT: ContractEntrypointID =
-    ContractEntrypointID::new([0x63, 0x28, 0x5b, 0x35, 0x23, 0xf9, 0xdc, 0x3f]);
+    ContractEntrypointID::new([0x0d, 0x6f, 0x07, 0x9f, 0x53, 0x74, 0x97, 0x60]);
 
-/// Encode native-token ERC-20 `transfer` calldata.
+/// `ThruputToken::0.1::get_balance_of` on the native token.
+pub const NATIVE_TOKEN_BALANCE_OF_ENTRYPOINT: ContractEntrypointID =
+    ContractEntrypointID::new(0x16a2_51e8_78a2_686b_u64.to_be_bytes());
+
+/// Encode native-token `transfer` calldata.
 pub fn native_token_transfer_calldata(
     recipient: &ContractAddress,
     raw_amount: u128,

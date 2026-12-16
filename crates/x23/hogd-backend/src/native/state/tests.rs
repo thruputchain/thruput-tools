@@ -1,6 +1,7 @@
 use super::*;
 use thruput_node_rpc::RPCError;
 use thruput_xdr::address_auth::{AddressAuthData, PublicKeyConfig, PublicKeyConfigOpt};
+use thruput_xdr::types::BlockHeight;
 use xdr_common::VecM;
 
 fn absent() -> DbGatewayItemResult {
@@ -21,7 +22,7 @@ fn single_read_requires_one_answer_and_nonnegative_height() {
     for count in [0, 2] {
         assert_invalid(
             single_item(DbGatewayPayload {
-                block_height: 7.into(),
+                block_height: BlockHeight::from_blocks(7),
                 items: VecM(vec![absent(); count]),
             }),
             Reason::InvalidCardinality,
@@ -29,21 +30,31 @@ fn single_read_requires_one_answer_and_nonnegative_height() {
     }
     assert_invalid(
         single_item(DbGatewayPayload {
-            block_height: (-2).into(),
+            block_height: BlockHeight::from_blocks(-2),
             items: VecM(vec![absent()]),
         }),
         Reason::InconsistentResult,
     );
-    assert!(storage(7.into(), absent()).unwrap().item.is_none());
+    assert!(
+        storage(BlockHeight::from_blocks(7), absent())
+            .unwrap()
+            .item
+            .is_none()
+    );
     // Genesis commits at height 0; only -1 means no committed snapshot yet.
-    assert!(storage(0.into(), absent()).unwrap().item.is_none());
+    assert!(
+        storage(BlockHeight::from_blocks(0), absent())
+            .unwrap()
+            .item
+            .is_none()
+    );
     assert!(matches!(
-        storage((-1).into(), absent()),
+        storage(BlockHeight::from_blocks(-1), absent()),
         Err(RpcServerError::BackendUnavailable(_))
     ));
     assert!(
         storage(
-            7.into(),
+            BlockHeight::from_blocks(7),
             DbGatewayItemResult::Default {
                 error: xdrs::XDRDiscriminant::from_discriminant(RPCError::kRPCUnrecoverable.0)
             }
@@ -55,7 +66,7 @@ fn single_read_requires_one_answer_and_nonnegative_height() {
 fn negative_nonnegative_integer_is_corrupt_not_a_balance() {
     assert_invalid(
         storage(
-            7.into(),
+            BlockHeight::from_blocks(7),
             item(WireStorageItem::kItemTypeNonnegativeInt {
                 nnint: thruput_xdr::types::int128_xdr {
                     highbits: -1,
@@ -78,12 +89,12 @@ fn auth_keeps_slot_numbers_and_distinguishes_absence_from_wrong_type() {
     }));
     let result = registered_auth(
         address,
-        7.into(),
+        BlockHeight::from_blocks(7),
         item(WireStorageItem::kItemTypeAuthData {
             auth_data: AddressAuthData {
                 public_keys: slots,
                 required_weight: 2,
-                last_written_height: 1.into(),
+                last_written_height: BlockHeight::from_blocks(1),
             },
         }),
     )
@@ -94,7 +105,7 @@ fn auth_keeps_slot_numbers_and_distinguishes_absence_from_wrong_type() {
     assert_eq!(configuration.signers[0].key_id, 5);
     assert_eq!(configuration.signers[0].max_weight, 3);
     assert!(
-        registered_auth(address, 7.into(), absent())
+        registered_auth(address, BlockHeight::from_blocks(7), absent())
             .unwrap()
             .configuration
             .is_none()
@@ -102,7 +113,7 @@ fn auth_keeps_slot_numbers_and_distinguishes_absence_from_wrong_type() {
     assert_invalid(
         registered_auth(
             address,
-            7.into(),
+            BlockHeight::from_blocks(7),
             item(WireStorageItem::kItemTypeReplayCacheData),
         ),
         Reason::InconsistentResult,
@@ -113,13 +124,13 @@ fn auth_keeps_slot_numbers_and_distinguishes_absence_from_wrong_type() {
 fn pregenesis_state_is_unavailable_not_absent_or_corrupt() {
     assert!(matches!(
         single_item(DbGatewayPayload {
-            block_height: (-1).into(),
+            block_height: BlockHeight::from_blocks(-1),
             items: VecM(vec![absent()])
         }),
         Err(RpcServerError::BackendUnavailable(_))
     ));
     assert!(matches!(
-        storage((-1).into(), absent()),
+        storage(BlockHeight::from_blocks(-1), absent()),
         Err(RpcServerError::BackendUnavailable(_))
     ));
 }
@@ -132,7 +143,7 @@ fn wide_nonnegative_values_and_deployment_identity_are_lossless() {
         (i64::MAX, u64::MAX, i128::MAX),
     ] {
         let result = storage(
-            7.into(),
+            BlockHeight::from_blocks(7),
             item(WireStorageItem::kItemTypeNonnegativeInt {
                 nnint: thruput_xdr::types::int128_xdr { highbits, lowbits },
             }),
@@ -143,7 +154,7 @@ fn wide_nonnegative_values_and_deployment_identity_are_lossless() {
         );
     }
     let result = storage(
-        7.into(),
+        BlockHeight::from_blocks(7),
         item(WireStorageItem::kItemTypeDeployedContractHash {
             deployed_contract_hash: thruput_xdr::contract::DeployedContractHash {
                 hash: [9; 32].into(),

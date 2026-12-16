@@ -60,7 +60,7 @@ thruput-domain-separator = { workspace = true }
 thruput-rv32-artifact = { workspace = true }
 thruput-rv32-lower = { workspace = true }
 thruput-contract-spec = { workspace = true }
-thruput-erc20-if = { workspace = true }
+thruput-token-if = { workspace = true }
 thruput-contract-util = { workspace = true }
 thruput-spec-tool = { workspace = true }
 thruput-json-rpc-client = { workspace = true }
@@ -87,7 +87,7 @@ signal-hook = { workspace = true }
 thruput-json-rpc-api = { workspace = true }
 thruput-sdk = { workspace = true }
 pretty_assertions = { workspace = true }
-thruput-erc20-permit-if = { workspace = true }
+thruput-token-permit-if = { workspace = true }
 serial_test = { workspace = true }
 vt100 = { workspace = true }
 

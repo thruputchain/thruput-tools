@@ -570,7 +570,7 @@ mod tests {
     fn receipt(return_data: Option<Vec<u8>>) -> TransactionReceipt {
         TransactionReceipt {
             transaction_hash: TxHash(Base58(SHA256Hash::from([1; 32]))),
-            block_height: BlockHeight::from(1),
+            block_height: BlockHeight::from_blocks(1),
             execution: ReceiptExecution::Return {
                 return_data: HexBytes(return_data.unwrap_or_default()),
             },
@@ -601,18 +601,18 @@ mod tests {
     }
 
     #[test]
-    fn matches_known_erc20_selector() {
+    fn matches_known_token_selector() {
         // Same known-answer vector the CLI pins for `method_entrypoint_id`.
         assert_eq!(
-            entrypoint_id("ERC20", "0.1.0", "transfer"),
-            ContractEntrypointID::from([0x63, 0x28, 0x5b, 0x35, 0x23, 0xf9, 0xdc, 0x3f])
+            entrypoint_id("ThruputToken", "0.1.0", "transfer"),
+            ContractEntrypointID::from([0x0d, 0x6f, 0x07, 0x9f, 0x53, 0x74, 0x97, 0x60])
         );
     }
 
     #[test]
     fn invalid_version_returns_an_error_instead_of_panicking() {
         assert!(matches!(
-            try_entrypoint_id("ERC20", "latest", "transfer"),
+            try_entrypoint_id("Token", "latest", "transfer"),
             Err(TestkitError::InvalidContractVersion { version }) if version == "latest"
         ));
     }
@@ -633,7 +633,7 @@ mod tests {
             Account::new(dev, NonceNamespace::for_run("seed", 0)),
             Network::offline(),
         );
-        let contract = Contract::new(ContractAddress::from([7; 32]), "ERC20", "latest");
+        let contract = Contract::new(ContractAddress::from([7; 32]), "Token", "latest");
 
         // Preparing never fails; the error surfaces once the call is used.
         let call = contract.prepare_call::<u64, _>(&caller, "get", &());

@@ -47,7 +47,7 @@ fn descriptor(account: &PubkeyAccount, rpc_url: String) -> NetworkDescriptor {
         NativeTokenDescriptor::new(
             Base58([0x61; 32].into()),
             7,
-            HexBytes(0x6328_5b35_23f9_dc3f_u64.to_be_bytes().to_vec()),
+            HexBytes(0x0d6f_079f_5374_9760_u64.to_be_bytes().to_vec()),
         ),
         FaucetDescriptor::new(Base58(account.address())),
     )
@@ -83,7 +83,7 @@ fn assert_native_transfers(
         assert_eq!(calls[0].0, descriptor.native_token.token_address.0);
         assert_eq!(
             calls[0].1.as_ref(),
-            &0x6328_5b35_23f9_dc3f_u64.to_be_bytes()
+            &0x0d6f_079f_5374_9760_u64.to_be_bytes()
         );
         let (to, amount): (ContractAddress, u128) = xdrs::cxs::decode(&calls[0].3).unwrap();
         assert_eq!(to, recipient);
@@ -241,7 +241,7 @@ async fn hosted_receipt_wait_validates_native_identity_execution_and_events() {
         RpcAirdropSubmitter::new(&descriptor, &config, SHA256Hash::from([0x42; 32]).into())
             .unwrap();
     let actual = submitter.poll_airdrop(hash, None).await.unwrap();
-    assert_eq!(*actual.block_height, 42);
+    assert_eq!(actual.block_height.as_blocks(), 42);
     assert!(
         matches!(actual.execution, thruput_json_rpc_types::responses::ReceiptExecution::Return { return_data } if return_data.0 == [1,2])
     );
@@ -274,7 +274,13 @@ async fn hosted_receipt_wait_validates_native_identity_execution_and_events() {
         };
         assert_eq!(error.evidence.transaction_hash, hash);
         assert_eq!(
-            *error.evidence.commitment.as_ref().unwrap().block_height,
+            error
+                .evidence
+                .commitment
+                .as_ref()
+                .unwrap()
+                .block_height
+                .as_blocks(),
             42
         );
         if mutation == 3 {
