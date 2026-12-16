@@ -14,7 +14,6 @@ use thruput_xdr::types::NetworkHash;
 use crate::account_resolution::{
     bind_sender_to_network, resolve_address_target, resolve_sender_account,
 };
-use crate::codec::format_contract_address;
 use crate::config::{ProfileOverrides, ResolvedProfile, resolve_profile_with_overrides};
 use crate::native_token;
 
@@ -86,7 +85,7 @@ pub fn run(
     if !dry_run {
         print.require_confirmation_available(force, "transfer native tokens")?;
     }
-    let plan = prepare_plan(profile, recipient, amount, from)?;
+    let plan = prepare_plan(profile, recipient, amount, from, print.address_formatter())?;
     if !dry_run
         && !print.confirm_review(
             "Review transfer",
@@ -94,9 +93,9 @@ pub fn run(
             "transfer native tokens",
             "Submit this transfer?",
             |print| {
-                print.detail("recipient", format_contract_address(&plan.recipient));
+                print.detail("recipient", print.address(&plan.recipient));
                 print.detail("amount", format_args!("{} native tokens", plan.amount));
-                print.detail("from", format_contract_address(&plan.sender));
+                print.detail("from", print.address(&plan.sender));
                 print.detail("profile", &plan.profile);
             },
         )?
@@ -160,6 +159,7 @@ fn prepare_plan(
     recipient_input: &str,
     amount_input: &str,
     from: Option<&str>,
+    addresses: crate::codec::AddressFormatter,
 ) -> Result<TransferPlan, CliError> {
     let rpc_url = profile.rpc_endpoint()?.to_owned();
 
@@ -172,7 +172,7 @@ fn prepare_plan(
     let sender = sender_account.wallet_address;
     if sender == recipient {
         return Err(CliError::TransferToSelf {
-            address: format_contract_address(&recipient),
+            address: addresses(&recipient),
         });
     }
 
@@ -256,12 +256,12 @@ fn print_dry_run(
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    let sender = format_contract_address(&prepared.sender);
+    let sender = print.address(&prepared.sender);
     let (signer_scheme, signer_public_key) =
         crate::keys::public_key_scheme_and_bytes(&prepared.signer_public_key);
     let signer_public_key = thruput_encoding::encode(signer_public_key);
-    let recipient = format_contract_address(&prepared.recipient);
-    let token_address = format_contract_address(&prepared.token_address);
+    let recipient = print.address(&prepared.recipient);
+    let token_address = print.address(&prepared.token_address);
     let tx_hash = format_tx_hash(&prepared.tx_hash);
     let signed_transaction = format!("0x{}", hex::encode(&prepared.signed_transaction));
 
@@ -349,7 +349,8 @@ fn print_committed(
 ) -> Result<(), CliError> {
     let tx_hash = format_tx_hash(&prepared.tx_hash);
     let status_summary = terminal_safe(&summarize_exec_status(&receipt.execution));
-    let decoded_abort = crate::tx_utils::decode_receipt_abort(&receipt, None);
+    let decoded_abort =
+        crate::tx_utils::decode_receipt_abort(&receipt, None, print.address_formatter());
     print.group(
         if matches!(receipt.execution, ReceiptExecution::Return { .. }) {
             crate::print::Outcome::Success
@@ -366,7 +367,7 @@ fn print_committed(
             } else {
                 print.warn(format_args!("Transfer {status_summary}"));
             }
-            print.detail("recipient", format_contract_address(&prepared.recipient));
+            print.detail("recipient", print.address(&prepared.recipient));
             print.detail("tx", &tx_hash);
             print.detail("height", *receipt.block_height);
             print_receipt_data(&receipt, decoded_abort.as_ref(), print);

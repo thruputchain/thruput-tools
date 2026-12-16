@@ -24,6 +24,28 @@ NativeDeploymentOptionsForLegacy
   code: native_deployment_options_for_legacy
   hint text: existing legacy wallets retain their own deployment funding behavior
 
+InvalidVanityPattern
+  code: invalid_vanity_pattern
+  details: message
+
+VanitySearchCancelled
+  code: vanity_search_cancelled
+
+VanitySearchExhausted
+  code: vanity_search_exhausted
+  details: attempts
+
+InvalidVanityMatch
+  code: invalid_vanity_match
+  details: path, message
+
+VanityMatchMismatch
+  code: vanity_match_mismatch
+  details: field
+
+VanityRequiresNativeWallet
+  code: vanity_requires_native_wallet
+
 InvalidDeploymentInitializer
   code: invalid_deployment_initializer
   details: message
@@ -127,11 +149,11 @@ ProfileNameInvalid
 
 ConfigFieldUnsupported
   code: config_field_unsupported
-  hint text: supported fields: network, rpc-url, network-hash, default-key
+  hint text: supported fields: network, rpc-url, network-hash, default-key, default-wallet, address-format
 
 ConfigValueInvalid
   code: config_value_invalid
-  hint text: use local, futurenet, devnet (compatibility alias), or mainnet for network; absolute HTTP(S) URLs; base58 encoding of exactly 32 bytes for network-hash; and a non-empty default key
+  hint text: use local, futurenet, devnet (compatibility alias), or mainnet for network; absolute HTTP(S) URLs; base58 encoding of exactly 32 bytes for network-hash; a non-empty default key; and base58 or strkey for address-format
   details: field, message
 
 ConfigParse
@@ -411,11 +433,6 @@ LocalFundingUnresolved
 LocalRuntimeUnavailable
   code: local_runtime_unavailable
   hint text: use a current local runtime manifest; start a fresh node if local state uses an unsupported schema
-
-SavedWalletAmbiguous
-  code: saved_wallet_ambiguous
-  hint text: set `default_wallet` in the selected profile or pass the command's explicit wallet option
-  details: keyName, profile, walletNames
 
 SavedWalletNotFound
   code: saved_wallet_not_found

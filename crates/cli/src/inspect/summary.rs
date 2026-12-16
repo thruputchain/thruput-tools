@@ -170,7 +170,7 @@ pub(super) fn render(data: &Value, print: &Print) {
         "Contract".into()
     };
     let mut rows = vec![
-        ("Address".into(), text(&data["address"]).into()),
+        ("Address".into(), print.address_text(text(&data["address"]))),
         (
             "Hash".into(),
             data["deployment"]["hash"].as_str().unwrap_or("—").into(),

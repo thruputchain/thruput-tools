@@ -107,9 +107,9 @@ pub fn run(
             "call a contract",
             "Submit this contract call?",
             |print| {
-                print.detail("contract", &plan.contract_address_hex);
+                print.detail("contract", print.address_text(&plan.contract_address_hex));
                 print.detail("method", &plan.method);
-                print.detail("wallet", &plan.wallet_address_hex);
+                print.detail("wallet", print.address_text(&plan.wallet_address_hex));
                 print.detail("profile", &plan.profile_name);
             },
         )? {
@@ -118,7 +118,7 @@ pub fn run(
         }
         // An underfunded call can be dropped without a receipt; give funding
         // guidance here instead of waiting for a timeout.
-        native::check_balance(&plan.rpc_url, &plan.wallet_address_hex, gas_limit)?;
+        native::check_balance(&plan.rpc_url, &plan.wallet_address_hex, gas_limit, print)?;
     }
     let prepared = sign_call_plan(plan)?;
     if dry_run {
@@ -135,8 +135,8 @@ pub(crate) fn format_entrypoint_id(entrypoint: ContractEntrypointID) -> String {
 pub(crate) fn selector_json(resolved: &ResolvedCall) -> serde_json::Value {
     match &resolved.metadata {
         Some(CallMetadata::Spec(metadata)) => {
-            // Keep the legacy machine-readable value stable even though specs
-            // comes from the RV32 spec sidecar.
+            // Keep the legacy machine-readable value stable even though the spec
+            // now comes from the RV32 spec sidecar.
             json!({
                 "source": "embedded_spec",
                 "interface": {
@@ -322,7 +322,7 @@ pub(crate) fn resolve_call(
 }
 
 pub(crate) fn resolve_artifact_call(
-    artifact: &Path,
+    spec: &thruput_contract_spec::ContractSpec,
     method: &str,
 ) -> Result<ResolvedCall, CliError> {
     if let Some(entrypoint) = explicit_entrypoint_id(method)? {
@@ -331,9 +331,7 @@ pub(crate) fn resolve_artifact_call(
             metadata: None,
         });
     }
-    let spec = crate::contract_spec::load_artifact_contract_spec(artifact)?.ok_or_else(||
-        CliError::SpecFailed("initializer requires the selected artifact's embedded spec; rebuild with `thruput build` or supply an explicit entrypoint".into()))?;
-    let metadata = thruput_client::codec::resolve_spec_method(&spec, method)?.ok_or_else(|| {
+    let metadata = thruput_client::codec::resolve_spec_method(spec, method)?.ok_or_else(|| {
         CliError::SpecFailed(format!(
             "initializer method `{method}` is absent from the selected artifact's spec"
         ))
@@ -777,8 +775,8 @@ mod tests {
     use crate::artifacts::ArtifactOptions;
     use crate::codec::{
         CallMetadata, ContractMetadata, MethodMetadata, SpecMethodMetadata, build_type_def_index,
-        decode_return as decode_return_value, decode_spec_value, encode_args as encode_calldata,
-        parse_contract_address,
+        decode_return_with_addresses as decode_return_value, decode_spec_value,
+        encode_args as encode_calldata, parse_contract_address,
     };
     use crate::contract_spec::{InterfaceSpec, load_built_registered_interfaces};
     use crate::tx_utils::summarize_exec_status;
@@ -1215,7 +1213,11 @@ mod tests {
             .expect("bug: total_supply should resolve from the embedded spec");
         let return_data = xdrs::cxs::encode(&0_u128).expect("bug: u128 should encode");
         assert_eq!(
-            decode_return_value(&return_data, total_supply.metadata.as_ref()),
+            decode_return_value(
+                &return_data,
+                total_supply.metadata.as_ref(),
+                crate::codec::format_contract_address
+            ),
             Some(json!("0")),
         );
     }

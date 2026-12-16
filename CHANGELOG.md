@@ -1,5 +1,78 @@
 # Changelog
 
+## Unreleased
+
+### CLI address format
+
+Use `--address-format strkey` to show account and contract addresses as `Z`
+StrKeys, including in confirmation prompts. Set the default for all profiles
+with `thruput config set address-format strkey`. JSON output and saved
+addresses still use base58.
+
+- **Breaking:** with `--json`, `config set`, `config unset` and `config use`
+  report `data.schemaVersion` 2. `profile` is absent when the field is the
+  global `address-format`. Other output is unchanged.
+- An invalid `address_format` in the global config gives a warning, and
+  addresses show as base58.
+
+### Post-quantum TLS key exchange
+
+HTTPS connections from the tools offer the hybrid post-quantum key exchange
+`X25519MLKEM768` first, falling back to classical groups for servers without it.
+
+- `thruput`, `thruput-faucet` and `thruput-testkit` install aws-lc-rs as the
+  process TLS provider before building an HTTPS client. Before, building a
+  JSON-RPC client over HTTPS installed *ring*, which has no post-quantum key
+  exchange: the faucet's and testkit's RPC connections, and any HTTPS client
+  built later in the same process, offered only classical groups.
+- An application that embeds `thruput-json-rpc-client` calls
+  `thruput_json_rpc_client::install_crypto_provider()` before building its
+  first HTTPS transport to get the same behavior. Call it once: it panics if a
+  TLS provider is already installed, as one is after an HTTPS transport has
+  been built.
+- The OTLP trace exporter in `hog-gateway` and `thruput-faucet` uses aws-lc-rs
+  instead of *ring* for `https` collector endpoints.
+- Tools build with `rustls` 0.23.48, whose aws-lc-rs provider prefers
+  post-quantum key exchange whatever crate features are enabled.
+
+### The default sender is the nonce-zero account
+
+**Breaking:** with no default wallet selected, `transfer`, `call` and `deploy`
+send from the key's nonce-zero native account. Saved wallets no longer change
+the sender.
+
+- Before, a key that owned exactly one saved wallet sent from that wallet, and
+  a key that owned several failed with `saved_wallet_ambiguous`. That error
+  code is removed.
+- `wallet create` no longer sets `default_wallet`. To send from a saved wallet,
+  run `thruput wallet use <NAME>` or pass the command's wallet option. This
+  includes a profile that relied on one saved wallet, such as an untyped legacy
+  binding.
+- A key name as an address target, as in `thruput airdrop alice`, means the
+  key's nonce-zero account unless a saved wallet or contract alias has that
+  name.
+- `thruput config unset default-wallet --profile <NAME>` clears the selection,
+  and `config set` accepts `default-wallet` too. Inside a project, add
+  `--project` or `--global`. A project profile inherits the global value, so
+  clear both layers if both set it.
+
+### Vanity addresses
+
+`thruput vanity` searches offline for a native wallet or contract address that
+matches a Base58 `--prefix`, `--suffix`, or both.
+
+- `thruput vanity wallet --key <KEY>` keeps an existing Ed25519 key and
+  searches its account nonces. `thruput vanity contract --deployer <ADDRESS>
+  --artifact <PATH>` searches deployment nonces for one deployer and artifact.
+  No keys are generated.
+- `--ignore-case` matches letters in either case, `--threads` sets the worker
+  count, and `--max-attempts` caps the search.
+- `--json` writes a match file that holds only public data.
+  `thruput wallet create --name <NAME> --vanity <MATCH_JSON>` saves the matched
+  account, and `thruput deploy --vanity <MATCH_JSON>` deploys at the matched
+  address. Both verify the match first.
+- Patterns and search output are Base58.
+
 ## 0.49.1
 
 ### TypeScript bindings for generic types

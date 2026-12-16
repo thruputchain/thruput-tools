@@ -171,19 +171,37 @@ pub fn encode_args(args: &[String], metadata: Option<&CallMetadata>) -> Result<V
     ))
 }
 
+/// Formats only typed addresses, including those nested in contract values.
+pub type AddressFormatter = fn(&ContractAddress) -> String;
+
 /// Decode contract return bytes into JSON using the resolved metadata when available.
 pub fn decode_return(bytes: &[u8], metadata: Option<&CallMetadata>) -> Option<Value> {
+    decode_return_with_addresses(bytes, metadata, format_contract_address)
+}
+
+/// Decode a return value with a caller-selected address representation.
+pub fn decode_return_with_addresses(
+    bytes: &[u8],
+    metadata: Option<&CallMetadata>,
+    addresses: AddressFormatter,
+) -> Option<Value> {
     match metadata? {
         CallMetadata::Spec(metadata) => {
             if matches!(metadata.method.return_type, ContractType::Void) {
                 return None;
             }
             let type_defs = build_type_def_index(&metadata.type_defs).ok()?;
-            decode_spec_value(&metadata.method.return_type, bytes, &type_defs).ok()
+            decode_spec_value_with_addresses(
+                &metadata.method.return_type,
+                bytes,
+                &type_defs,
+                addresses,
+            )
+            .ok()
         }
         CallMetadata::Local(metadata) => {
             let ty = metadata.method.return_type.as_deref()?;
-            decode_single_value(ty, bytes)
+            decode_single_value(ty, bytes, addresses)
         }
     }
 }
@@ -269,6 +287,15 @@ pub fn decode_abort(
     bytes: &[u8],
     metadata: Option<&CallMetadata>,
 ) -> Result<DecodedAbort, AbortDecodeError> {
+    decode_abort_with_addresses(bytes, metadata, format_contract_address)
+}
+
+/// Decode a declared exception with a caller-selected address representation.
+pub fn decode_abort_with_addresses(
+    bytes: &[u8],
+    metadata: Option<&CallMetadata>,
+    addresses: AddressFormatter,
+) -> Result<DecodedAbort, AbortDecodeError> {
     let mut reader = xdrs::cxs::buf_reader::BufReader::new(bytes);
     let selector: u64 = read_xdr_value(&mut reader, "abort selector").map_err(|e| {
         AbortDecodeError::UnparseableAbort {
@@ -280,7 +307,13 @@ pub fn decode_abort(
     if let Some(CallMetadata::Spec(spec)) = metadata
         && let Some(exception) = spec.throws.iter().find(|e| e.selector == selector)
     {
-        return decode_abort_payload(&exception.ty, &spec.type_defs, selector, payload);
+        return decode_abort_payload_with_addresses(
+            &exception.ty,
+            &spec.type_defs,
+            selector,
+            payload,
+            addresses,
+        );
     }
 
     Err(AbortDecodeError::Unknown {
@@ -295,6 +328,17 @@ pub fn decode_abort_payload(
     type_defs: &[ContractTypeDef],
     selector: u64,
     payload: &[u8],
+) -> Result<DecodedAbort, AbortDecodeError> {
+    decode_abort_payload_with_addresses(ty, type_defs, selector, payload, format_contract_address)
+}
+
+/// Decode an exception payload with a caller-selected address representation.
+pub fn decode_abort_payload_with_addresses(
+    ty: &ContractType,
+    type_defs: &[ContractTypeDef],
+    selector: u64,
+    payload: &[u8],
+    addresses: AddressFormatter,
 ) -> Result<DecodedAbort, AbortDecodeError> {
     let exception = match ty {
         ContractType::Named { named } => spec_string_text(&named.name.declared)
@@ -312,7 +356,7 @@ pub fn decode_abort_payload(
     };
     let index = build_type_def_index(type_defs).map_err(|e| bad_decode(e.to_string()))?;
     let mut reader = xdrs::cxs::buf_reader::BufReader::new(payload);
-    let value = decode_spec_value_from_reader(ty, &mut reader, &index, "abort value")
+    let value = decode_value_with_addresses(ty, &mut reader, &index, "abort value", addresses)
         .map_err(|e| bad_decode(e.to_string()))?;
     if reader.remaining() != 0 {
         return Err(bad_decode(format!(
@@ -410,8 +454,17 @@ pub fn decode_spec_value(
     bytes: &[u8],
     type_defs: &TypeDefIndex<'_>,
 ) -> Result<Value, Error> {
+    decode_spec_value_with_addresses(ty, bytes, type_defs, format_contract_address)
+}
+
+fn decode_spec_value_with_addresses(
+    ty: &ContractType,
+    bytes: &[u8],
+    type_defs: &TypeDefIndex<'_>,
+    addresses: AddressFormatter,
+) -> Result<Value, Error> {
     let mut reader = xdrs::cxs::buf_reader::BufReader::new(bytes);
-    let value = decode_spec_value_from_reader(ty, &mut reader, type_defs, "return value")?;
+    let value = decode_value_with_addresses(ty, &mut reader, type_defs, "return value", addresses)?;
     if reader.remaining() != 0 {
         return Err(decode_value_error(
             "return value",
@@ -431,12 +484,23 @@ pub fn decode_spec_value_from_reader(
     type_defs: &TypeDefIndex<'_>,
     path: &str,
 ) -> Result<Value, Error> {
+    decode_value_with_addresses(ty, reader, type_defs, path, format_contract_address)
+}
+
+fn decode_value_with_addresses(
+    ty: &ContractType,
+    reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
+    type_defs: &TypeDefIndex<'_>,
+    path: &str,
+    addresses: AddressFormatter,
+) -> Result<Value, Error> {
     decode_spec_value_from_reader_with_policy(
         ty,
         reader,
         Types::new(type_defs),
         path,
         &mut DecodePolicy {
+            addresses,
             strict_enums: false,
             remaining_values: None,
         },
@@ -451,12 +515,32 @@ pub fn decode_event_spec_value_from_reader(
     path: &str,
     remaining_values: &mut usize,
 ) -> Result<Value, Error> {
+    decode_event_value_with_addresses(
+        ty,
+        reader,
+        type_defs,
+        path,
+        remaining_values,
+        format_contract_address,
+    )
+}
+
+/// Decode an event field with a caller-selected address representation.
+pub fn decode_event_value_with_addresses(
+    ty: &ContractType,
+    reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
+    type_defs: &TypeDefIndex<'_>,
+    path: &str,
+    remaining_values: &mut usize,
+    addresses: AddressFormatter,
+) -> Result<Value, Error> {
     decode_spec_value_from_reader_with_policy(
         ty,
         reader,
         Types::new(type_defs),
         path,
         &mut DecodePolicy {
+            addresses,
             strict_enums: true,
             remaining_values: Some(remaining_values),
         },
@@ -464,6 +548,7 @@ pub fn decode_event_spec_value_from_reader(
 }
 
 struct DecodePolicy<'a> {
+    addresses: AddressFormatter,
     strict_enums: bool,
     remaining_values: Option<&'a mut usize>,
 }
@@ -488,7 +573,8 @@ fn decode_spec_value_from_reader_with_policy(
         _ => {}
     }
     charge_decoded_values(policy, path, 1)?;
-    if let Some(decoded) = decode_spec_scalar_value_from_reader(ty, reader, path) {
+    if let Some(decoded) = decode_spec_scalar_value_from_reader(ty, reader, path, policy.addresses)
+    {
         return decoded;
     }
 
@@ -1596,6 +1682,7 @@ fn decode_spec_scalar_value_from_reader(
     ty: &ContractType,
     reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
     path: &str,
+    addresses: AddressFormatter,
 ) -> Option<Result<Value, Error>> {
     match ty {
         ContractType::Void => Some(Ok(Value::Null)),
@@ -1635,9 +1722,10 @@ fn decode_spec_scalar_value_from_reader(
                 .map(hex_json_value)
                 .map_err(|e| decode_value_error(path, format!("failed to decode bytes: {e}"))),
         ),
-        ContractType::Address => {
-            Some(read_xdr_value::<ContractAddress>(reader, path).map(base58_json_value))
-        }
+        ContractType::Address => Some(
+            read_xdr_value::<ContractAddress>(reader, path)
+                .map(|address| Value::String(addresses(&address))),
+        ),
         _ => None,
     }
 }
@@ -1921,7 +2009,7 @@ fn decode_union_value(
     Ok(Value::Object(object))
 }
 
-fn decode_single_value(ty: &str, bytes: &[u8]) -> Option<Value> {
+fn decode_single_value(ty: &str, bytes: &[u8], addresses: AddressFormatter) -> Option<Value> {
     let ty = normalize_type_name(ty);
     match ty.as_str() {
         "u16" => decode_xdr_value::<u16>(bytes).map(Value::from),
@@ -1938,7 +2026,8 @@ fn decode_single_value(ty: &str, bytes: &[u8]) -> Option<Value> {
             .map(|value| Value::from(value.to_string())),
         "bool" => decode_xdr_value::<bool>(bytes).map(Value::from),
         "String" | "str" => decode_xdr_value::<String>(bytes).map(Value::from),
-        "ContractAddress" => decode_xdr_value::<ContractAddress>(bytes).map(base58_json_value),
+        "ContractAddress" => decode_xdr_value::<ContractAddress>(bytes)
+            .map(|address| Value::String(addresses(&address))),
         "Ed25519PublicKey" => decode_xdr_value::<Ed25519PublicKey>(bytes).map(base58_json_value),
         "SHA256Hash" => decode_xdr_value::<SHA256Hash>(bytes).map(base58_json_value),
         "ContractEntrypointID" => {

@@ -167,7 +167,17 @@ async fn balance_checks_account_identity_and_capacity_without_writes() {
             Ok(json!({"address":reported,"stateBlockHeight":"42","rawBalance":raw.to_string()})),
         )])
         .await;
-        assert_eq!(fetch_balance(&client, &wallet, 1000).await.is_ok(), success);
+        assert_eq!(
+            fetch_balance(
+                &client,
+                &wallet,
+                1000,
+                crate::codec::format_contract_address
+            )
+            .await
+            .is_ok(),
+            success
+        );
         assert_eq!(
             calls.lock().unwrap().as_slice(),
             [("getBalance", json!({"address":address}))]
@@ -189,6 +199,7 @@ fn native_report_retains_root_receipt_and_decodes_single_child_return() {
                 return_data: HexBytes(root.clone()),
             },
         ),
+        crate::codec::format_contract_address,
     );
     assert!(report.execution_failure().is_none());
     let value = serde_json::to_value(CommandResult::new("call", report)).unwrap();
@@ -239,6 +250,7 @@ fn failed_execution_and_invalid_wallet_return_keep_the_entire_receipt() {
             NativeCallCommon::new(&prepared).unwrap(),
             &prepared,
             receipt(&prepared, execution.clone()),
+            crate::codec::format_contract_address,
         );
         let error = report.execution_failure().unwrap();
         let value =

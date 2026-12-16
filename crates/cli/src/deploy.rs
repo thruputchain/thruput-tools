@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use thruput_json_rpc_types::hex::HexBytes;
 use thruput_json_rpc_types::responses::{ReceiptExecution, TransactionReceipt};
 use thruput_json_rpc_types::transaction::TxHash;
@@ -10,12 +9,12 @@ use thruput_signing::{
     build_deploy_transaction, derive_deploy_address, sign_and_encode_transaction_hex,
     source_address_auth_claim,
 };
+use thruput_xdr::contract::{Contract, ContractBlob};
 use thruput_xdr::transaction::Transaction;
-use thruput_xdr::types::ContractAddress;
-use thruput_xdr::types::{NetworkHash, SHA256Hash};
+use thruput_xdr::types::{ContractAddress, NetworkHash};
 use xdr_common::VecM;
 
-use crate::account_resolution::resolve_transaction_sender;
+use crate::account_resolution::{bind_sender_to_network, resolve_sender_account};
 use crate::artifacts::{ArtifactKind, ArtifactOptions, ResolvedArtifact};
 use crate::config::{ProfileOverrides, ResolvedProfile, resolve_profile_with_overrides};
 
@@ -44,6 +43,8 @@ pub(crate) const INTEGRATION_DEPLOY_FUND_TOKENS: &str = "10";
 pub struct DeploymentOptions<'a> {
     /// Inspect deployment collateral without loading a signer or submitting.
     pub estimate: bool,
+    /// Match file supplying a deployment nonce for the exact sender and contract.
+    pub vanity: Option<&'a Path>,
     /// Exact native token transfer, including zero to skip funding.
     pub fund: Option<&'a str>,
     /// Method name from the artifact spec, or an explicit eight-byte selector.
@@ -209,18 +210,16 @@ pub fn run(
                 if let Some(package) = package {
                     print.detail("package", package);
                 }
-                print.detail(
-                    "wallet",
-                    plan.wallet_name.as_deref().unwrap_or(&plan.wallet_address),
-                );
+                let address = print.address_text(&plan.wallet_address);
+                print.detail("wallet", plan.wallet_name.as_deref().unwrap_or(&address));
                 print.detail("profile", &plan.profile_name);
                 if let Some(native) = &plan.native {
                     print.detail("RPC", &plan.rpc_url);
-                    print.detail("sender", &native.sender);
+                    print.detail("sender", print.address_text(&native.sender));
                     print.detail("network hash", &native.network_hash);
                     print.detail("contract hash", &native.contract_hash);
                     print.detail("deployment nonce", &native.deployment_nonce);
-                    print.detail("predicted address", &plan.predicted_address);
+                    print.detail("predicted address", print.address_text(&plan.predicted_address));
                     print.detail("funding (native tokens)", &native.funding_tokens);
                     print_initializer(native.initializer.as_ref(), print);
                     print.detail("expiry height", native.expiry_height);
@@ -265,8 +264,11 @@ pub fn run(
 
     // Print result using the invocation directory retained before submission.
     let tx_hash_formatted = format_tx_hash(&tx_hash);
-    let decoded_abort =
-        crate::tx_utils::decode_receipt_abort(&receipt, prepared.initializer_metadata.as_ref());
+    let decoded_abort = crate::tx_utils::decode_receipt_abort(
+        &receipt,
+        prepared.initializer_metadata.as_ref(),
+        print.address_formatter(),
+    );
     let insufficient_funding =
         is_insufficient_deploy_funding(&receipt, decoded_abort.as_ref(), Some(&prepared));
     print.group(
@@ -283,7 +285,7 @@ pub fn run(
                         .as_deref()
                         .expect("bug: successful deploy must resolve a contract address");
                     print.success("Deployed contract");
-                    print.detail("address", contract_addr_hex);
+                    print.detail("address", print.address_text(contract_addr_hex));
                     print.detail("tx", &tx_hash_formatted);
                     print.detail("height", *receipt.block_height);
                     print.detail("gas used", receipt.gas_used);
@@ -329,7 +331,10 @@ pub fn run(
                     name,
                     contract_addr_hex,
                 ) {
-                    Ok(_) => print.detail("alias", format_args!("{name} -> {contract_addr_hex}")),
+                    Ok(_) => print.detail(
+                        "alias",
+                        format_args!("{name} -> {}", print.address_text(contract_addr_hex)),
+                    ),
                     // The contract is deployed; only the local record failed.
                     // Say that rather than confirming an alias that was never
                     // written, and do not fail a command whose on-chain work
@@ -408,7 +413,7 @@ fn command_error_for_deploy_receipt(
                 "fund the signing wallet before retrying; when the selected profile has a faucet, run `thruput airdrop <WALLET>`".to_owned()
             },
             |prepared| {
-                let [balance, airdrop] = deploy_funding_commands(prepared);
+                let [balance, airdrop] = deploy_funding_commands(prepared, &prepared.wallet_address);
                 format!(
                     "fund the signing wallet before retrying; inspect it with `{balance}`, then run `{airdrop}` when the selected profile has a faucet"
                 )
@@ -451,11 +456,8 @@ fn is_insufficient_deploy_funding(
     crate::codec::is_erc20_too_large(decoded_abort)
 }
 
-fn deploy_funding_commands(prepared: &PreparedDeploy) -> [String; 2] {
-    let wallet = prepared
-        .wallet_name
-        .as_deref()
-        .unwrap_or(&prepared.wallet_address);
+fn deploy_funding_commands(prepared: &PreparedDeploy, address: &str) -> [String; 2] {
+    let wallet = prepared.wallet_name.as_deref().unwrap_or(address);
     let wallet = render_shell_arg(wallet);
     let profile = render_shell_arg(&format!("--profile={}", prepared.profile_name));
     [
@@ -465,15 +467,13 @@ fn deploy_funding_commands(prepared: &PreparedDeploy) -> [String; 2] {
 }
 
 fn print_insufficient_deploy_funding(prepared: &PreparedDeploy, print: &Print) {
-    let wallet = prepared
-        .wallet_name
-        .as_deref()
-        .unwrap_or(&prepared.wallet_address);
+    let address = print.address_text(&prepared.wallet_address);
+    let wallet = prepared.wallet_name.as_deref().unwrap_or(&address);
     let wallet = crate::terminal::terminal_safe(wallet);
     print.warn(format_args!(
         "Deploy failed because wallet `{wallet}` has insufficient native tokens for deployment"
     ));
-    print.detail("wallet address", &prepared.wallet_address);
+    print.detail("wallet address", &address);
     print.detail(
         "profile",
         crate::terminal::terminal_safe(&prepared.profile_name),
@@ -481,7 +481,7 @@ fn print_insufficient_deploy_funding(prepared: &PreparedDeploy, print: &Print) {
     print.status(
         "The project alias and prior deployment are not the cause; fund the selected wallet and retry the original deploy command.",
     );
-    print.next_steps(&deploy_funding_commands(prepared));
+    print.next_steps(&deploy_funding_commands(prepared, &address));
 }
 
 fn print_dry_run(
@@ -498,10 +498,10 @@ fn print_dry_run(
         ));
         print.status(format_args!(
             "  predicted address: {}",
-            prepared.predicted_address
+            print.address_text(&prepared.predicted_address)
         ));
         if let Some(native) = &prepared.native {
-            print.detail("sender", &native.sender);
+            print.detail("sender", print.address_text(&native.sender));
             print.detail("network hash", &native.network_hash);
             print.detail("contract hash", &native.contract_hash);
             print.detail("deployment nonce", &native.deployment_nonce);
@@ -695,6 +695,17 @@ pub(crate) fn prepare_deploy_for_rpc_with_manifest(
     )?)
 }
 
+/// Wrap raw artifact bytes exactly as they are represented in a deployment transaction.
+pub(crate) fn deployment_contract(kind: ArtifactKind, bytes: Vec<u8>) -> Contract {
+    match kind {
+        ArtifactKind::Rv32 => Contract::kRv32 {
+            rv32_contract: ContractBlob {
+                data: xdr_common::BytesM(bytes),
+            },
+        },
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn prepare_deploy_transaction_plan(
     artifact: ResolvedArtifact,
@@ -705,12 +716,7 @@ fn prepare_deploy_transaction_plan(
     options: &DeploymentOptions<'_>,
     sender: Option<crate::account_resolution::ResolvedTransactionSender>,
 ) -> Result<DeployPlan, CliError> {
-    crate::contract_spec::load_artifact_spec_bytes(&artifact_bytes)?.ok_or_else(|| {
-        CliError::SpecFailed(
-            "deployment requires an embedded contract spec; rebuild with the current SDK tooling"
-                .into(),
-        )
-    })?;
+    let spec = crate::contract_spec::require_deployment_spec(&artifact_bytes)?;
     let rpc_url = profile.rpc_endpoint()?;
     if options.init_method.is_none()
         && (!options.init_args.is_empty() || options.init_gas_limit.is_some())
@@ -725,12 +731,35 @@ fn prepare_deploy_transaction_plan(
         });
     }
 
-    // Build the deploy transaction — invokes the sender's wallet contract.
-    let rt = tokio::runtime::Runtime::new().map_err(|e| CliError::RuntimeInit(e.to_string()))?;
-    let sender = match sender {
-        Some(sender) => sender,
-        None => resolve_transaction_sender(profile, selected_wallet)?,
+    let contract = deployment_contract(artifact.kind, artifact_bytes);
+    let contract_hash = thruput_signing::wallet_contract_hash(&contract)
+        .map_err(|error| CliError::Other(error.to_string()))?;
+    let vanity = options
+        .vanity
+        .map(crate::vanity::ContractMatch::read)
+        .transpose()?;
+    let verify_vanity = |native: bool, address: &ContractAddress| {
+        vanity
+            .map(|vanity| {
+                if !native {
+                    return Err(CliError::VanityRequiresNativeWallet);
+                }
+                vanity.verify(address, &contract_hash)
+            })
+            .transpose()
     };
+    let (sender, matched) = if let Some(sender) = sender {
+        let matched = verify_vanity(sender.native_account.is_some(), &sender.wallet_address)?;
+        (sender, matched)
+    } else {
+        let account = resolve_sender_account(profile, selected_wallet)?;
+        let matched = verify_vanity(account.native_account.is_some(), &account.wallet_address)?;
+        (bind_sender_to_network(profile, account)?, matched)
+    };
+    let Contract::kRv32 { rv32_contract } = &contract else {
+        unreachable!("bug: deployment_contract only produces RV32 contracts");
+    };
+    let artifact_bytes = &rv32_contract.data.0;
     let funding = if options.fund == Some("minimum") {
         if sender.native_account.is_none() {
             return Err(CliError::NativeDeploymentOptionsForLegacy);
@@ -738,7 +767,7 @@ fn prepare_deploy_transaction_plan(
         if options.init_method.is_some() {
             return Err(CliError::DeploymentFunding { message: "--fund minimum cannot determine initializer storage; use --estimate and choose an explicit --fund amount".into() });
         }
-        Some(funding::read(rpc_url, &artifact_bytes, false)?.minimum_funding())
+        Some(funding::read(rpc_url, artifact_bytes, false)?.minimum_funding())
     } else {
         resolve_native_funding(sender.native_account.is_some(), options.fund)?
     };
@@ -748,7 +777,7 @@ fn prepare_deploy_transaction_plan(
     }
     let init_resolved = options
         .init_method
-        .map(|method| crate::call::resolve_artifact_call(&artifact.path, method))
+        .map(|method| crate::call::resolve_artifact_call(&spec, method))
         .transpose()?;
     let init_call = init_resolved
         .as_ref()
@@ -774,28 +803,17 @@ fn prepare_deploy_transaction_plan(
     let artifact_bytes_len = artifact_bytes.len();
     let wallet_address = sender.wallet_address;
 
-    let blob = thruput_xdr::contract::ContractBlob {
-        data: xdr_common::BytesM(artifact_bytes),
+    let replay_nonce = nonce_from_timestamp();
+    let (deploy_nonce, predicted_address) = if let Some(matched) = matched {
+        matched
+    } else {
+        let nonce = thruput_client::deployment_nonce(replay_nonce);
+        let address = derive_deploy_address(&wallet_address, &nonce, &contract_hash)
+            .map_err(|error| CliError::Other(error.to_string()))?;
+        (nonce, address)
     };
-    let contract = match artifact.kind {
-        ArtifactKind::Rv32 => thruput_xdr::contract::Contract::kRv32 {
-            rv32_contract: blob,
-        },
-    };
 
-    // Compute the contract hash: sha256(xdr_encode(contract)).
-    let contract_xdr = xdrs::txs::encode(&contract)
-        .map_err(|e| CliError::Other(format!("failed to XDR-encode contract: {e}")))?;
-    let contract_hash_bytes: [u8; 32] = Sha256::digest(&contract_xdr).into();
-    let contract_hash = SHA256Hash::from(contract_hash_bytes);
-
-    // Create a deploy nonce for address derivation.
-    let deploy_nonce_val = nonce_from_timestamp();
-    let deploy_nonce_bytes: [u8; 32] = Sha256::digest(deploy_nonce_val.to_le_bytes()).into();
-    let deploy_nonce = SHA256Hash::from(deploy_nonce_bytes);
-    let predicted_address = derive_deploy_address(&wallet_address, &deploy_nonce, &contract_hash)
-        .map_err(|e| CliError::Other(e.to_string()))?;
-
+    let rt = tokio::runtime::Runtime::new().map_err(|e| CliError::RuntimeInit(e.to_string()))?;
     let wallet_context = sender.signing_context(profile, &rt)?;
     let block_expiry_height = rt.block_on(async { resolve_block_expiry_height(rpc_url).await })?;
     let tx = if let Some(account) = &sender.native_account {
@@ -814,7 +832,7 @@ fn prepare_deploy_transaction_plan(
                 }),
                 gas_limit,
                 block_expiry_height,
-                nonce: deploy_nonce_val,
+                nonce: replay_nonce,
             },
         )
         .map_err(|e| CliError::Other(e.to_string()))?
@@ -827,7 +845,7 @@ fn prepare_deploy_transaction_plan(
             calldata,
             gas_limit: DEFAULT_TX_GAS_LIMIT,
             block_expiry_height,
-            nonce: deploy_nonce_val,
+            nonce: replay_nonce,
             contracts_to_deploy: VecM(vec![contract]),
             auth_claim: source_address_auth_claim(),
         })
@@ -989,14 +1007,14 @@ fn report_unverified_native_deploy(
     let evidence = error.details_json().unwrap_or(serde_json::Value::Null);
     let receipt = evidence.get("receipt");
     let hint = if receipt.is_some() {
-        "The transaction committed, but its deployment return did not validate. Inspect the receipt before another deployment; rerunning deploy generates a new nonce and address.".to_owned()
+        "The transaction committed, but its deployment return did not validate. Inspect the receipt before another deployment; rerunning deploy generates a new nonce for the transaction.".to_owned()
     } else if not_sent {
         "No transaction was sent. Resolve the reported issue before submitting.".to_owned()
     } else if not_admitted {
         "This submission was not admitted. Resolve the reported issue before another deployment; no retry was attempted.".to_owned()
     } else {
         format!(
-            "reconcile the original transaction with `{inspect}` before another deployment; rerunning deploy generates a new nonce and address. A timeout or unknown status does not prove failure"
+            "reconcile the original transaction with `{inspect}` before another deployment; rerunning deploy generates a new nonce for the transaction. A timeout or unknown status does not prove failure"
         )
     };
     print.warn(error.to_string());
@@ -1006,7 +1024,10 @@ fn report_unverified_native_deploy(
         }
     }
     print.detail("tx", &tx_hash);
-    print.detail("predicted address", &prepared.predicted_address);
+    print.detail(
+        "predicted address",
+        print.address_text(&prepared.predicted_address),
+    );
     print.detail("signed tx", &prepared.tx_hex);
     print.note(&hint);
     print.json(&CommandResult::failure_with_error(
@@ -1337,7 +1358,11 @@ mod tests {
         ))
         .expect("bug: ERC20 exception should encode");
         let receipt = failed_receipt(Some(HexBytes(abort_data)));
-        let decoded_abort = crate::tx_utils::decode_receipt_abort(&receipt, None);
+        let decoded_abort = crate::tx_utils::decode_receipt_abort(
+            &receipt,
+            None,
+            crate::codec::format_contract_address,
+        );
 
         let error = command_error_for_deploy_receipt(&receipt, decoded_abort.as_ref(), None)
             .expect("native token overdraft should be classified");
@@ -1355,7 +1380,11 @@ mod tests {
     #[test]
     fn unrelated_revert_remains_generic_deploy_failure() {
         let receipt = failed_receipt(Some(HexBytes(vec![0x01, 0x02])));
-        let decoded_abort = crate::tx_utils::decode_receipt_abort(&receipt, None);
+        let decoded_abort = crate::tx_utils::decode_receipt_abort(
+            &receipt,
+            None,
+            crate::codec::format_contract_address,
+        );
 
         let error = command_error_for_deploy_receipt(&receipt, decoded_abort.as_ref(), None)
             .expect("reverted receipt should remain a command failure");
@@ -1389,7 +1418,7 @@ mod tests {
         };
 
         assert_eq!(
-            deploy_funding_commands(&prepared),
+            deploy_funding_commands(&prepared, &prepared.wallet_address),
             [
                 "thruput balance --profile=-preview -- -alice",
                 "thruput airdrop --profile=-preview -- -alice",

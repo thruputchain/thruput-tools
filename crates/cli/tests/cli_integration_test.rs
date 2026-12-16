@@ -5762,7 +5762,7 @@ fn deploy_alias_outside_a_project_lands_in_the_global_profile() {
     write_global_config(
         &config_home,
         &format!(
-            "default_profile = \"default\"\ndefault_key = \"alice\"\n\n[profile.default]\nrpc_url = \"{rpc_url}\"\nnetwork_hash = \"{TEST_NETWORK_HASH}\"\n\n[profile.default.wallets.alice]\naddress = \"{}\"\nowner_public_key = \"{owner_public_key}\"\n",
+            "default_profile = \"default\"\ndefault_key = \"alice\"\n\n[profile.default]\nrpc_url = \"{rpc_url}\"\nnetwork_hash = \"{TEST_NETWORK_HASH}\"\ndefault_wallet = \"alice\"\n\n[profile.default.wallets.alice]\naddress = \"{}\"\nowner_public_key = \"{owner_public_key}\"\n",
             thruput_encoding::encode(&[0xaa; 32])
         ),
     );
@@ -6745,6 +6745,148 @@ fn create_empty_wallet(
 }
 
 #[test]
+fn address_format_rejects_invalid_values_and_profile_scope_without_writing() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let global = config.join("thruput/config.toml");
+    let before = std::fs::read(&global).unwrap();
+    for args in [
+        &["set", "address-format", "hex"][..],
+        &["set", "address-format", "strkey", "--project"],
+        &["unset", "address-format", "--profile", "default"],
+        &["set", "default-key", "owner"],
+    ] {
+        let output = thruput()
+            .args(["--json", "config"])
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        assert_eq!(std::fs::read(&global).unwrap(), before);
+    }
+}
+
+#[test]
+fn config_mutation_json_reads_back_for_profile_fields_and_the_address_format() {
+    use thruput_cli::config::{ConfigField, ConfigMutationReport, ConfigScope};
+
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let report = |args: &[&str]| -> ConfigMutationReport {
+        let output = thruput()
+            .args(["--json", "config"])
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        serde_json::from_value(envelope["data"].clone()).unwrap()
+    };
+
+    // Surrounding whitespace is ignored, as for the profile fields.
+    let global = report(&["set", " address-format ", " strkey "]);
+    assert_eq!(global.schema_version, 2);
+    assert_eq!(global.profile, None);
+    assert_eq!(global.scope, ConfigScope::Global);
+    assert_eq!(global.path, config.join("thruput/config.toml"));
+    assert_eq!(global.field, Some(ConfigField::AddressFormat));
+    assert!(global.changed);
+    assert!(!report(&["set", "address-format", "strkey"]).changed);
+    assert!(report(&["unset", "address-format"]).changed);
+
+    let profile = report(&[
+        "set",
+        "rpc-url",
+        "http://127.0.0.1:2",
+        "--profile",
+        "default",
+        "--project",
+    ]);
+    assert_eq!(profile.schema_version, 2);
+    assert_eq!(profile.profile.as_deref(), Some("default"));
+    assert_eq!(profile.field, Some(ConfigField::RpcUrl));
+}
+
+#[test]
+fn invalid_saved_address_format_warns_and_falls_back_to_base58() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let run = || {
+        thruput()
+            .args(["keys", "ls"])
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap()
+    };
+    let expected = run();
+    let global = config.join("thruput/config.toml");
+    let mut contents = std::fs::read_to_string(&global).unwrap();
+    contents.insert_str(0, "address_format = \"StrKey\"\n");
+    std::fs::write(&global, contents).unwrap();
+
+    let output = run();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, expected.stdout);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("expected `base58` or `strkey`; showing addresses as base58"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn address_format_preference_is_global_and_only_affects_human_output() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    let run = |args: &[&str]| {
+        let output = thruput()
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let default = run(&["keys", "ls"]);
+    run(&["config", "set", "address-format", "strkey"]);
+    let created = create_empty_wallet(&project, &config, &[]);
+    let report: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    let base58 = report["data"]["wallet"].as_str().unwrap();
+    let address = thruput_client::codec::parse_contract_address(base58).unwrap();
+    let strkey = thruput_signing::strkey::format_contract_address(&address);
+    assert!(default.contains(base58));
+    assert!(
+        std::fs::read_to_string(project.join("thruput.toml"))
+            .unwrap()
+            .contains(base58)
+    );
+    assert_eq!(run(&["keys", "ls", "--address-format", "base58"]), default);
+    for args in [
+        &["keys", "ls"][..],
+        &["wallet", "ls"],
+        &["config", "get"],
+        &["config", "get", "--sources"],
+    ] {
+        let text = run(args);
+        assert!(text.contains(&strkey) && !text.contains(base58), "{text}");
+        let json = run(&[&["--json", "--address-format", "strkey"][..], args].concat());
+        assert!(json.contains(base58) && !json.contains(&strkey), "{json}");
+    }
+    run(&["config", "unset", "address-format"]);
+    assert_eq!(run(&["keys", "ls"]), default);
+}
+
+#[test]
 fn wallet_create_is_offline_idempotent_and_funding_is_explicit() {
     let (_tmp, project, config) = empty_wallet_fixture();
     let first = create_empty_wallet(&project, &config, &[]);
@@ -6777,9 +6919,10 @@ fn wallet_create_is_offline_idempotent_and_funding_is_explicit() {
     assert_eq!(second["data"]["wallet"], data["wallet"]);
     assert_eq!(std::fs::read(project.join("thruput.toml")).unwrap(), before);
     let profile: toml::Value = toml::from_str(std::str::from_utf8(&before).unwrap()).unwrap();
-    assert_eq!(
-        profile["profile"]["default"]["default_wallet"].as_str(),
-        Some("owner")
+    assert!(
+        profile["profile"]["default"]
+            .get("default_wallet")
+            .is_none()
     );
 }
 
@@ -6813,6 +6956,8 @@ fn wallet_create_uses_public_metadata_and_signing_still_checks_ownership() {
             "--json",
             "transfer",
             "--dry-run",
+            "--from",
+            "owner",
             &thruput_encoding::encode(&[0x11; 32]),
             "1",
         ])
@@ -6980,7 +7125,53 @@ fn wallet_create_respects_inherited_binding_and_selection() {
 }
 
 #[test]
-fn wallet_create_preserves_global_key_selection_when_adding_another_account() {
+fn config_unset_and_set_edit_the_default_wallet_selection() {
+    let (_tmp, project, config) = empty_wallet_fixture();
+    assert!(
+        create_empty_wallet(&project, &config, &["--name", "trading"])
+            .status
+            .success()
+    );
+    let run = |args: &[&str]| {
+        let output = thruput()
+            .args(args)
+            .current_dir(&project)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let default_wallet = || {
+        let doc: toml::Value =
+            toml::from_str(&std::fs::read_to_string(project.join("thruput.toml")).unwrap())
+                .unwrap();
+        doc["profile"]["default"]
+            .get("default_wallet")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    };
+    let scope = ["--profile", "default", "--project"];
+
+    run(&["wallet", "use", "trading"]);
+    assert_eq!(default_wallet().as_deref(), Some("trading"));
+
+    let stderr = run(&[&["config", "unset", "default-wallet"], &scope[..]].concat());
+    assert!(stderr.contains("Unset `default-wallet` in profile `default`"));
+    assert_eq!(default_wallet(), None);
+    let doc = std::fs::read_to_string(project.join("thruput.toml")).unwrap();
+    assert!(doc.contains("[profile.default.wallets.trading]"));
+
+    run(&[&["config", "set", "default-wallet", "trading"], &scope[..]].concat());
+    assert_eq!(default_wallet().as_deref(), Some("trading"));
+}
+
+#[test]
+fn wallet_create_selects_no_default_wallet_or_key_when_adding_another_account() {
     for legacy_wallet in [false, true] {
         let (_tmp, project, config) = empty_wallet_fixture();
         let selected = thruput()
@@ -7010,16 +7201,6 @@ fn wallet_create_preserves_global_key_selection_when_adding_another_account() {
                 String::from_utf8_lossy(&first.stderr)
             );
         }
-        if !legacy_wallet {
-            let path = project.join("thruput.toml");
-            let mut doc: toml::Value =
-                toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-            doc["profile"]["default"]
-                .as_table_mut()
-                .unwrap()
-                .remove("default_wallet");
-            std::fs::write(path, toml::to_string(&doc).unwrap()).unwrap();
-        }
         let added = create_empty_wallet(&project, &config, &["--name", "trading"]);
         assert!(
             added.status.success(),
@@ -7029,10 +7210,7 @@ fn wallet_create_preserves_global_key_selection_when_adding_another_account() {
         let config: toml::Value =
             toml::from_str(&std::fs::read_to_string(project.join("thruput.toml")).unwrap())
                 .unwrap();
-        assert_eq!(
-            config["profile"]["default"]["default_wallet"].as_str(),
-            Some(if legacy_wallet { "legacy" } else { "owner" })
-        );
+        assert!(config["profile"]["default"].get("default_wallet").is_none());
         assert!(config["profile"]["default"].get("default_key").is_none());
     }
 }
@@ -7099,7 +7277,7 @@ fn wallet_funding_hint_cannot_turn_wallet_names_into_options() {
 }
 
 #[test]
-fn wallet_create_preserves_existing_identity_and_default() {
+fn wallet_create_preserves_existing_identity_and_selects_no_default() {
     let (_tmp, project, config) = empty_wallet_fixture();
     assert!(create_empty_wallet(&project, &config, &[]).status.success());
     let path = project.join("thruput.toml");
@@ -7122,10 +7300,7 @@ fn wallet_create_preserves_existing_identity_and_default() {
             .success()
     );
     let doc: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(
-        doc["profile"]["default"]["default_wallet"].as_str(),
-        Some("owner")
-    );
+    assert!(doc["profile"]["default"].get("default_wallet").is_none());
 }
 
 #[test]
@@ -7522,10 +7697,10 @@ fn airdrop_default_submits_without_recipient_signer() {
             };
             let binding = match selection {
                 "legacy" => format!(
-                    "\n[profile.default.wallets.trading]\naddress = '{recipient}'\nowner_public_key = '{owner}'\n"
+                    "default_wallet = 'trading'\n[profile.default.wallets.trading]\naddress = '{recipient}'\nowner_public_key = '{owner}'\n"
                 ),
                 "native" => format!(
-                    "\n[profile.default.wallets.trading]\nkind = 'native'\naccount_nonce = 7\naddress = '{recipient}'\nowner_public_key = '{owner}'\n"
+                    "default_wallet = 'trading'\n[profile.default.wallets.trading]\nkind = 'native'\naccount_nonce = 7\naddress = '{recipient}'\nowner_public_key = '{owner}'\n"
                 ),
                 _ => String::new(),
             };
@@ -7818,12 +7993,16 @@ fn airdrop_explicit_key_respects_saved_wallet_and_alias_precedence() {
         let global_config = config_home.join("thruput/config.toml");
         let before = std::fs::read(&global_config).unwrap();
         let owner_bytes = thruput_signing::strkey::parse_public_key(&owner).unwrap();
-        let nonce = if selection == "native" { 7 } else { 0 };
-        let native = thruput_signing::PubkeyAccount::from_public_key_bytes(owner_bytes, nonce);
-        let native_address = thruput_encoding::encode(native.address().as_ref());
+        let account_address = |nonce| {
+            let account = thruput_signing::PubkeyAccount::from_public_key_bytes(owner_bytes, nonce);
+            thruput_encoding::encode(account.address().as_ref())
+        };
+        let key_address = account_address(0);
+        let native_address = account_address(7);
         let legacy_address = thruput_encoding::encode(&[0xab; 32]);
+        // A key name funds the key's own account unless a wallet or alias has that name.
         let expected = match selection {
-            "unsaved" | "native" => native_address.as_str(),
+            "unsaved" | "legacy" | "native" => key_address.as_str(),
             _ => legacy_address.as_str(),
         };
         let binding = match selection {
@@ -7888,50 +8067,30 @@ fn airdrop_default_rejects_missing_wallet_binding_even_when_key_exists() {
 }
 
 #[test]
-fn airdrop_explicit_key_rejects_ambiguous_or_invalid_saved_accounts_before_rpc() {
-    for invalid_binding in [false, true] {
-        let tmp = TempDir::new().unwrap();
-        let project = tmp.path().join("project");
-        let config_home = tmp.path().join("config");
-        std::fs::create_dir_all(&project).unwrap();
-        let owner = generate_key_public_key(&config_home, "alice");
-        let binding = if invalid_binding {
-            format!(
-                "[profile.default.wallets.alice]\nkind = 'native'\naccount_nonce = 0\naddress = '{}'\nowner_public_key = '{owner}'\n",
-                thruput_encoding::encode(&[0xab; 32])
-            )
-        } else {
-            format!(
-                "[profile.default.wallets.primary]\naddress = '{}'\nowner_public_key = '{owner}'\n[profile.default.wallets.trading]\naddress = '{}'\nowner_public_key = '{owner}'\n",
-                thruput_encoding::encode(&[0xab; 32]),
-                thruput_encoding::encode(&[0xcd; 32])
-            )
-        };
-        let config = format!(
-            "default_profile = 'default'\n[profile.default]\nrpc_url = 'http://127.0.0.1:1'\n{binding}"
-        );
-        std::fs::write(project.join("thruput.toml"), &config).unwrap();
-        let output = thruput()
-            .args(["--json", "airdrop", "alice", "--dry-run"])
-            .current_dir(&project)
-            .env("XDG_CONFIG_HOME", &config_home)
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
-        assert_eq!(
-            report["error"]["code"],
-            if invalid_binding {
-                "invalid_wallet_binding"
-            } else {
-                "saved_wallet_ambiguous"
-            }
-        );
-        assert_eq!(
-            std::fs::read_to_string(project.join("thruput.toml")).unwrap(),
-            config
-        );
-    }
+fn airdrop_explicit_key_rejects_an_invalid_saved_account_before_rpc() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("project");
+    let config_home = tmp.path().join("config");
+    std::fs::create_dir_all(&project).unwrap();
+    let owner = generate_key_public_key(&config_home, "alice");
+    let config = format!(
+        "default_profile = 'default'\n[profile.default]\nrpc_url = 'http://127.0.0.1:1'\n[profile.default.wallets.alice]\nkind = 'native'\naccount_nonce = 0\naddress = '{}'\nowner_public_key = '{owner}'\n",
+        thruput_encoding::encode(&[0xab; 32])
+    );
+    std::fs::write(project.join("thruput.toml"), &config).unwrap();
+    let output = thruput()
+        .args(["--json", "airdrop", "alice", "--dry-run"])
+        .current_dir(&project)
+        .env("XDG_CONFIG_HOME", &config_home)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(report["error"]["code"], "invalid_wallet_binding");
+    assert_eq!(
+        std::fs::read_to_string(project.join("thruput.toml")).unwrap(),
+        config
+    );
 }
 
 #[test]
@@ -8368,6 +8527,7 @@ fn initialized_futurenet_profile_signs_all_transaction_commands_for_its_pin() {
         let (rpc_url, rpc_server) = spawn_chain_tip_rpc(42);
         config["profile"]["futurenet"]["rpc_url"] = toml_edit::value(&rpc_url);
         config["profile"]["futurenet"]["network_hash"] = toml_edit::value(TEST_NETWORK_HASH);
+        config["profile"]["futurenet"]["default_wallet"] = toml_edit::value("alice");
         std::fs::write(&path, config.to_string()).unwrap();
         let project_path = project.join("thruput.toml");
         let mut project_config = std::fs::read_to_string(&project_path).unwrap();
@@ -8675,6 +8835,43 @@ fn transfer_dry_run_json_outputs_signed_wallet_wrapped_native_token_transfer() {
     assert_eq!(raw_amount, 105_000_000);
 }
 
+#[cfg(unix)]
+#[test]
+fn address_format_applies_to_both_accounts_before_transfer_confirmation() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path();
+    let sender = advertised_dev_wallet_address(0);
+    let manifest = write_runtime_manifest(project, 0, &sender, None);
+    let (rpc_url, server) = spawn_chain_tip_rpc(42);
+    std::fs::write(project.join("thruput.toml"), format!(
+        "default_profile = 'default'\n[profile.default]\nrpc_url = '{rpc_url}'\ndefault_key = 'dev-0'\nruntime_manifest = '{}'\n", manifest.display()
+    )).unwrap();
+    let recipient = thruput_encoding::encode(&[0xab; 32]);
+    let mut command = thruput();
+    command
+        .args(["transfer", &recipient, "1", "--address-format", "strkey"])
+        .env("XDG_CONFIG_HOME", project.join("fixture-config"))
+        .current_dir(project);
+    let (child, mut terminal) = spawn_with_terminal(command);
+    let reader = terminal_output_reader(&terminal);
+    terminal.write_all(b"n\n").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let text = strip_terminal_styles(&reader.join().unwrap());
+    assert!(output.status.success(), "{text}");
+    server.join().unwrap();
+    let (review, _) = text
+        .split_once("Submit this transfer?")
+        .expect("missing transfer prompt");
+    for raw in [&sender, &recipient] {
+        let address = thruput_client::codec::parse_contract_address(raw).unwrap();
+        let strkey = thruput_signing::strkey::format_contract_address(&address);
+        assert!(
+            review.contains(&strkey) && !review.contains(raw),
+            "{review}"
+        );
+    }
+}
+
 #[test]
 fn transfer_dry_run_human_output_identifies_signer_and_submit_capability() {
     let tmp = TempDir::new().unwrap();
@@ -8950,13 +9147,10 @@ fn transfer_dry_run_saved_wallet_errors_follow_selection_mode() {
         .env("XDG_CONFIG_HOME", &config_home)
         .output()
         .unwrap();
+    // An unselected wallet is not read, so the command reaches the same check.
     assert!(!invalid.status.success());
     let error: serde_json::Value = serde_json::from_slice(&invalid.stderr).unwrap();
-    assert_eq!(
-        error["error"]["code"],
-        "saved_wallet_owner_public_key_invalid"
-    );
-    assert_eq!(error["error"]["details"]["keyName"], "broken-wallet");
+    assert_eq!(error["error"]["code"], "missing_network_hash");
 
     std::fs::write(
         project.join("thruput.toml"),
@@ -8982,7 +9176,7 @@ fn transfer_dry_run_saved_wallet_errors_follow_selection_mode() {
 }
 
 #[test]
-fn transfer_rejects_unique_wallet_self_transfer_before_rpc() {
+fn transfer_rejects_default_wallet_self_transfer_before_rpc() {
     let tmp = TempDir::new().unwrap();
     let project = tmp.path().join("project");
     let config_home = tmp.path().join("config-home");
@@ -8993,7 +9187,7 @@ fn transfer_rejects_unique_wallet_self_transfer_before_rpc() {
     std::fs::write(
         project.join("thruput.toml"),
         format!(
-            "default_profile = \"default\"\n\n[profile.default]\nrpc_url = \"{rpc_url}\"\nnetwork_hash = \"{TEST_NETWORK_HASH}\"\ndefault_key = \"alice\"\n\n[profile.default.wallets.wallet-a]\naddress = \"{address}\"\nowner_public_key = \"{owner}\"\n"
+            "default_profile = \"default\"\n\n[profile.default]\nrpc_url = \"{rpc_url}\"\nnetwork_hash = \"{TEST_NETWORK_HASH}\"\ndefault_key = \"alice\"\ndefault_wallet = \"wallet-a\"\n\n[profile.default.wallets.wallet-a]\naddress = \"{address}\"\nowner_public_key = \"{owner}\"\n"
         ),
     )
     .unwrap();
@@ -9700,12 +9894,17 @@ fn view_json_resolves_named_callers_without_private_key_bytes() {
                 Some(""),
                 Some("primary"),
             ),
-            Caller::KeyWithNativeWallet => ("owner", native_address(7), Some(native_kind), None),
+            Caller::KeyWithNativeWallet => ("owner", native_address(0), Some(native_kind), None),
             Caller::ContractAlias => ("viewer", alias_address.clone(), None, Some("viewer")),
         };
         let binding = if let Some(kind) = binding_kind {
+            // A key name is the key's own account, not its saved wallet.
+            let wallet = match selection {
+                Caller::KeyWithNativeWallet => native_address(7),
+                _ => caller.clone(),
+            };
             format!(
-                "[profile.default.wallets.primary]\n{kind}address = '{caller}'\nowner_public_key = '{owner}'\n"
+                "[profile.default.wallets.primary]\n{kind}address = '{wallet}'\nowner_public_key = '{owner}'\n"
             )
         } else {
             String::new()
@@ -11896,6 +12095,8 @@ fn tx_show_json_returns_committed_status_and_matching_receipt() {
     let output = thruput()
         .args([
             "--json",
+            "--address-format",
+            "strkey",
             "tx",
             "show",
             &hash,
@@ -12038,7 +12239,15 @@ fn tx_show_human_output_includes_raw_committed_receipt_data() {
     );
 
     let output = thruput()
-        .args(["tx", "show", &hash, "--rpc-url", &rpc_url])
+        .args([
+            "tx",
+            "show",
+            &hash,
+            "--rpc-url",
+            &rpc_url,
+            "--address-format",
+            "strkey",
+        ])
         .current_dir(tmp.path())
         .output()
         .unwrap();
@@ -12051,7 +12260,9 @@ fn tx_show_human_output_includes_raw_committed_receipt_data() {
     assert!(stderr.contains(&format!("hash: {hash}")));
     assert!(stderr.contains("receipt block height: 43"));
     assert!(stderr.contains(r#""result":"abort""#));
-    assert!(stderr.contains(r#"event: {"address""#));
+    let emitter = thruput_signing::strkey::format_contract_address(&[0x11; 32].into());
+    assert!(stderr.contains(&format!(r#"event: {{"address":"{emitter}""#)));
+    assert!(stderr.contains(r#""data":"0xaabb""#));
     assert!(stderr.contains("abort data: 0xeeff"));
     assert!(!stderr.contains("return data:"));
 }
@@ -16317,7 +16528,7 @@ fn write_project_config_with_alice_wallet(
     std::fs::write(
         project.join("thruput.toml"),
         format!(
-            "default_profile = \"default\"\n\n[profile.default]\nrpc_url = \"{rpc_url}\"\nnetwork_hash = \"{TEST_NETWORK_HASH}\"\n\n[profile.default.wallets.alice]\naddress = \"{}\"\nowner_public_key = \"{owner_public_key}\"\n",
+            "default_profile = \"default\"\n\n[profile.default]\nrpc_url = \"{rpc_url}\"\nnetwork_hash = \"{TEST_NETWORK_HASH}\"\ndefault_wallet = \"alice\"\n\n[profile.default.wallets.alice]\naddress = \"{}\"\nowner_public_key = \"{owner_public_key}\"\n",
             thruput_encoding::encode(&[0xaa; 32])
         ),
     )

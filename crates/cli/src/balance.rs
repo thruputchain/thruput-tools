@@ -10,7 +10,6 @@ use thruput_json_rpc_types::{
 
 use crate::account_resolution::resolve_address_target_or_default_wallet;
 use crate::checks::{Finding, FindingLevel};
-use crate::codec::format_contract_address;
 use crate::config::{ProfileOverrides, resolve_profile_with_overrides};
 use crate::native_token;
 use crate::result::CommandResult;
@@ -33,7 +32,7 @@ pub fn run(
     let rpc_url = resolved_profile.rpc_endpoint()?.to_owned();
 
     let (target, address) = resolve_address_target_or_default_wallet(&resolved_profile, target)?;
-    let address_hex = format_contract_address(&address);
+    let display_address = print.address(&address);
     let address = ContractAddress::from(address);
 
     let task = crate::print::progress::Task::start(print, "Fetching balance", true);
@@ -49,11 +48,11 @@ pub fn run(
             ("Balance".into(), format!("{balance_tokens} native tokens")),
             ("Raw balance".into(), balance.raw_balance.to_string()),
         ];
-        if target != address_hex {
+        if print.address_text(&target) != display_address {
             fields.push(("Target".into(), target.clone()));
         }
         fields.extend([
-            ("Address".into(), address_hex.clone()),
+            ("Address".into(), display_address),
             ("Height".into(), balance.state_block_height.to_string()),
             ("Profile".into(), resolved_profile.name.clone()),
             ("RPC URL".into(), rpc_url.clone()),
@@ -66,7 +65,7 @@ pub fn run(
         );
     } else {
         print.status(format_args!("Balance: {balance_tokens} native tokens"));
-        print.status(format_args!("Address: {address_hex}"));
+        print.status(format_args!("Address: {display_address}"));
         for warning in warnings {
             print.warn(warning);
         }
@@ -77,7 +76,7 @@ pub fn run(
             "schemaVersion": BALANCE_JSON_SCHEMA_VERSION,
             "rpcUrl": rpc_url,
             "target": target,
-            "address": address_hex,
+            "address": address,
             "rawBalance": balance.raw_balance.to_string(),
             "balanceTokens": balance_tokens,
             "stateBlockHeight": balance.state_block_height.to_string(),

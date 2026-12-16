@@ -26,6 +26,9 @@ pub const BOOTSTRAP_ACCOUNT_ROLE_LOCAL_USER: &str = "local_user";
 /// dev accounts of a hosted devnet.
 pub const BOOTSTRAP_ACCOUNT_ROLE_HOSTED_DEV_ACCOUNT: &str = "hosted_dev_account";
 
+/// Account derivation scheme named by hosted runtime manifests.
+pub const BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME_V1: &str = "thruput-bootstrap-account-v1";
+
 /// Runtime manifest written by a backend after bootstrap is complete.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

@@ -4,8 +4,9 @@ use std::path::Path;
 use thruput_json_rpc_types::hex::sha256_prefixed_hex;
 
 use thruput_json_rpc_types::runtime_manifest::{
-    BOOTSTRAP_ACCOUNT_ROLE_HOSTED_DEV_ACCOUNT, BOOTSTRAP_ACCOUNT_ROLE_LOCAL_USER, BootstrapAccount,
-    RuntimeManifest, RuntimeManifestParseError, parse_runtime_manifest,
+    BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME_V1, BOOTSTRAP_ACCOUNT_ROLE_HOSTED_DEV_ACCOUNT,
+    BOOTSTRAP_ACCOUNT_ROLE_LOCAL_USER, BootstrapAccount, RuntimeManifest,
+    RuntimeManifestParseError, parse_runtime_manifest,
 };
 use thruput_signing::{
     LocalSigner, PubkeyAccount, SignTransactionParams, derive_dev_account_signer,
@@ -21,7 +22,6 @@ use thruput_json_rpc_types::{base58::Base58, transaction::TxHash};
 const NATIVE_TOKEN_BALANCE_ENTRYPOINT: ContractEntrypointID =
     ContractEntrypointID::new(0x41ac_95d6_e06e_2620_u64.to_be_bytes());
 
-const SUPPORTED_DERIVATION_SCHEME: &str = "thruput-bootstrap-account-v1";
 const MAX_RUNTIME_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 fn dev_signer_from_seed(seed: &str, index: usize) -> LocalSigner {
@@ -102,7 +102,7 @@ fn manifest_bench_accounts(manifest: &RuntimeManifest) -> Result<Vec<BenchAccoun
     }
     let derivation = manifest.bootstrap_account_derivation.as_ref().ok_or_else(||
         BenchError::InvalidConfiguration("Local runtime manifests contain public allocations only; supply --account-seed for benchmark-owned fixtures.".into()))?;
-    if derivation.scheme != SUPPORTED_DERIVATION_SCHEME {
+    if derivation.scheme != BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME_V1 {
         return Err(BenchError::UnsupportedDerivationScheme {
             scheme: derivation.scheme.clone(),
         });
@@ -491,7 +491,7 @@ mod tests {
                 "scheduler": "127.0.0.1:1000",
             },
             "bootstrapAccountDerivation": {
-                "scheme": SUPPORTED_DERIVATION_SCHEME,
+                "scheme": BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME_V1,
                 "seed": seed,
             },
             "bootstrapAccounts": [{
