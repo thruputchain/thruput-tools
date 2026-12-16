@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use thruput_json_rpc_types::runtime_manifest::{
-    BOOTSTRAP_ACCOUNT_ROLE_HOSTED_DEV_ACCOUNT, RuntimeManifest, RuntimeManifestParseError,
-    parse_runtime_manifest,
+    BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME_V1, BOOTSTRAP_ACCOUNT_ROLE_HOSTED_DEV_ACCOUNT,
+    RuntimeManifest, RuntimeManifestParseError, parse_runtime_manifest,
 };
 use thruput_signing::{
     DEFAULT_PUBKEY_ACCOUNT_NONCE, LocalSigner, PubkeyAccount, Signer, derive_dev_account_signer,
@@ -13,8 +13,6 @@ use thruput_xdr::types::{ContractAddress, NetworkHash};
 
 use crate::error::{Result, TestkitError};
 
-/// Derivation scheme this harness understands.
-const SUPPORTED_DERIVATION_SCHEME: &str = "thruput-bootstrap-account-v1";
 const MAX_RUNTIME_MANIFEST_BYTES: usize = 1024 * 1024;
 
 /// A signer paired with its nonce-zero native address.
@@ -192,7 +190,7 @@ fn hosted_derivation(
             field: "bootstrapAccountDerivation",
             detail: "hosted bootstrap derivation is missing".into(),
         })?;
-    if derivation.scheme != SUPPORTED_DERIVATION_SCHEME {
+    if derivation.scheme != BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME_V1 {
         return Err(TestkitError::UnsupportedDerivationScheme {
             scheme: derivation.scheme.clone(),
         });
