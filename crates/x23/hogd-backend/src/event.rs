@@ -22,11 +22,19 @@ pub const MAX_TOPICS: u32 = 3;
 
 /// Split a `TxEmittedEvent` into its topics and data.
 ///
-/// hogd guarantees the layout, so nothing is checked. A payload shorter than
-/// the topics it declares yields only the whole topics it holds.
+/// hogd guarantees the layout, so nothing is rejected. A payload shorter than
+/// the topics it declares logs a warning and yields only the whole topics it
+/// holds.
 pub fn parse_emitted_event(raw: TxEmittedEvent) -> EmittedEvent {
     let mut bytes = raw.serialized_event.0;
     let num_topics = (raw.num_topics as usize).min(bytes.len() / TOPIC_SIZE);
+    if num_topics < raw.num_topics as usize {
+        tracing::warn!(
+            declared_topics = raw.num_topics,
+            event_len = bytes.len(),
+            "event payload is shorter than its declared topics"
+        );
+    }
     let topics_len = num_topics * TOPIC_SIZE;
     let (chunks, _) = bytes[..topics_len].as_chunks::<TOPIC_SIZE>();
     let topics = chunks.iter().copied().map(Topic).collect();
