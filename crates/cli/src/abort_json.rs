@@ -11,10 +11,7 @@ use crate::codec::{AbortDecodeError, DecodedAbort};
 /// `abortDecodeError`, and a missing abort contributes no keys at all.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the fields are the report's JSON keys, `abortException` and the rest"
-)]
+#[expect(clippy::struct_field_names, reason = "the report's JSON keys")]
 pub struct AbortReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abort_exception: Option<String>,

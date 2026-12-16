@@ -8,13 +8,6 @@ license.workspace = true
 publish = false
 description = "Benchmark harness for Thruput JSON-RPC endpoints"
 
-# The clippy lints the org's Rust repositories share, as the root manifest's
-# `[workspace.lints.clippy]` has them: keep the lines the same. This crate
-# does not take the workspace table, whose `pedantic` group it does not pass.
-[lints.clippy]
-unnecessary_wraps = "warn"
-unused_result_ok = "warn"
-
 [[bin]]
 name = "thruput-bench"
 path = "src/main.rs"

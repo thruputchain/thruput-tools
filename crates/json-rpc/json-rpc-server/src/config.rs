@@ -4,10 +4,7 @@ pub const DEFAULT_VIEW_GAS_LIMIT: u64 = 10_000_000;
 /// Operator policy for one shared-snapshot request, not consensus parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the fields are the operator's configuration keys"
-)]
+#[expect(clippy::struct_field_names, reason = "configuration keys")]
 pub struct ViewBatchConfig {
     /// Maximum number of independent calls in a group.
     pub max_calls: u32,

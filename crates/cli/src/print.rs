@@ -71,11 +71,7 @@ impl Print {
     }
 
     /// Write plain data without terminal formatting or an added newline.
-    #[expect(
-        clippy::unused_self,
-        reason = "output goes through a `Print`, though plain data uses none of its settings"
-    )]
-    pub fn raw(&self, content: &str) -> io::Result<()> {
+    pub fn raw(content: &str) -> io::Result<()> {
         io::stdout().lock().write_all(content.as_bytes())
     }
 

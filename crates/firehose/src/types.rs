@@ -20,10 +20,7 @@ pub enum Cursor {
 /// Original archive bytes with enough metadata to route without decoding XDR.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_field_names,
-    reason = "the fields are the record format's JSON keys"
-)]
+#[expect(clippy::struct_field_names, reason = "the record format's JSON keys")]
 pub struct Record {
     /// Version of the standalone JSON record format.
     pub schema_version: u32,

@@ -38,7 +38,7 @@ fn query() -> ViewGatewayBatchQuery {
         1000,
         std::time::Duration::from_secs(1),
         thruput_json_rpc_server::ViewBatchConfig::default(),
-        &thruput_xdr::types::TimePoint::new(7),
+        thruput_xdr::types::TimePoint::new(7),
     )
     .unwrap()
 }

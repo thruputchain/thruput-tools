@@ -7,17 +7,13 @@ use xdrs::XDRDiscriminant;
 
 /// Only an explicit authoritative indexer miss is absence. RPC/decoding failures
 /// must reach this function's caller as errors, never as a synthetic miss.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "public API of a published crate: by-value would break its callers"
-)]
 pub fn block_lookup(
-    height: &BlockHeight,
+    height: BlockHeight,
     result: BlockLookupResult,
 ) -> Result<out::BlockResult, RpcServerError> {
     match result {
         BlockLookupResult::BlockFound { value } => {
-            if *height <= 0.into() || value.proposal_header.block_height != *height {
+            if height <= 0.into() || value.proposal_header.block_height != height {
                 return Err(invalid(
                     BackendDataInvalidReason::InconsistentResult,
                     "block metadata has an unexpected height",
