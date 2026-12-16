@@ -196,9 +196,9 @@ pub struct GatewayContext {
     /// Full-artifact reads consume more memory than batched state reads.
     pub(crate) artifact_read_execution: Semaphore,
 
-    /// Scheduler pool held away from request handlers until its readiness
-    /// grace period has elapsed.
-    pub(crate) scheduler_quarantine: Arc<RwLock<Option<QuarantinedScheduler>>>,
+    /// Scheduler pool held away from request handlers until a health probe
+    /// has validated its tip.
+    pub(crate) scheduler_quarantine: Arc<RwLock<Option<SchedulerClient>>>,
 
     /// x23 RPC client to hogd indexer.
     /// Used for: `get_transaction_info`, `get_events` (paginated).
@@ -322,12 +322,7 @@ impl GatewayContext {
             config,
             metrics,
         );
-        if let Some(client) = scheduler_candidate {
-            let ready_at =
-                Instant::now() + Duration::from_millis(context.config.scheduler_reconnect_grace_ms);
-            *context.scheduler_quarantine.write().await =
-                Some(QuarantinedScheduler { client, ready_at });
-        }
+        *context.scheduler_quarantine.write().await = scheduler_candidate;
         Ok(context)
     }
 
@@ -424,12 +419,6 @@ fn tolerate_optional_startup_timeout<T>(
         Err(ConnectError::StartupProbeTimedOut { .. }) => Ok(None),
         result => result,
     }
-}
-
-#[derive(Clone)]
-pub(crate) struct QuarantinedScheduler {
-    pub(crate) client: SchedulerClient,
-    pub(crate) ready_at: Instant,
 }
 
 /// Connect the scheduler's three pools: submission and tip, transaction
