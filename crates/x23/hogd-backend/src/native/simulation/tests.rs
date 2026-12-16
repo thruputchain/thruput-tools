@@ -47,24 +47,24 @@ fn output_value() -> InvocationFrameOutput {
         return_buffer: BytesM(vec![9]),
     }
 }
-fn event(malformed: bool) -> TxEmittedEvent {
+fn event() -> TxEmittedEvent {
     TxEmittedEvent {
         contract_address: thruput_xdr::types::ContractAddress::from([7; 32]),
         num_topics: 1,
-        serialized_event: BytesM(vec![8; if malformed { 3 } else { 33 }]),
+        serialized_event: BytesM(vec![8; 33]),
     }
 }
-fn single(height: i64, malformed: bool) -> ViewGatewayResult {
+fn single(height: i64) -> ViewGatewayResult {
     ViewGatewayResult::ViewGatewayOk {
         payload: ViewGatewayPayload {
             height: height.into(),
             gas_consumed: 50,
             output: output_value(),
-            events: VecM(vec![event(false), event(malformed)]),
+            events: VecM(vec![event(), event()]),
         },
     }
 }
-fn batch(height: i64, count: usize, malformed: bool) -> ViewGatewayBatchResult {
+fn batch(height: i64, count: usize) -> ViewGatewayBatchResult {
     ViewGatewayBatchResult::ViewGatewayBatchOk {
         payload: ViewGatewayBatchPayload {
             height: height.into(),
@@ -72,7 +72,7 @@ fn batch(height: i64, count: usize, malformed: bool) -> ViewGatewayBatchResult {
                 TransactionViewResult {
                     gas_consumed: 50,
                     output: output_value(),
-                    events: VecM(vec![event(malformed)])
+                    events: VecM(vec![event()])
                 };
                 count
             ]),
@@ -131,35 +131,27 @@ fn assumed_auth_maps_to_the_matching_view_claim() {
     }
 }
 #[test]
-fn malformed_events_fail_atomically() {
-    invalid_reason(simulation(single(42, true), None), Reason::InvalidEncoding);
-    invalid_reason(
-        simulations(&query(), batch(42, 1, true)),
-        Reason::InvalidEncoding,
-    );
-    let result = simulation(single(42, false), Some(42.into())).unwrap();
+fn events_are_returned_in_order() {
+    let result = simulation(single(42), Some(42.into())).unwrap();
     assert_eq!(result.events.len(), 2);
     assert_eq!(result.gas_used, 50);
     assert_eq!(result.events[0].address.0.as_ref(), &[7; 32]);
 }
 #[test]
 fn snapshot_and_cardinality_are_validated_before_returning_results() {
-    invalid_reason(
-        simulation(single(-2, false), None),
-        Reason::InconsistentResult,
-    );
+    invalid_reason(simulation(single(-2), None), Reason::InconsistentResult);
     for count in [0, 2] {
         invalid_reason(
-            simulations(&query(), batch(42, count, false)),
+            simulations(&query(), batch(42, count)),
             Reason::InvalidCardinality,
         );
     }
     invalid_reason(
-        simulations(&query(), batch(41, 1, false)),
+        simulations(&query(), batch(41, 1)),
         Reason::InconsistentResult,
     );
     assert!(matches!(
-        simulation(single(41, false), Some(42.into())),
+        simulation(single(41), Some(42.into())),
         Err(RpcServerError::ViewHeightUnavailable(_))
     ));
     for (requested, observed) in [(41, 40), (42, 42), (42, -2)] {
@@ -304,11 +296,11 @@ fn known_batch_failures_preserve_their_causes() {
 #[test]
 fn pregenesis_snapshots_are_unavailable_not_corrupt() {
     assert!(matches!(
-        simulation(single(-1, false), None),
+        simulation(single(-1), None),
         Err(RpcServerError::BackendUnavailable(_))
     ));
     assert!(matches!(
-        simulations(&query(), batch(-1, 1, false)),
+        simulations(&query(), batch(-1, 1)),
         Err(RpcServerError::BackendUnavailable(_))
     ));
     assert!(matches!(

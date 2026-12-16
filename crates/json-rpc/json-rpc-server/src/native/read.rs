@@ -77,8 +77,7 @@ pub trait NativeStatePlane: Send + Sync + 'static {
     ) -> Result<out::RegisteredAuthResult, RpcServerError>;
 }
 
-/// Strict simulation answers. A legacy view adapter can discard malformed
-/// events and therefore cannot implement this trait by renaming its JSON.
+/// Strict simulation answers.
 #[async_trait]
 pub trait NativeSimulationPlane: Send + Sync + 'static {
     async fn simulate(
