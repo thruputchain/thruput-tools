@@ -2,7 +2,7 @@
 //!
 //! See `TipConfig` for the design rationale.  Structurally this is
 //! the same shape as `submitter` — bounded in-flight, fanout on
-//! completion — but the amortization mechanism differs: `chainTip`
+//! completion — but the amortization mechanism differs: `getChainTip`
 //! has no per-request payload, so many waiters can share a single
 //! backend RPC's result.  Linearizable: every waiter receives a
 //! `ChainTip` from an RPC initiated strictly after they arrived.

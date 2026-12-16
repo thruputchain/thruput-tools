@@ -31,8 +31,6 @@ async fn gateway(node: &NodeSupervisorHandle, log: &Path) -> (tokio::process::Ch
         .arg(node.hogd_readiness().manifest_path.as_ref().unwrap())
         .arg("--listen")
         .arg(address.to_string())
-        .arg("--scheduler-reconnect-grace-ms")
-        .arg("0")
         .stdout(std::process::Stdio::null())
         .stderr(std::fs::File::create(log).unwrap())
         .kill_on_drop(true)
