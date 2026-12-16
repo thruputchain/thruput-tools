@@ -23,10 +23,10 @@ pub const MAX_TOPICS: u32 = 3;
 
 /// Parse a `TxEmittedEvent` into an `EmittedEvent` with split topics and data.
 ///
-/// Returns `None` if the event is malformed — `num_topics` above
-/// [`MAX_TOPICS`], or a `serialized_event` too short for the topics it
-/// declares — and logs a warning naming the reason. `tx_hash` identifies a
-/// committed transaction when available; simulations pass `None`.
+/// Returns `None` and logs a warning naming the reason if the event is
+/// malformed: `num_topics` above [`MAX_TOPICS`], or a `serialized_event` too
+/// short for the topics it declares. `tx_hash` identifies a committed
+/// transaction when available; simulations pass `None`.
 pub fn parse_emitted_event(raw: TxEmittedEvent, tx_hash: Option<TxHash>) -> Option<EmittedEvent> {
     let num_topics = raw.num_topics;
     if num_topics > MAX_TOPICS {
