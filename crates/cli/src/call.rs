@@ -135,8 +135,8 @@ pub(crate) fn format_entrypoint_id(entrypoint: ContractEntrypointID) -> String {
 pub(crate) fn selector_json(resolved: &ResolvedCall) -> serde_json::Value {
     match &resolved.metadata {
         Some(CallMetadata::Spec(metadata)) => {
-            // Keep the legacy machine-readable value stable even though specs
-            // comes from the RV32 spec sidecar.
+            // Keep the legacy machine-readable value stable even though the spec
+            // now comes from the RV32 spec sidecar.
             json!({
                 "source": "embedded_spec",
                 "interface": {
