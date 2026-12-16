@@ -87,8 +87,6 @@ impl Fixture {
                 .arg(node.hogd_readiness().manifest_path.as_ref().unwrap())
                 .arg("--listen")
                 .arg(address.to_string())
-                .arg("--scheduler-reconnect-grace-ms")
-                .arg("0")
                 .stdout(std::process::Stdio::null())
                 .stderr(std::fs::File::create(
                     self.directory
