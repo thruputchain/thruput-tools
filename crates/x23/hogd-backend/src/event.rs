@@ -68,10 +68,8 @@ pub fn parse_emitted_event(raw: TxEmittedEvent, tx_hash: Option<TxHash>) -> Opti
 /// Parse every event in a hogd payload, in wire order.
 ///
 /// Returns `None` if any event is malformed, so a payload is either decoded
-/// whole or rejected. The const bound is the payload's own cap — receipts and
-/// view results declare different ones — so callers pass their wire vector as
-/// it comes. `tx_hash` identifies committed transactions; simulations pass
-/// `None`.
+/// whole or rejected. `tx_hash` identifies committed transactions;
+/// simulations pass `None`.
 pub fn parse_emitted_events<const MAX: u32>(
     raw: VecM<TxEmittedEvent, MAX>,
     tx_hash: Option<TxHash>,
