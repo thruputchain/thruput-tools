@@ -16,9 +16,8 @@ use crate::{
     config::{GatewayConfig, HealthBackend},
     context::{
         BackendClient, DB_GATEWAY_NAMES, GatewayContext, INDEXER_NAMES, OptionalBackendNames,
-        SchedulerClient, VIEW_GATEWAY_NAMES, clear_scheduler_if_current,
-        connect_optional_db_gateway, connect_optional_indexer, connect_optional_scheduler,
-        connect_optional_view_gateway,
+        VIEW_GATEWAY_NAMES, clear_scheduler_if_current, connect_optional_db_gateway,
+        connect_optional_indexer, connect_optional_scheduler, connect_optional_view_gateway,
     },
     handlers::SCHEDULER,
     metrics::{BackendReconnectOutcome, BackendRequestOutcome},
@@ -1037,43 +1036,6 @@ async fn probe_quarantined_scheduler(
     state: &mut SchedulerProbeState,
 ) -> Option<SchedulerProbeResult> {
     let quarantined = { ctx.scheduler_quarantine.read().await.clone() }?;
-    let started_at = Instant::now();
-    let pending_count_result = tokio::time::timeout(
-        probe_timeout,
-        quarantined.probe_client().schedgateway_pending_tx_count(),
-    )
-    .instrument(crate::telemetry::backend_span(
-        "scheduler",
-        "schedgateway_pending_tx_count",
-    ))
-    .await;
-    let outcome = match &pending_count_result {
-        Err(_) => BackendRequestOutcome::Timeout,
-        Ok(Ok(_)) => BackendRequestOutcome::Ok,
-        Ok(Err(_)) => BackendRequestOutcome::Error,
-    };
-    ctx.metrics.observe_backend_request(
-        HealthBackend::Scheduler,
-        "schedgateway_pending_tx_count",
-        outcome,
-        started_at.elapsed(),
-    );
-    if !matches!(pending_count_result, Ok(Ok(_))) {
-        *ctx.scheduler_quarantine.write().await = None;
-        return Some(scheduler_probe_failure(
-            state,
-            "quarantined scheduler connection unavailable",
-        ));
-    }
-    probe_quarantined_scheduler_tip(ctx, quarantined, probe_timeout, state).await
-}
-
-async fn probe_quarantined_scheduler_tip(
-    ctx: &GatewayContext,
-    quarantined: SchedulerClient,
-    probe_timeout: Duration,
-    state: &mut SchedulerProbeState,
-) -> Option<SchedulerProbeResult> {
     let generation = quarantined.generation();
     let started_at = Instant::now();
     let rpc_result = tokio::time::timeout(
@@ -1713,7 +1675,7 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct SchedulerCallCounts {
-        null: Arc<AtomicUsize>,
+        pending_count: Arc<AtomicUsize>,
         tip: Arc<AtomicUsize>,
     }
 
@@ -1726,7 +1688,7 @@ mod tests {
     }
 
     #[derive(Clone)]
-    enum NullBehavior {
+    enum PendingCountBehavior {
         Ready,
         Wait(Arc<tokio::sync::Notify>),
     }
@@ -1734,7 +1696,7 @@ mod tests {
     struct TestScheduler {
         calls: SchedulerCallCounts,
         tip_behavior: TipBehavior,
-        null_behavior: NullBehavior,
+        pending_count_behavior: PendingCountBehavior,
         lookup_gate: Option<HandlerGate>,
     }
 
@@ -1956,8 +1918,8 @@ mod tests {
         }
 
         async fn schedgateway_pending_tx_count(&self) -> Result<PendingTxCount, ProgramError> {
-            self.calls.null.fetch_add(1, Ordering::SeqCst);
-            if let NullBehavior::Wait(gate) = &self.null_behavior {
+            self.calls.pending_count.fetch_add(1, Ordering::SeqCst);
+            if let PendingCountBehavior::Wait(gate) = &self.pending_count_behavior {
                 gate.notified().await;
             }
             Ok(0)
@@ -2163,7 +2125,7 @@ mod tests {
                         SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestScheduler {
                             calls: SchedulerCallCounts::default(),
                             tip_behavior: scheduler_tip,
-                            null_behavior: NullBehavior::Ready,
+                            pending_count_behavior: PendingCountBehavior::Ready,
                             lookup_gate: None,
                         })),
                     ));
@@ -2416,18 +2378,18 @@ mod tests {
 
     async fn start_test_scheduler(
         tip_behavior: TipBehavior,
-        null_behavior: NullBehavior,
+        pending_count_behavior: PendingCountBehavior,
     ) -> (
         std::net::SocketAddr,
         tokio::task::JoinHandle<Result<(), std::io::Error>>,
         SchedulerCallCounts,
     ) {
-        start_test_scheduler_with_lookup(tip_behavior, null_behavior, None).await
+        start_test_scheduler_with_lookup(tip_behavior, pending_count_behavior, None).await
     }
 
     async fn start_test_scheduler_with_lookup(
         tip_behavior: TipBehavior,
-        null_behavior: NullBehavior,
+        pending_count_behavior: PendingCountBehavior,
         lookup_gate: Option<HandlerGate>,
     ) -> (
         std::net::SocketAddr,
@@ -2446,7 +2408,7 @@ mod tests {
             Box::new(TestScheduler {
                 calls: calls.clone(),
                 tip_behavior,
-                null_behavior,
+                pending_count_behavior,
                 lookup_gate,
             }),
         )));
@@ -2905,7 +2867,7 @@ mod tests {
     #[tokio::test]
     async fn slow_optional_reconnect_keeps_degraded_readiness_fresh() {
         let (scheduler_addr, _scheduler_server, _) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let scheduler = connect_optional_scheduler(
             X23MultiplexConnections::default(),
             &scheduler_addr.to_string(),
@@ -2996,7 +2958,7 @@ mod tests {
     #[tokio::test]
     async fn initial_scheduler_connection_enters_quarantine() {
         let (scheduler_addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Pending, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Pending, PendingCountBehavior::Ready).await;
         let config = GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             indexer_address: None,
@@ -3012,7 +2974,7 @@ mod tests {
 
         assert!(ctx.scheduler.read().await.is_none());
         assert!(ctx.scheduler_quarantine.read().await.is_some());
-        assert_eq!(calls.null.load(Ordering::SeqCst), 0);
+        assert_eq!(calls.pending_count.load(Ordering::SeqCst), 0);
         assert_eq!(calls.tip.load(Ordering::SeqCst), 0);
     }
 
@@ -3109,7 +3071,7 @@ mod tests {
     #[tokio::test]
     async fn scheduler_quarantine_tip_timeout_never_publishes_and_retries() {
         let (scheduler_addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Pending, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Pending, PendingCountBehavior::Ready).await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             indexer_address: None,
@@ -3142,7 +3104,6 @@ mod tests {
         .expect("scheduler reconnect should enter quarantine");
         let mut scheduler_state = SchedulerProbeState::default();
 
-        assert_eq!(calls.null.load(Ordering::SeqCst), 0);
         assert_eq!(calls.tip.load(Ordering::SeqCst), 0);
 
         let timeout_result =
@@ -3154,7 +3115,6 @@ mod tests {
         );
         assert!(ctx.scheduler.read().await.is_none());
         assert!(ctx.scheduler_quarantine.read().await.is_none());
-        assert_eq!(calls.null.load(Ordering::SeqCst), 1);
         assert_eq!(calls.tip.load(Ordering::SeqCst), 1);
 
         tokio::time::timeout(Duration::from_secs(1), async {
@@ -3176,9 +3136,6 @@ mod tests {
             .gather(&snapshot)
             .expect("metrics should encode");
         assert!(body.contains(
-            "groundhog_gateway_backend_requests_total{backend=\"scheduler\",operation=\"schedgateway_pending_tx_count\",outcome=\"ok\"} 1"
-        ));
-        assert!(body.contains(
             "groundhog_gateway_backend_requests_total{backend=\"scheduler\",operation=\"schedgateway_get_tip\",outcome=\"timeout\"} 1"
         ));
     }
@@ -3188,7 +3145,7 @@ mod tests {
         let gate = HandlerGate::default();
         let (scheduler_addr, server, _) = start_test_scheduler_with_lookup(
             TipBehavior::Ready,
-            NullBehavior::Ready,
+            PendingCountBehavior::Ready,
             Some(gate.clone()),
         )
         .await;
@@ -3271,7 +3228,7 @@ mod tests {
     #[tokio::test]
     async fn quarantined_scheduler_identity_mismatch_is_never_published() {
         let (scheduler_addr, _server, _calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             network_hash: Some(NetworkHashText::from([0x42; 32])),
@@ -3333,7 +3290,7 @@ mod tests {
     #[tokio::test]
     async fn active_scheduler_identity_mismatch_is_evicted() {
         let (scheduler_addr, _server, _calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             network_hash: Some(NetworkHashText::from([0x42; 32])),
@@ -3374,7 +3331,8 @@ mod tests {
     async fn scheduler_probe_lane_remains_available_during_handler_saturation() {
         let gate = Arc::new(tokio::sync::Notify::new());
         let (scheduler_addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Wait(gate.clone())).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Wait(gate.clone()))
+                .await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             indexer_address: None,
@@ -3404,7 +3362,7 @@ mod tests {
         let blocking_call =
             tokio::spawn(async move { client.schedgateway_pending_tx_count().await });
         tokio::time::timeout(Duration::from_secs(1), async {
-            while calls.null.load(Ordering::SeqCst) == 0 {
+            while calls.pending_count.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
             }
         })

@@ -181,7 +181,7 @@ pub struct GatewayContext {
     pub(crate) protocol: ProtocolCommit,
 
     /// x23 RPC client to hogd scheduler gateway.
-    /// Used for: transaction submission, lookup, and pending count.
+    /// Used for: transaction submission and lookup.
     pub scheduler: Arc<RwLock<Option<SchedulerClient>>>,
 
     /// Running plus waiting transaction-status scheduler lookups, shared across callers.
@@ -421,8 +421,8 @@ fn tolerate_optional_startup_timeout<T>(
     }
 }
 
-/// Connect the scheduler's three pools: submission and tip, transaction
-/// lookup, and the one-connection health probe.
+/// Connect the scheduler's three pools: submission, transaction lookup, and
+/// the one-connection health probe that also reads the tip.
 pub(crate) async fn connect_optional_scheduler(
     connections: X23MultiplexConnections,
     address: &str,
