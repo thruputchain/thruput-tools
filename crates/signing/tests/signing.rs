@@ -18,7 +18,7 @@ use thruput_xdr::types::{ContractAddress, NetworkHash, SHA256Hash};
 
 // These pinned vectors currently come from the pre-refactor tx-building
 // output path. They are canonical XDR/hash vectors only; the signed
-// transaction is not auth-valid against empty hogd-dev genesis.
+// transaction is not auth-valid against empty devnode genesis.
 // Replace or supplement them with runtime-generated canonical vectors when
 // those become available in a shared fixture source.
 
