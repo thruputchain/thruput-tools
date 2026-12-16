@@ -110,12 +110,8 @@ fn output(value: InvocationFrameOutput) -> Result<out::InvocationOutput, RpcServ
     })
 }
 
-fn events<const MAX: u32>(
-    value: VecM<TxEmittedEvent, MAX>,
-) -> Result<Vec<out::EmittedEvent>, RpcServerError> {
-    let events = crate::event::parse_emitted_events(value, None)
-        .ok_or_else(|| invalid(Reason::InvalidEncoding, "malformed simulation event"))?;
-    Ok(events
+fn events<const MAX: u32>(value: VecM<TxEmittedEvent, MAX>) -> Vec<out::EmittedEvent> {
+    crate::event::parse_emitted_events(value)
         .into_iter()
         .map(|event| {
             let thruput_json_rpc_types::events::EmittedEvent {
@@ -129,10 +125,10 @@ fn events<const MAX: u32>(
                 data,
             }
         })
-        .collect())
+        .collect()
 }
 
-/// Decode one invocation atomically. No malformed event is silently omitted.
+/// Decode one invocation atomically.
 pub fn simulation(
     result: ViewGatewayResult,
     min_height: Option<BlockHeight>,
@@ -141,7 +137,7 @@ pub fn simulation(
         ViewGatewayResult::ViewGatewayOk { payload } => {
             height(payload.height)?;
             let output = output(payload.output)?;
-            let events = events(payload.events)?;
+            let events = events(payload.events);
             if let Some(requested) = min_height.filter(|requested| payload.height < *requested) {
                 return Err(RpcServerError::ViewHeightUnavailable(
                     legacy::ViewHeightUnavailable {
@@ -204,7 +200,7 @@ pub fn simulations(
                 .map(|value| {
                     Ok(out::InvocationResult {
                         output: output(value.output)?,
-                        events: events(value.events)?,
+                        events: events(value.events),
                         gas_used: value.gas_consumed,
                     })
                 })

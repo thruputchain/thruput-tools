@@ -15,15 +15,11 @@ fn event_payload_reuses_the_wire_buffer_for_every_topic_count() {
         let data: Vec<u8> = (0..=255).collect();
         bytes.extend_from_slice(&data);
         let allocation = bytes.as_ptr();
-        let event = parse_emitted_event(
-            TxEmittedEvent {
-                contract_address: [7; 32].into(),
-                num_topics,
-                serialized_event: BytesM(bytes),
-            },
-            None,
-        )
-        .unwrap();
+        let event = parse_emitted_event(TxEmittedEvent {
+            contract_address: [7; 32].into(),
+            num_topics,
+            serialized_event: BytesM(bytes),
+        });
         assert_eq!(event.contract_address.0, [7; 32].into());
         assert_eq!(event.data.0, data);
         assert_eq!(event.data.0.as_ptr(), allocation);
@@ -35,53 +31,49 @@ fn event_payload_reuses_the_wire_buffer_for_every_topic_count() {
 }
 
 #[test]
-fn malformed_events_are_rejected_and_empty_data_is_preserved() {
-    for (num_topics, len) in [(4, 128), (3, 95), (1, 0)] {
-        assert!(
-            parse_emitted_event(
-                TxEmittedEvent {
-                    contract_address: [0; 32].into(),
-                    num_topics,
-                    serialized_event: BytesM(vec![0; len]),
-                },
-                None
-            )
-            .is_none()
-        );
-    }
+fn empty_data_is_preserved() {
     for num_topics in 0..=MAX_TOPICS {
-        let event = parse_emitted_event(
-            TxEmittedEvent {
-                contract_address: [0; 32].into(),
-                num_topics,
-                serialized_event: BytesM(vec![0; num_topics as usize * TOPIC_SIZE]),
-            },
-            None,
-        )
-        .unwrap();
+        let event = parse_emitted_event(TxEmittedEvent {
+            contract_address: [0; 32].into(),
+            num_topics,
+            serialized_event: BytesM(vec![0; num_topics as usize * TOPIC_SIZE]),
+        });
         assert!(event.data.0.is_empty());
         assert_eq!(event.topics.len(), num_topics as usize);
     }
 }
 
 #[test]
-fn one_malformed_event_rejects_the_whole_payload() {
-    let good = TxEmittedEvent {
+fn a_payload_shorter_than_its_declared_topics_does_not_panic() {
+    for (num_topics, len, topics, data) in [(3, 95, 2, 31), (1, 0, 0, 0), (4, 128, 4, 0)] {
+        let event = parse_emitted_event(TxEmittedEvent {
+            contract_address: [0; 32].into(),
+            num_topics,
+            serialized_event: BytesM(vec![0; len]),
+        });
+        assert_eq!(event.topics.len(), topics);
+        assert_eq!(event.data.0.len(), data);
+    }
+}
+
+#[test]
+fn a_payload_is_split_in_wire_order() {
+    let first = TxEmittedEvent {
         contract_address: [1; 32].into(),
         num_topics: 1,
         serialized_event: BytesM(vec![9; TOPIC_SIZE + 4]),
     };
-    let malformed = TxEmittedEvent {
+    let second = TxEmittedEvent {
         contract_address: [2; 32].into(),
-        num_topics: 3,
-        serialized_event: BytesM(vec![0; TOPIC_SIZE]),
+        num_topics: 0,
+        serialized_event: BytesM(vec![5]),
     };
 
-    let events = parse_emitted_events(VecM::<_>(vec![good.clone()]), None)
-        .expect("a well-formed payload should parse");
-    assert_eq!(events.len(), 1);
+    let events = parse_emitted_events(VecM::<_>(vec![first, second]));
+
+    assert_eq!(events.len(), 2);
     assert_eq!(events[0].contract_address.0, [1; 32].into());
     assert_eq!(events[0].data.0, vec![9; 4]);
-
-    assert!(parse_emitted_events(VecM::<_>(vec![good, malformed]), None).is_none());
+    assert_eq!(events[1].contract_address.0, [2; 32].into());
+    assert_eq!(events[1].data.0, vec![5]);
 }

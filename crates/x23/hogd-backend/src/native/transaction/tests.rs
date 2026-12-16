@@ -114,41 +114,33 @@ fn return_and_abort_preserve_required_empty_and_nonempty_bytes() {
     }
 }
 
-fn malformed_log() -> TxEventLog {
-    let mut value = log(ExecResult::ExecResultOK, outputs()[0].clone());
-    value.events = VecM(vec![TxEmittedEvent {
-        contract_address: [8; 32].into(),
-        num_topics: 1,
-        serialized_event: BytesM(vec![0; 31]),
-    }]);
-    value
+/// A log whose identity is sound but whose execution result contradicts its
+/// root output, so the receipt payload does not decode.
+fn undecodable_log() -> TxEventLog {
+    log(ExecResult::ExecResultOK, InvocationFrameOutput::Fault)
 }
 
 #[test]
 fn identity_errors_never_attach_observation_even_with_bad_payload() {
-    let mut value = malformed_log();
+    let mut value = undecodable_log();
     value.tx_hash = [8; 32].into();
     let error = receipt(hash(), 42.into(), value).unwrap_err();
     reason(&error, Reason::InconsistentResult);
     assert!(error.observation.is_none());
     for height in [-1, -2, i64::MIN] {
-        let error = receipt(hash(), height.into(), malformed_log()).unwrap_err();
+        let error = receipt(hash(), height.into(), undecodable_log()).unwrap_err();
         reason(&error, Reason::InconsistentResult);
         assert!(error.observation.is_none());
     }
 }
 
 #[test]
-fn malformed_events_fail_the_whole_receipt_with_only_validated_identity() {
-    for num_topics in [1, 4] {
-        let mut value = malformed_log();
-        value.events.0[0].num_topics = num_topics;
-        let error = receipt(hash(), 42.into(), value).unwrap_err();
-        reason(&error, Reason::InvalidEncoding);
-        let observed = error.observation.unwrap();
-        assert_eq!(observed.transaction_hash, hash());
-        assert_eq!(observed.block_height, 42.into());
-    }
+fn an_undecodable_payload_fails_the_whole_receipt_with_only_validated_identity() {
+    let error = receipt(hash(), 42.into(), undecodable_log()).unwrap_err();
+    reason(&error, Reason::InconsistentResult);
+    let observed = error.observation.unwrap();
+    assert_eq!(observed.transaction_hash, hash());
+    assert_eq!(observed.block_height, 42.into());
 }
 
 #[test]
@@ -640,16 +632,16 @@ fn absent_retained_input_is_unavailable_not_evidence_of_nonexecution() {
 
 #[test]
 fn indexed_commitment_needs_identity_but_not_receipt_payload() {
-    let input = found(malformed_log(), 42);
+    let input = found(undecodable_log(), 42);
     assert!(
         matches!(indexed_status(hash(),input.clone()).unwrap(),Some(out::TransactionStatus::Committed {block_height}) if block_height==42.into())
     );
     let error = receipt_lookup(hash(), input).unwrap_err();
-    reason(&error, Reason::InvalidEncoding);
+    reason(&error, Reason::InconsistentResult);
     assert!(error.observation.is_some());
-    let mut value = malformed_log();
+    let mut value = undecodable_log();
     value.tx_hash = [9; 32].into();
-    for input in [found(value, 42), found(malformed_log(), -1)] {
+    for input in [found(value, 42), found(undecodable_log(), -1)] {
         let error = indexed_status(hash(), input).unwrap_err();
         reason(&error, Reason::InconsistentResult);
         assert!(error.observation.is_none());
