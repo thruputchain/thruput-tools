@@ -215,7 +215,7 @@ pub struct LocalNodeOptions {
     /// Signing domain for a new chain. Omission initializes zero for fresh starts.
     /// Initialized directories reject this option and load their persisted identity instead.
     pub init_network_hash: Option<thruput_json_rpc_types::NetworkHashText>,
-    /// Override readiness timeout while waiting for hogd-dev.
+    /// Override readiness timeout while waiting for hog-devnode.
     pub startup_timeout: Option<Duration>,
     /// PID-file behavior for orphan detection.
     pub pid_file: LocalNodePidFile,
@@ -251,7 +251,7 @@ pub struct LocalNodeOptions {
     pub bundle_identity: Option<thruput_bundle_identity::BundleIdentity>,
 }
 
-/// PID-file behavior for local hogd-dev startup.
+/// PID-file behavior for local hog-devnode startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LocalNodePidFile {
@@ -266,7 +266,7 @@ pub enum LocalNodePidFile {
 
 /// Running local node and the startup metadata callers need for orchestration.
 #[derive(Debug)]
-#[must_use = "local nodes keep hogd-dev running until stop, stopped, or run_until consumes them"]
+#[must_use = "local nodes keep hog-devnode running until stop, stopped, or run_until consumes them"]
 pub struct StartedLocalNode {
     handle: thruput_node_supervisor::NodeSupervisorHandle,
     rpc_addr: SocketAddr,
@@ -306,7 +306,7 @@ impl StartedLocalNode {
         self.data_dir.as_deref()
     }
 
-    /// Wait until hogd-dev or the JSON-RPC server stops, then tear down the
+    /// Wait until hog-devnode or the JSON-RPC server stops, then tear down the
     /// remaining side.
     pub async fn stopped(self) -> Result<thruput_node_supervisor::SupervisorStop, CliError> {
         self.handle
@@ -315,7 +315,7 @@ impl StartedLocalNode {
             .map_err(|err| CliError::NodeSupervisor(err.to_string()))
     }
 
-    /// Wait until hogd-dev exits, the JSON-RPC server stops, or a caller-owned
+    /// Wait until hog-devnode exits, the JSON-RPC server stops, or a caller-owned
     /// stop signal completes, then tear down the remaining side.
     pub async fn run_until<F>(
         self,
@@ -330,7 +330,7 @@ impl StartedLocalNode {
             .map_err(|err| CliError::NodeSupervisor(err.to_string()))
     }
 
-    /// Stop the JSON-RPC server and shut hogd-dev down.
+    /// Stop the JSON-RPC server and shut hog-devnode down.
     pub async fn stop(self) -> Result<ExitStatus, CliError> {
         self.handle
             .stop()
