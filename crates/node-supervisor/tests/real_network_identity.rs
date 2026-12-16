@@ -149,7 +149,7 @@ fn transfer(signer: &LocalSigner, recipient: ContractAddress) -> Transaction {
 }
 
 #[tokio::test]
-#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a compatible schema-4 real runtime"]
+#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a compatible real runtime"]
 #[expect(
     clippy::too_many_lines,
     reason = "one process qualification covers domain isolation and restart recovery"

@@ -185,9 +185,10 @@ pub(crate) fn validate_bootstrap_accounts(
         program: DEFAULT_HOGD_DEV_BINARY.to_owned(),
         reason,
     };
-    let manifest = readiness.runtime_manifest.as_ref().ok_or_else(|| {
-        fail("hog-devnode readiness must advertise a schema-4 runtime manifest".into())
-    })?;
+    let manifest = readiness
+        .runtime_manifest
+        .as_ref()
+        .ok_or_else(|| fail("hog-devnode readiness must advertise a runtime manifest".into()))?;
     let expected = config.to_bootstrap_manifest(network_hash.clone(), faucet_public_key);
     if manifest.bootstrap_accounts.len() != expected.bootstrap_accounts.len() + 1 {
         return Err(fail(

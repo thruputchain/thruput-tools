@@ -15,7 +15,7 @@ Hex is the unmodified XDR `EventIndexerPulledBlock`, read using procedure 10
 only and archived from the node's origin by `examples/capture_origin.rs`, which
 appends through the same commitment-verifying store as `hog-firehose-store`.
 
-- `bootstrap.hex`: height 1 of a `local-dev` schema-4 bootstrap with a
+- `bootstrap.hex`: height 1 of a `local-dev` bootstrap with a
   faucet and one account (the `thruput-firehose:fixture` account zero);
   one bootstrap transaction, four emitted events.
 - `hundred-transactions.hex`: height 32 after 30 empty manual blocks;
@@ -29,7 +29,7 @@ duplicate rejection. No key material is included; accounts use the public local
 development seed.
 
 To recapture, install the catalog node with `thruput toolchain install` and
-start `hog-devnode --bootstrap-manifest` with a schema-4 manifest that
+start `hog-devnode --bootstrap-manifest` with a manifest that
 allocates the public key of `thruput-firehose:fixture` account zero. The node
 commits height 1 at startup, before any tailer can attach, and
 `hog-firehose-store tail` only bootstraps at the tip, so archive from origin
