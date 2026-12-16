@@ -3116,6 +3116,8 @@ mod tests {
         assert!(ctx.scheduler.read().await.is_none());
         assert!(ctx.scheduler_quarantine.read().await.is_none());
         assert_eq!(calls.tip.load(Ordering::SeqCst), 1);
+        // The tip probe is the only RPC a quarantined connection receives.
+        assert_eq!(calls.pending_count.load(Ordering::SeqCst), 0);
 
         tokio::time::timeout(Duration::from_secs(1), async {
             loop {
