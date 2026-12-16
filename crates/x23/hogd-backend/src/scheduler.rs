@@ -1,7 +1,7 @@
 //! Decode `SchedGateway` results: admission and processing outcomes, and
 //! the committed chain tip.
 
-use thruput_json_rpc_server::{RpcServerError, TipReading};
+use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::block::{ChainTip, consensus_value_hash};
 use thruput_node_rpc::{
     DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitOutcome, consensus::ConsensusValue,
@@ -113,19 +113,6 @@ pub fn chain_tip(service: &str, value: &ConsensusValue) -> Result<ChainTip, RpcS
         height: value.proposal_header.block_height,
         block_hash,
     })
-}
-
-/// Build a tip reading — the chain tip plus the network config committed
-/// with it — from a scheduler db tip.
-pub fn tip_reading(service: &str, db_tip: DbTip) -> Result<TipReading, RpcServerError> {
-    let DbTip {
-        value,
-        network_config,
-        ..
-    } = db_tip;
-    let block_timepoint = value.proposal_header.block_timepoint;
-    Ok(TipReading::new(chain_tip(service, &value)?, network_config)
-        .with_block_timepoint(block_timepoint))
 }
 
 /// Decode a `schedgateway_get_tip` result.
