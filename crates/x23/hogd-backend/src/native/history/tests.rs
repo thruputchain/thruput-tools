@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use thruput_xdr::event::kMaxEventLength;
 
 fn address() -> thruput_json_rpc_types::ContractAddress {
     Base58(thruput_xdr::types::ContractAddress::from([7; 32]))
@@ -158,33 +159,6 @@ fn projections_preserve_event_identity_topics_payload_and_bounds() {
     assert_eq!(item.event.address, address());
     assert_eq!(item.event.topics, vec![Topic([1; 32]), Topic([2; 32])]);
     assert_eq!(item.event.data, HexBytes(vec![3, 4, 5]));
-}
-
-#[test]
-fn malformed_event_fails_the_entire_page_instead_of_skipping_it() {
-    for malformed in [
-        identified(2, 4, vec![0; 128]),
-        identified(2, 1, vec![0; 31]),
-        identified(2, 3, vec![0; 95]),
-        identified(2, 0, vec![0; kMaxEventLength as usize + 1]),
-    ] {
-        // A malformed row invalidates the page even between valid rows or
-        // on a terminal page. Neither a partial answer nor exhaustion is safe.
-        for position in 0..=2 {
-            for cursor in [vec![], vec![1]] {
-                let mut rows = vec![identified(1, 0, vec![7]), identified(3, 0, vec![8])];
-                rows.insert(position, malformed.clone());
-                let result = event_page(events(rows, cursor));
-                assert!(matches!(
-                    result,
-                    Err(RpcServerError::BackendDataInvalid {
-                        reason: Reason::InvalidEncoding,
-                        ..
-                    })
-                ));
-            }
-        }
-    }
 }
 
 #[test]

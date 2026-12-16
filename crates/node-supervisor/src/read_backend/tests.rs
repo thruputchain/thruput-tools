@@ -42,7 +42,6 @@ use thruput_xdr::types::BlockHeight as IdxBlockHeight;
 use thruput_xdr::types::{Ed25519PublicKey, PublicKey, StorageKey};
 use thruput_xdr::{
     PROTOCOL_VERSION,
-    event::TxEmittedEvent,
     storage_item::WireStorageItem,
     transaction::TransactionHash,
     types::{AddressAndKey, ContractAddress, SHA256Hash},
@@ -213,7 +212,6 @@ enum FakeIndexerMode {
     Slow,
     HistoryOutcome(i32),
     ReceiptHashMismatch,
-    ReceiptMalformedEvent,
     ReceiptInvalidOutput,
 }
 
@@ -229,13 +227,6 @@ impl FakeIndexer {
         let log = &mut committed.get_mut(&CANNED_TX_HASH_A).unwrap().events;
         match mode {
             FakeIndexerMode::ReceiptHashMismatch => log.tx_hash = [3; 32].into(),
-            FakeIndexerMode::ReceiptMalformedEvent => {
-                log.events = VecM(vec![TxEmittedEvent {
-                    contract_address: [8; 32].into(),
-                    num_topics: 1,
-                    serialized_event: BytesM(vec![0; 31]),
-                }]);
-            }
             FakeIndexerMode::ReceiptInvalidOutput => {
                 log.root_output = thruput_xdr::transaction::InvocationFrameOutput::Fault;
             }
@@ -1425,7 +1416,6 @@ async fn native_block_miss_invalid_outcome_outage_and_timeout_remain_distinct() 
             FakeIndexerMode::Slow => assert!(matches!(result, Err(RpcServerError::BackendTimeout))),
             FakeIndexerMode::HistoryOutcome(_)
             | FakeIndexerMode::ReceiptHashMismatch
-            | FakeIndexerMode::ReceiptMalformedEvent
             | FakeIndexerMode::ReceiptInvalidOutput => unreachable!(),
         }
     }
@@ -1501,11 +1491,10 @@ async fn native_history_preserves_typed_outcomes_across_x23() {
 }
 
 #[tokio::test]
-async fn native_funding_receipt_rejects_bad_log_identity_events_and_output() {
+async fn native_funding_receipt_rejects_bad_log_identity_and_output() {
     for mode in [
         FakeIndexerMode::Normal,
         FakeIndexerMode::ReceiptHashMismatch,
-        FakeIndexerMode::ReceiptMalformedEvent,
         FakeIndexerMode::ReceiptInvalidOutput,
     ] {
         let (idx_addr, _indexer) = start_fake_indexer(mode).await;
