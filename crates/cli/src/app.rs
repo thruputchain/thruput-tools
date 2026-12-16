@@ -1216,7 +1216,7 @@ struct NodeArgs {
     #[arg(long, value_name = "FILE", conflicts_with_all = ["key", "initial_account_tokens"])]
     bootstrap_accounts: Option<PathBuf>,
     /// Explicit hog-devnode binary path
-    #[arg(long = "hog-devnode-binary", value_name = "PATH_TO_HOG_DEVNODE_BINARY")]
+    #[arg(long = "hog-devnode-binary", value_name = "PATH_TO_DEVNODE_BINARY")]
     hogd_dev_binary: Option<std::path::PathBuf>,
     /// Contract artifact directory passed to hog-devnode; may be repeated
     #[arg(long = "contract-artifacts-dir", value_name = "DIR")]
