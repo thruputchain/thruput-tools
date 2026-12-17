@@ -15,6 +15,6 @@ pub struct BlockClock {}
 impl BlockClock {
     /// The current block's timepoint, in Unix nanoseconds.
     pub fn now(&self) -> u64 {
-        block::get_block_timepoint().into_inner()
+        block::get_block_timepoint().as_unix_nanos()
     }
 }

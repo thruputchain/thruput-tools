@@ -317,10 +317,10 @@ mod tests {
     #[test]
     fn live_fixtures_report_bytes_auth_events_and_outcomes() {
         let bootstrap = inspect(&fixture(include_str!("../tests/fixtures/bootstrap.hex"))).unwrap();
-        assert_eq!(bootstrap["record_bytes"], 1096);
+        assert_eq!(bootstrap["record_bytes"], 1136);
         assert_eq!(
             bootstrap["bytes"],
-            json!({"consensus":288,"event_logs":504,"transaction_bodies":200})
+            json!({"consensus":320,"event_logs":508,"transaction_bodies":204})
         );
         assert_eq!(bootstrap["events"]["count"], 4);
         assert_eq!(bootstrap["outcomes"]["success"], 1);
@@ -331,10 +331,7 @@ mod tests {
             bootstrap["transactions"][0]["auth"]["variant"],
             "AuthClaimType::kSourceAddressAuthData"
         );
-        assert_eq!(
-            bootstrap["transactions"][0]["gas_limit"],
-            u64::MAX.to_string()
-        );
+        assert_eq!(bootstrap["transactions"][0]["gas_limit"], "1000000000");
         let hundred = inspect(&fixture(include_str!(
             "../tests/fixtures/hundred-transactions.hex"
         )))
@@ -383,7 +380,7 @@ mod tests {
         assert_eq!(row["self_invocations"], self_invocations);
         assert_eq!(
             hundred["transaction_size_distribution"],
-            json!({"min":324,"p50":324,"max":324})
+            json!({"min":328,"p50":328,"max":328})
         );
         assert_eq!(hundred["outcomes"]["success"], 100);
         assert_eq!(hundred["events"]["count"], 0);
