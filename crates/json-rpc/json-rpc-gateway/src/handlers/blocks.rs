@@ -46,7 +46,7 @@ pub async fn native_block_by_height(
             client
                 .get_block_by_height(&height)
                 .await
-                .map(|result| thruput_hogd_backend::native::block_lookup(&height, result))
+                .map(|result| thruput_hogd_backend::native::block_lookup(height, result))
         },
         Result::is_ok,
     )

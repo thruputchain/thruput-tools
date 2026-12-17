@@ -82,7 +82,7 @@ async fn tip_after(
         .await
         .ok()?
         .block_timepoint?;
-    shared_view::view_timepoint_refused(stated, &tip).then_some(tip)
+    shared_view::view_timepoint_refused(*stated, tip).then_some(tip)
 }
 
 async fn view_result_from_client(
@@ -153,8 +153,7 @@ pub async fn native_simulate_batch(
     let stated = shared_view::wall_clock_timepoint();
     let deadline = view_deadline(ctx, context)?;
     let remaining = || deadline.saturating_duration_since(Instant::now());
-    let mut query =
-        shared_view::view_batch_query(request, gas_limit, remaining(), limits, &stated)?;
+    let mut query = shared_view::view_batch_query(request, gas_limit, remaining(), limits, stated)?;
     let mut result = batch_result(&client, &ctx.metrics, &query, deadline).await?;
     if matches!(
         result,
@@ -162,7 +161,7 @@ pub async fn native_simulate_batch(
             if outcome == ViewGatewayBatchOutcome::ViewGatewayBatchInvalidRequest
     ) && let Some(tip) = tip_after(ctx, context, &stated).await
     {
-        shared_view::restate_view_batch(&mut query, &tip, remaining())?;
+        shared_view::restate_view_batch(&mut query, tip, remaining())?;
         result = batch_result(&client, &ctx.metrics, &query, deadline).await?;
     }
     thruput_hogd_backend::native::simulations(&query, result)

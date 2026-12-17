@@ -155,7 +155,7 @@ impl ManifestFlags {
     }
 
     /// Append the enabled flags to a cargo command.
-    pub fn apply_to_command(&self, command: &mut Command) {
+    pub fn apply_to_command(self, command: &mut Command) {
         if self.locked {
             command.arg("--locked");
         }

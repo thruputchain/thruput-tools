@@ -30,7 +30,7 @@ fn canonical_metadata_retains_all_committed_fields() {
     value.upgrades = xdr_common::VecM(vec![xdr_common::BytesM(vec![0x12, 0xab])]);
     let expected = block::BlockInfo::try_from(value.clone()).unwrap();
     let response = block_lookup(
-        &99.into(),
+        99.into(),
         BlockLookupResult::BlockFound {
             value: value.clone(),
         },
@@ -66,7 +66,7 @@ fn only_authoritative_misses_are_null() {
     for height in [0, 100] {
         assert!(
             block_lookup(
-                &height.into(),
+                height.into(),
                 BlockLookupResult::Default {
                     outcome: xdrs::XDRDiscriminant::from_discriminant(
                         BlockLookupOutcome::BlockNotFound.0
@@ -79,7 +79,7 @@ fn only_authoritative_misses_are_null() {
     }
     assert!(matches!(
         block_lookup(
-            &99.into(),
+            99.into(),
             BlockLookupResult::Default {
                 outcome: xdrs::XDRDiscriminant::from_discriminant(999)
             }
@@ -92,7 +92,7 @@ fn only_authoritative_misses_are_null() {
     for height in [-1, 0, 98] {
         assert!(matches!(
             block_lookup(
-                &height.into(),
+                height.into(),
                 BlockLookupResult::BlockFound { value: value() }
             ),
             Err(RpcServerError::BackendDataInvalid {
@@ -108,7 +108,7 @@ fn matched_genesis_metadata_is_invalid_even_when_the_height_agrees() {
     let mut value = value();
     value.proposal_header.block_height = 0.into();
     assert!(matches!(
-        block_lookup(&0.into(), BlockLookupResult::BlockFound { value }),
+        block_lookup(0.into(), BlockLookupResult::BlockFound { value }),
         Err(RpcServerError::BackendDataInvalid {
             reason: BackendDataInvalidReason::InconsistentResult,
             ..
@@ -130,7 +130,7 @@ fn unencodable_committed_metadata_is_an_encoding_error() {
     // An upgrade above the 128-byte XDR limit cannot be re-encoded for hashing.
     value.upgrades = xdr_common::VecM(vec![xdr_common::BytesM(vec![0; 129])]);
     assert!(matches!(
-        block_lookup(&99.into(), BlockLookupResult::BlockFound { value }),
+        block_lookup(99.into(), BlockLookupResult::BlockFound { value }),
         Err(RpcServerError::BackendDataInvalid {
             reason: BackendDataInvalidReason::InvalidEncoding,
             ..

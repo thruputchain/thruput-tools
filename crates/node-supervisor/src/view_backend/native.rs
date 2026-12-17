@@ -74,7 +74,7 @@ impl NativeSimulationPlane for HogdDevViewBackend {
         let (query, result) = within_request_deadline(context, async {
             let (stated, parent_height) = Self::view_time(clock, scheduler.as_ref()).await;
             let mut query =
-                shared_view::view_batch_query(request, gas_limit, remaining()?, limits, &stated)?;
+                shared_view::view_batch_query(request, gas_limit, remaining()?, limits, stated)?;
             let result = view_batch(client, &query).await?;
             let refused = matches!(
                 result,
@@ -89,7 +89,7 @@ impl NativeSimulationPlane for HogdDevViewBackend {
             else {
                 return Ok((query, result));
             };
-            shared_view::restate_view_batch(&mut query, &rerun.timepoint, remaining()?)?;
+            shared_view::restate_view_batch(&mut query, rerun.timepoint, remaining()?)?;
             let result = view_batch(client, &query).await?;
             check_rerun(batch_snapshot_height(&result), rerun.parent_height)?;
             Ok((query, result))

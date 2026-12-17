@@ -1419,7 +1419,7 @@ impl KeysCommand {
         let (cmd, print) = (ctx.cmd_name, &ctx.print);
         match self {
             Self::Generate { name, scheme, fund } => {
-                crate::keys::generate(&name, scheme, fund, cmd, print)
+                crate::keys::generate(name.as_deref(), scheme, fund, cmd, print)
             }
             Self::Import { name } => crate::keys::import(&name, cmd, print),
             Self::Ls => crate::keys::list(cmd, print),

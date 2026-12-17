@@ -257,7 +257,7 @@ impl thruput_json_rpc_server::native::read::NativeBlockPlane for HogdDevReadBack
                 .map_err(|error| {
                     RpcServerError::BackendUnavailable(format!("hogd-dev indexer: {error}"))
                 })?;
-            decode::block_lookup(&height, result)
+            decode::block_lookup(height, result)
         })
         .await
     }
