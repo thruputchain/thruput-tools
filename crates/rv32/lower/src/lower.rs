@@ -158,11 +158,11 @@ impl Default for LowerOptions {
 /// Parse, validate, and lower an rv32im contract ELF into a v7 artifact with
 /// the protocol-default data address space.
 pub fn lower(elf_bytes: &[u8]) -> Result<Lowered> {
-    lower_with(elf_bytes, &LowerOptions::default())
+    lower_with(elf_bytes, LowerOptions::default())
 }
 
 /// [`lower`] with an explicit data address space.
-pub fn lower_with(elf_bytes: &[u8], options: &LowerOptions) -> Result<Lowered> {
+pub fn lower_with(elf_bytes: &[u8], options: LowerOptions) -> Result<Lowered> {
     if options.memory_bytes == 0 {
         return Err(invalid("memory_bytes must be nonzero"));
     }
@@ -174,7 +174,7 @@ pub fn lower_with(elf_bytes: &[u8], options: &LowerOptions) -> Result<Lowered> {
     }
     let sections = elf::parse_elf(elf_bytes)?;
     let (code, initial_memory, initial_memory_start) =
-        validate_sections(elf_bytes, &sections, *options)?;
+        validate_sections(elf_bytes, &sections, options)?;
     let syscall_api = syscall_api_version(elf_bytes, &sections)?;
     let mut warnings = check_interface_table(elf_bytes, &sections)?;
     // Not a refusal: the lowerer does not know the target chain, and a chain

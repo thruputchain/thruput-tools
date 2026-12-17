@@ -185,6 +185,7 @@ pub mod option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serialize a present integer as a string and an absent value as null.
+    #[expect(clippy::ref_option, reason = "the signature serde's `with` calls")]
     pub fn serialize<T: DecimalInteger, S: Serializer>(
         value: &Option<T>,
         serializer: S,

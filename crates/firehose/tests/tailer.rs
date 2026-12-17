@@ -40,7 +40,7 @@ fn discovery_verifies_only_the_tip_and_empty_has_startup_grace() {
     let dir = tempfile::tempdir().unwrap();
     let absent = dir.path().join("absent");
     let metrics = Metrics::new().unwrap();
-    let tailer = Tailer::new(absent.clone()).unwrap();
+    let tailer = Tailer::new(absent.clone());
     tailer.update_health(&metrics, Duration::from_mins(1));
     assert_eq!(tailer.tip(), -1);
     assert!(metrics.is_healthy());
@@ -65,14 +65,14 @@ fn discovery_verifies_only_the_tip_and_empty_has_startup_grace() {
         xdrs::txs::encode(&tip).unwrap(),
     )
     .unwrap();
-    assert_eq!(Tailer::new(dir.path().to_owned()).unwrap().tip(), 10);
+    assert_eq!(Tailer::new(dir.path().to_owned()).tip(), 10);
     assert!(!dir.path().join("LOCK").exists());
 }
 
 #[tokio::test]
 async fn empty_archive_publishes_first_nonzero_record_to_tip_subscriber() {
     let dir = tempfile::tempdir().unwrap();
-    let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+    let mut tailer = Tailer::new(dir.path().to_owned());
     let hub = Hub::new(dir.path().to_owned(), tailer.tip(), config());
     let (address, server) = hub.serve().await.unwrap();
     let client = WsClientBuilder::default()
@@ -123,7 +123,7 @@ async fn writer_stops_and_returns_without_disconnect_gap_or_duplicate() {
     let mut writer = Store::open(dir.path()).unwrap();
     let first = fixture();
     writer.append(&first).unwrap();
-    let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+    let mut tailer = Tailer::new(dir.path().to_owned());
     let hub = Hub::new(dir.path().to_owned(), tailer.tip(), config());
     let (address, server) = hub.serve().await.unwrap();
     let client = WsClientBuilder::default()
@@ -205,7 +205,7 @@ async fn stale_tip_survives_reader_restart_and_new_records_restore_health() {
         .unwrap()
         .set_modified(SystemTime::now() - Duration::from_mins(2))
         .unwrap();
-    let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+    let mut tailer = Tailer::new(dir.path().to_owned());
     let metrics = Metrics::new().unwrap();
     tailer.update_health(&metrics, Duration::from_mins(1));
     assert!(!metrics.is_healthy());
@@ -228,7 +228,7 @@ async fn corrupt_or_misnamed_records_never_advance_the_tip() {
     let dir = tempfile::tempdir().unwrap();
     let mut writer = Store::open(dir.path()).unwrap();
     writer.append(&fixture()).unwrap();
-    let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+    let mut tailer = Tailer::new(dir.path().to_owned());
     let hub = Hub::new(dir.path().to_owned(), tailer.tip(), config());
     let path = dir.path().join(format!("{:020}.xdr", 2));
     let mut corrupt = next(&fixture());
@@ -255,7 +255,7 @@ async fn invalid_startup_tip_is_unhealthy_and_retried_without_reading_history() 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(format!("{:020}.xdr", 1));
         fs::write(&path, bytes).unwrap();
-        let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+        let mut tailer = Tailer::new(dir.path().to_owned());
         let metrics = Metrics::new().unwrap();
         tailer.update_health(&metrics, Duration::from_mins(1));
         assert_eq!(tailer.tip(), -1);
@@ -294,7 +294,7 @@ async fn pruned_archive_restarts_serves_retained_history_and_tails_new_blocks() 
         .unwrap();
     drop(store);
     let mut store = Store::open(dir.path()).unwrap();
-    let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+    let mut tailer = Tailer::new(dir.path().to_owned());
     let hub = Hub::new(dir.path().to_owned(), tailer.tip(), config());
     let (address, server) = hub.serve().await.unwrap();
     let client = WsClientBuilder::default()
