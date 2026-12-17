@@ -76,7 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
     config.subscriptions.validate(config.listen)?;
-    let tailer = Tailer::new(config.store.clone())?;
+    let tailer = Tailer::new(config.store.clone());
     let metrics = Metrics::new()?;
     let stale = Duration::from_secs(config.tip_stale_seconds);
     tailer.update_health(&metrics, stale);

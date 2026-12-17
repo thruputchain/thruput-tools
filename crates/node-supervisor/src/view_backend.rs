@@ -161,7 +161,7 @@ impl HogdDevViewBackend {
             };
         };
         let explained = match stale {
-            StaleView::Refused => shared_view::view_timepoint_refused(stated, &tip),
+            StaleView::Refused => shared_view::view_timepoint_refused(*stated, tip),
             StaleView::NewerSnapshot => next.timepoint != *stated,
         };
         Ok(explained.then_some(next))

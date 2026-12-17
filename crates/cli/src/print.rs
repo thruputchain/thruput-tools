@@ -71,7 +71,7 @@ impl Print {
     }
 
     /// Write plain data without terminal formatting or an added newline.
-    pub fn raw(&self, content: &str) -> io::Result<()> {
+    pub fn raw(content: &str) -> io::Result<()> {
         io::stdout().lock().write_all(content.as_bytes())
     }
 

@@ -244,7 +244,7 @@ fn handle_key_step(
     {
         // The enclosing init result owns JSON output, not the nested command.
         crate::keys::generate(
-            &None,
+            None,
             crate::keys::KeyScheme::Ed25519,
             false,
             "keys.generate",

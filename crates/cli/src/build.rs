@@ -504,7 +504,7 @@ pub fn build_rv32_project(
     let elf_bytes = fs::read(&elf)?;
     let mut lowered = thruput_rv32_lower::lower_with(
         &elf_bytes,
-        &thruput_rv32_lower::LowerOptions {
+        thruput_rv32_lower::LowerOptions {
             memory_bytes: layout.memory_bytes(),
         },
     )?;
