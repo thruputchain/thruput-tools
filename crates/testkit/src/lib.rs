@@ -114,7 +114,7 @@
 //! // Thirty days pass; an empty block makes the new time visible to views.
 //! ctx.network().increase_time(Duration::from_hours(30 * 24)).await?;
 //! let block = ctx.network().produce_block().await?;
-//! println!("block {} at {}", block.height, *block.timepoint);
+//! println!("block {} at {}", block.height, block.timepoint.as_unix_nanos());
 //! # Ok(())
 //! # }
 //! ```

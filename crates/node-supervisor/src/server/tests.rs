@@ -283,7 +283,7 @@ async fn start_serves_json_rpc_with_scheduler_chain_backend() {
     );
     assert_eq!(
         serde_json::to_value(tip.block_hash).expect("bug: block hash should serialize"),
-        "FvN1DEcHpc6BajohimyAcBfotkjD77YRCCZQgXww1mQu"
+        "Ac1aCDMzWKRSLAtS2FMFjQNGWBLGSSJs9aw8BPToGq8A"
     );
     let chain_config = client
         .request::<out::ChainConfig, _>("getChainConfig", NamedParams(serde_json::json!({})))
