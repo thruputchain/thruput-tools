@@ -41,7 +41,7 @@ async fn call(client: &HttpClient, method: &str, params: Value) -> Result<Value,
 }
 
 async fn committed_timepoint(client: &HttpClient, height: u64) -> u64 {
-    let height = BlockHeight::from(i64::try_from(height).unwrap());
+    let height = BlockHeight::from_blocks(i64::try_from(height).unwrap());
     // The indexer can trail the commit by a moment.
     let block = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -62,7 +62,7 @@ async fn committed_timepoint(client: &HttpClient, height: u64) -> u64 {
     })
     .await
     .expect("the indexer should serve the produced block");
-    *block.block_timepoint
+    block.block_timepoint.as_unix_nanos()
 }
 
 #[tokio::test]
@@ -202,7 +202,7 @@ async fn transaction_waits_for_a_requested_block(node: &NodeSupervisorHandle, cl
     .await
     .expect("the funding transaction should land in the requested block");
     assert_eq!(
-        u64::try_from(*receipt.block_height).unwrap(),
+        u64::try_from(receipt.block_height.as_blocks()).unwrap(),
         decimal(&block["blockHeight"])
     );
 }
@@ -310,7 +310,7 @@ async fn fund_and_wait(node: &NodeSupervisorHandle, client: &HttpClient) -> u64 
     })
     .await
     .expect("instant mode should mine the transaction");
-    u64::try_from(*receipt.block_height).unwrap()
+    u64::try_from(receipt.block_height.as_blocks()).unwrap()
 }
 
 #[tokio::test]

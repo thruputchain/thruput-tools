@@ -293,7 +293,7 @@ async fn prepare_inner(
                 })).expect("bug: receipt shape serializes"));
                 records.push(ConfirmedRecord {
                     hash: *hash,
-                    height: height.into_inner(),
+                    height: height.as_blocks(),
                 });
                 break;
             }

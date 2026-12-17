@@ -73,7 +73,7 @@ fn prepared() -> PreparedCall {
 fn receipt(prepared: &PreparedCall, execution: ReceiptExecution) -> TransactionReceipt {
     TransactionReceipt {
         transaction_hash: prepared.signed.tx_hash(),
-        block_height: BlockHeight::from(9_007_199_254_740_993),
+        block_height: BlockHeight::from_blocks(9_007_199_254_740_993),
         execution,
         events: vec![EmittedEvent {
             address: ContractAddress::from(XdrAddress::from([3; 32])),
@@ -434,11 +434,11 @@ fn poll_error_preserves_sticky_commitment_and_original_lookup_error() {
             commitment: Some(KnownCommitment {
                 network_hash: NetworkHash::from(network().into_inner()),
                 transaction_hash: hash,
-                block_height: 42.into(),
+                block_height: BlockHeight::from_blocks(42),
             }),
             last_status: Some(
                 thruput_json_rpc_types::responses::TransactionStatus::Committed {
-                    block_height: 42.into(),
+                    block_height: BlockHeight::from_blocks(42),
                 },
             ),
             last_lookup_error: Some(source),

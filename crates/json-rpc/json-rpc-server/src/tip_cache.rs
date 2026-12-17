@@ -30,7 +30,7 @@ impl TipState {
             }
         };
         Self {
-            height: *reading.tip.height,
+            height: reading.tip.height.as_blocks(),
             params,
         }
     }
@@ -251,13 +251,14 @@ mod tests {
     use thruput_json_rpc_types::base58::Base58;
     use thruput_json_rpc_types::block::ChainTip;
     use thruput_xdr::network_config::{NetworkConfig, NetworkConfigV0};
+    use thruput_xdr::types::BlockHeight;
     use xdr_common::VecM;
 
     /// A reading whose network config states no parameters.
     fn tip_reading(height: i64) -> TipReading {
         TipReading::new(
             ChainTip {
-                height: height.into(),
+                height: BlockHeight::from_blocks(height),
                 block_hash: Base58(thruput_xdr::types::SHA256Hash::from([0u8; 32])),
             },
             NetworkConfig::_0 {

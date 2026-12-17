@@ -13,8 +13,9 @@ pub struct BlockClock {}
 
 #[contract]
 impl BlockClock {
-    /// The current block's timepoint, in Unix nanoseconds.
-    pub fn now(&self) -> u64 {
-        block::get_block_timepoint().into_inner()
+    /// The current block's timepoint. It encodes as a `u64` of Unix
+    /// nanoseconds.
+    pub fn now(&self) -> TimePoint {
+        block::get_block_timepoint()
     }
 }

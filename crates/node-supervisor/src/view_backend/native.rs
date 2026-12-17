@@ -121,14 +121,14 @@ async fn view_batch(
 
 fn snapshot_height(result: &ViewGatewayResult) -> Option<i64> {
     match result {
-        ViewGatewayResult::ViewGatewayOk { payload } => Some(*payload.height),
+        ViewGatewayResult::ViewGatewayOk { payload } => Some(payload.height.as_blocks()),
         _ => None,
     }
 }
 
 fn batch_snapshot_height(result: &ViewGatewayBatchResult) -> Option<i64> {
     match result {
-        ViewGatewayBatchResult::ViewGatewayBatchOk { payload } => Some(*payload.height),
+        ViewGatewayBatchResult::ViewGatewayBatchOk { payload } => Some(payload.height.as_blocks()),
         _ => None,
     }
 }

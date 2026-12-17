@@ -132,7 +132,7 @@ async fn run_non_conflicting_manual_calls(scenario: &Scenario, addresses: [Contr
         alice_height.store(block.height, Ordering::Release);
         alice_barrier.wait().await;
         let receipt = call.await_receipt().await?;
-        assert_eq!(*receipt.block_height, block.height);
+        assert_eq!(receipt.block_height.as_blocks(), block.height);
         assert!(matches!(receipt.execution, ReceiptExecution::Return { .. }));
         assert_eq!(read_counter(&ctx, alice_address, ctx.address()).await?, 1);
         Ok(())
@@ -150,7 +150,7 @@ async fn run_non_conflicting_manual_calls(scenario: &Scenario, addresses: [Contr
         bob_barrier.wait().await;
         let height = bob_height.load(Ordering::Acquire);
         let receipt = call.await_receipt().await?;
-        assert_eq!(*receipt.block_height, height);
+        assert_eq!(receipt.block_height.as_blocks(), height);
         assert!(matches!(receipt.execution, ReceiptExecution::Return { .. }));
         assert_eq!(read_counter(&ctx, bob_address, ctx.address()).await?, 1);
         Ok(())
@@ -325,7 +325,7 @@ async fn later_run_does_not_recover_an_earlier_runs_pending_registration() {
             let registration_block = ctx.network().produce_block().await?;
             let registration_receipt = ctx.network().await_receipt(registration_hash).await?;
             assert_eq!(
-                *registration_receipt.block_height,
+                registration_receipt.block_height.as_blocks(),
                 registration_block.height
             );
 
@@ -340,7 +340,10 @@ async fn later_run_does_not_recover_an_earlier_runs_pending_registration() {
             deployment.await_pending().await?;
             let deployment_block = ctx.network().produce_block().await?;
             let deployed = deployment.await_receipt().await?;
-            assert_eq!(*deployed.receipt.block_height, deployment_block.height);
+            assert_eq!(
+                deployed.receipt.block_height.as_blocks(),
+                deployment_block.height
+            );
             assert!(!deployed.registered);
             Ok(())
         })])
@@ -383,7 +386,10 @@ async fn manual_block_production_stages_deploys_and_calls() {
 
             let registration_block = ctx.network().produce_block().await?;
             let registered = registration.await_receipt().await?;
-            assert_eq!(*registered.receipt.block_height, registration_block.height);
+            assert_eq!(
+                registered.receipt.block_height.as_blocks(),
+                registration_block.height
+            );
             assert!(registered.registered);
             deployment_addresses
                 .lock()
@@ -395,14 +401,17 @@ async fn manual_block_production_stages_deploys_and_calls() {
                 .await?;
             second.await_pending().await?;
             assert_eq!(
-                *ctx.network().chain_tip().await?.block_height,
+                (ctx.network().chain_tip().await?.block_height).as_blocks(),
                 registration_block.height,
                 "staged deployment must remain pending"
             );
 
             let deployment_block = ctx.network().produce_block().await?;
             let second = second.await_receipt().await?;
-            assert_eq!(*second.receipt.block_height, deployment_block.height);
+            assert_eq!(
+                second.receipt.block_height.as_blocks(),
+                deployment_block.height
+            );
             deployment_addresses
                 .lock()
                 .expect("address mutex is not poisoned")

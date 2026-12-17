@@ -62,7 +62,7 @@ pub fn dummy_signed_transaction() -> SignedTransaction {
                 calldata: BytesM(vec![]),
             },
             uniquifier: Uniquifier {
-                block_expiry_height: BlockHeight::from(0i64),
+                block_expiry_height: BlockHeight::from_blocks(0i64),
                 nonce: 0,
             },
             contracts_to_deploy: VecM(vec![]),
@@ -101,7 +101,7 @@ pub fn committed_set() -> CommittedSet {
     .into_iter()
     .map(|(hash, height, gas_consumed)| {
         let info = TxInfo {
-            height: BlockHeight::from(height),
+            height: BlockHeight::from_blocks(height),
             tx: dummy_proposed_transaction(),
             events: TxEventLog {
                 tx_hash: SHA256Hash::from(hash),
@@ -124,7 +124,7 @@ pub fn committed_set() -> CommittedSet {
 pub fn event_pages() -> EventPages {
     let event = |tx_hash, block_height, sequence_number, contract| IdentifiedEvent {
         tx_hash: SHA256Hash::from(tx_hash),
-        block_height: BlockHeight::from(block_height),
+        block_height: BlockHeight::from_blocks(block_height),
         sequence_number,
         emitted_event: TxEmittedEvent {
             contract_address: ContractAddress::from(contract),

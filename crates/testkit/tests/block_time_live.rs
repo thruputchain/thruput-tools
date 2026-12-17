@@ -41,19 +41,21 @@ async fn block_time_controls_on_a_real_node() {
     let empty = network.produce_block().await.unwrap();
     let target = wall_clock_nanos() + 3 * DAY;
     let pinned = network
-        .produce_block_at(TimePoint::new(target))
+        .produce_block_at(TimePoint::from_unix_nanos(target))
         .await
         .unwrap();
     assert_eq!(pinned.height, empty.height + 1);
-    assert_eq!(*pinned.timepoint, target);
+    assert_eq!(pinned.timepoint.as_unix_nanos(), target);
 
     // Later blocks continue from the pinned time.
     let next = network.produce_block().await.unwrap();
-    assert!(*next.timepoint >= target && *next.timepoint < target + DAY);
+    assert!(
+        next.timepoint.as_unix_nanos() >= target && next.timepoint.as_unix_nanos() < target + DAY
+    );
 
     // Blocks never move backward.
     let error = network
-        .produce_block_at(TimePoint::new(target))
+        .produce_block_at(TimePoint::from_unix_nanos(target))
         .await
         .unwrap_err();
     assert!(
@@ -72,46 +74,49 @@ async fn block_time_controls_on_a_real_node() {
         .increase_time(Duration::from_hours(24))
         .await
         .unwrap();
-    assert!(*preview >= *next.timepoint + DAY);
-    let exact = *preview + DAY;
+    assert!(preview.as_unix_nanos() >= next.timepoint.as_unix_nanos() + DAY);
+    let exact = preview.as_unix_nanos() + DAY;
     let set = network
-        .set_next_block_timepoint(TimePoint::new(exact))
+        .set_next_block_timepoint(TimePoint::from_unix_nanos(exact))
         .await
         .unwrap();
-    assert_eq!(*set, exact);
+    assert_eq!(set.as_unix_nanos(), exact);
     let blocks = network
         .produce_blocks(3, Some(Duration::from_secs(12)))
         .await
         .unwrap();
-    assert_eq!(*blocks[0].timepoint, exact);
+    assert_eq!((blocks[0].timepoint).as_unix_nanos(), exact);
     for pair in blocks.windows(2) {
         assert_eq!(pair[1].height, pair[0].height + 1);
-        assert_eq!(*pair[1].timepoint - *pair[0].timepoint, 12_000_000_000);
+        assert_eq!(
+            (pair[1].timepoint).as_unix_nanos() - (pair[0].timepoint).as_unix_nanos(),
+            12_000_000_000
+        );
     }
 
     // A zero step freezes the clock; a one-second step spaces blocks exactly.
-    let tick = *blocks[2].timepoint + DAY;
+    let tick = (blocks[2].timepoint).as_unix_nanos() + DAY;
     network
-        .produce_block_at(TimePoint::new(tick))
+        .produce_block_at(TimePoint::from_unix_nanos(tick))
         .await
         .unwrap();
     let frozen = network
         .set_block_time_step(Some(Duration::ZERO))
         .await
         .unwrap();
-    assert_eq!(*frozen, tick);
+    assert_eq!(frozen.as_unix_nanos(), tick);
     for block in network.produce_blocks(3, None).await.unwrap() {
-        assert_eq!(*block.timepoint, tick);
+        assert_eq!(block.timepoint.as_unix_nanos(), tick);
     }
     network
         .set_block_time_step(Some(Duration::from_secs(1)))
         .await
         .unwrap();
     let stepped = network.produce_blocks(2, None).await.unwrap();
-    assert_eq!(*stepped[0].timepoint, tick + 1_000_000_000);
-    assert_eq!(*stepped[1].timepoint, tick + 2_000_000_000);
+    assert_eq!((stepped[0].timepoint).as_unix_nanos(), tick + 1_000_000_000);
+    assert_eq!((stepped[1].timepoint).as_unix_nanos(), tick + 2_000_000_000);
     let resumed = network.set_block_time_step(None).await.unwrap();
-    assert!((tick + 2_000_000_000..tick + DAY).contains(&*resumed));
+    assert!((tick + 2_000_000_000..tick + DAY).contains(&resumed.as_unix_nanos()));
 
     // Switching modes reports the active settings.
     let status = network

@@ -50,9 +50,9 @@ async fn view_now(ctx: &AgentContext, contract: ContractAddress, height: i64) ->
     let now = entrypoint_id(INTERFACE, VERSION, "now");
     let response = ctx.network().view_call(contract, now, &[], None).await?;
     assert!(
-        *response.state_block_height >= height,
+        response.state_block_height.as_blocks() >= height,
         "a read after block {height} ran on state {}",
-        *response.state_block_height
+        response.state_block_height.as_blocks()
     );
     let InvocationOutput::Return { return_data } = response.output else {
         panic!("now() did not return a value: {:?}", response.output);
@@ -97,9 +97,9 @@ async fn a_view_reads_the_block_time_after_a_jump() {
             let target = wall_clock_nanos() + 3 * DAY;
             let pinned = ctx
                 .network()
-                .produce_block_at(TimePoint::new(target))
+                .produce_block_at(TimePoint::from_unix_nanos(target))
                 .await?;
-            assert_eq!(*pinned.timepoint, target);
+            assert_eq!(pinned.timepoint.as_unix_nanos(), target);
             assert_eq!(view_now(&ctx, contract, pinned.height).await?, target);
 
             // Thirty more days: a view sees them at once, before any block,
@@ -109,13 +109,13 @@ async fn a_view_reads_the_block_time_after_a_jump() {
                 .network()
                 .increase_time(Duration::from_hours(30 * 24))
                 .await?;
-            assert_eq!(*next, thirty_days_later);
+            assert_eq!(next.as_unix_nanos(), thirty_days_later);
             assert_eq!(
                 view_now(&ctx, contract, pinned.height).await?,
                 thirty_days_later
             );
             let later = ctx.network().produce_block().await?;
-            assert_eq!(*later.timepoint, thirty_days_later);
+            assert_eq!(later.timepoint.as_unix_nanos(), thirty_days_later);
             assert_eq!(
                 view_now(&ctx, contract, later.height).await?,
                 thirty_days_later

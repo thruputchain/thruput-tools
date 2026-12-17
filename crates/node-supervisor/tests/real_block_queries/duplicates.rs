@@ -58,7 +58,7 @@ async fn transfer(
         target_calldata: &calldata,
         target_gas_limit: GAS,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 1,
     })?;
     let hash = TxHash(Base58(transaction_hash(&tx)?));
@@ -136,15 +136,16 @@ async fn status(rpc: &HttpClient, hash: TxHash) -> Result<output::TransactionSta
 }
 
 async fn produce(fixture: &Fixture) -> Result<BlockHeight> {
-    Ok(fixture
-        .node
-        .as_ref()
-        .unwrap()
-        .block_producer()
-        .produce_block()
-        .await?
-        .height
-        .into())
+    Ok(BlockHeight::from_blocks(
+        fixture
+            .node
+            .as_ref()
+            .unwrap()
+            .block_producer()
+            .produce_block()
+            .await?
+            .height,
+    ))
 }
 
 async fn wait_receipt(rpc: &HttpClient, hash: TxHash) -> Result<output::TransactionReceipt> {
@@ -297,12 +298,12 @@ async fn history(
         "history has not indexed the replay blocks",
     )?;
     event_history(rpc, transfer, expected, latest).await?;
-    for height in *expected.block_height..=**latest {
+    for height in expected.block_height.as_blocks()..=latest.as_blocks() {
         let page = rpc
             .request::<output::BlockTransactionPage, _>(
                 "getTransactionsByBlock",
                 NamedParams(input::BlockPageRequest {
-                    block_height: height.into(),
+                    block_height: BlockHeight::from_blocks(height),
                     start: Some(input::BlockStart {
                         order: IterationOrder::Ascending,
                     }),
@@ -311,7 +312,7 @@ async fn history(
                 }),
             )
             .await?;
-        let expected_count = usize::from(height == *expected.block_height);
+        let expected_count = usize::from(height == expected.block_height.as_blocks());
         require(
             page.transactions.len() == expected_count && page.next_cursor.is_none(),
             "replay appeared in an additional committed block",
@@ -415,7 +416,7 @@ async fn exercise_case(
 ) -> Result {
     let rpc = clients[submitter];
     let tx = transfer(fixture, rpc, sender, recipient).await?;
-    let before = balance(rpc, recipient, &BlockHeight::from(0)).await?;
+    let before = balance(rpc, recipient, &BlockHeight::from_blocks(0)).await?;
     let sender_before = balance(rpc, tx.sender, &before.state_block_height).await?;
     let expected_sender_balance = expected_sender_balance(rpc, sender_before.raw_balance).await?;
     require(
@@ -509,7 +510,7 @@ async fn exercise_case(
             "gateway HTTP"
         },
         tx.hash,
-        *original.block_height
+        original.block_height.as_blocks()
     );
     Ok(())
 }

@@ -18,6 +18,7 @@ use thruput_signing::{
     transaction_hash,
 };
 use thruput_testkit::{Agent, NetworkConfig, Scenario, TestkitError};
+use thruput_xdr::types::BlockHeight;
 
 mod common;
 use common::serve_manifest_network_info;
@@ -195,7 +196,7 @@ async fn evidence_only_attempt_can_be_reconciled_by_explicit_raw_submission() {
 fn successful_receipt(tx_hash: TxHash) -> TransactionReceipt {
     TransactionReceipt {
         transaction_hash: tx_hash,
-        block_height: 3.into(),
+        block_height: BlockHeight::from_blocks(3),
         execution: ReceiptExecution::Return {
             return_data: HexBytes(vec![]),
         },

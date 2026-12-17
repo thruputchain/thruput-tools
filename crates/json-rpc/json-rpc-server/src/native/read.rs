@@ -165,14 +165,14 @@ pub(super) fn rpc_error(error: &RpcServerError) -> ErrorObjectOwned {
             },
         ),
         RpcServerError::ViewHeightUnavailable(value)
-            if *value.observed == -1 && *value.requested >= 0 =>
+            if value.observed.as_blocks() == -1 && value.requested.as_blocks() >= 0 =>
         {
             return rpc_error(&RpcServerError::BackendUnavailable(
                 "no committed snapshot".into(),
             ));
         }
         RpcServerError::ViewHeightUnavailable(value)
-            if *value.observed >= 0 && value.observed < value.requested =>
+            if value.observed.as_blocks() >= 0 && value.observed < value.requested =>
         {
             (
                 codes::STATE_HEIGHT_UNAVAILABLE,

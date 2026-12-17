@@ -100,6 +100,9 @@ impl TryFrom<ConsensusValue> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            // Not part of the public block projection; the block hash above
+            // still commits to it through the whole consensus value.
+            outbound_hash: _,
         } = proposal_header;
         ensure_base_extension("ProposalHeader.ext", ext)?;
 

@@ -316,7 +316,7 @@ impl Network {
             });
         }
         if let Some(receipt) = &receipt {
-            self.observe_height(*receipt.block_height);
+            self.observe_height(receipt.block_height.as_blocks());
         }
         if receipt
             .as_ref()
@@ -358,7 +358,7 @@ impl Network {
         .map_err(|source| TestkitError::ReceiptWait {
             source: Box::new(source),
         })?;
-        self.observe_height(*receipt.block_height);
+        self.observe_height(receipt.block_height.as_blocks());
         self.inner.local_funding.lock().await.retain(|_, attempt| {
             !attempt
                 .admitted
@@ -565,7 +565,7 @@ impl Network {
     /// committed height this handle has seen, if any.
     fn read_floor(&self) -> Option<BlockHeight> {
         let height = self.inner.observed_height.load(Ordering::Acquire);
-        (height > 0).then_some(BlockHeight::from(height))
+        (height > 0).then_some(BlockHeight::from_blocks(height))
     }
 
     /// Read one latest-committed storage item at `address`/`key`.
@@ -596,13 +596,14 @@ impl Network {
         .await;
         let storage = known(result, METHOD)?;
         if let Some(floor) = floor
-            && *storage.state_block_height < *floor
+            && storage.state_block_height.as_blocks() < floor.as_blocks()
         {
             return Err(TestkitError::rpc(
                 METHOD,
                 format!(
                     "state at block {} is below block {} this handle has seen",
-                    *storage.state_block_height, *floor
+                    storage.state_block_height.as_blocks(),
+                    floor.as_blocks()
                 ),
             ));
         }
@@ -794,7 +795,7 @@ pub struct ProducedBlock {
 impl From<thruput_json_rpc_types::responses::ProducedBlock> for ProducedBlock {
     fn from(block: thruput_json_rpc_types::responses::ProducedBlock) -> Self {
         Self {
-            height: *block.block_height,
+            height: block.block_height.as_blocks(),
             timepoint: block.block_timepoint,
         }
     }
@@ -869,7 +870,7 @@ fn storage_below_floor<E>(
 ) -> bool {
     matches!(
         result,
-        Ok(DecodedResponse::Known(storage)) if *storage.state_block_height < *floor
+        Ok(DecodedResponse::Known(storage)) if storage.state_block_height.as_blocks() < floor.as_blocks()
     )
 }
 
@@ -966,6 +967,7 @@ fn classify_pending_status(status: &TransactionStatus) -> PendingStatusClassific
 mod tests {
     use thruput_json_rpc_types::responses::TransactionStatus;
     use thruput_node_supervisor::BlockDriverMode;
+    use thruput_xdr::types::BlockHeight;
 
     use super::{
         LocalNetworkConfig, Network, PendingStatusClassification, classify_pending_status,
@@ -995,7 +997,7 @@ mod tests {
         );
         for status in [
             TransactionStatus::Committed {
-                block_height: 2.into(),
+                block_height: BlockHeight::from_blocks(2),
             },
             TransactionStatus::Retry {
                 recent_failure: None,

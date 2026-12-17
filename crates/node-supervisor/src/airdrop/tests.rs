@@ -77,7 +77,7 @@ impl AirdropBackend for TestBackend {
     async fn chain_tip(&self, context: RpcRequestContext) -> Result<ChainTip, RpcServerError> {
         self.contexts.lock().unwrap().push(context);
         Ok(ChainTip {
-            height: BlockHeight::from(7),
+            height: BlockHeight::from_blocks(7),
             block_hash: Base58(thruput_xdr::types::SHA256Hash::from([0x77; 32])),
         })
     }
@@ -618,7 +618,7 @@ async fn recent_failure_retry_resubmits_exact_signed_bytes() {
     let backend = Arc::new(
         TestBackend::new(vec![Ok(()), Ok(())]).with_status_results(vec![Ok(
             TransactionStatus::RecentFailure {
-                attempt_height: BlockHeight::from(8),
+                attempt_height: BlockHeight::from_blocks(8),
                 cause: thruput_json_rpc_types::transaction::TransactionFailureCause::DbConflict {
                     conflict: ConflictDiagnostic {
                         address: Base58(thruput_xdr::types::ContractAddress::from([0x44; 32])),
@@ -1103,7 +1103,7 @@ async fn committed_receipt_wins_over_retained_dropped_funding_status() {
     )]));
     *backend.receipt.lock().unwrap() = Some(TransactionReceipt {
         tx_hash: original.tx_hash,
-        height: BlockHeight::from(9),
+        height: BlockHeight::from_blocks(9),
         status: ExecStatus::Ok,
         events: vec![],
         return_data: Some(HexBytes(vec![])),
@@ -1117,7 +1117,9 @@ async fn committed_receipt_wins_over_retained_dropped_funding_status() {
         client_nonce: request.client_nonce,
     };
     let result = restarted.request(resumed_request).await;
-    assert!(matches!(result, Ok(AirdropAttemptResponse::Succeeded { height, .. }) if *height == 9));
+    assert!(
+        matches!(result, Ok(AirdropAttemptResponse::Succeeded { height, .. }) if height.as_blocks() == 9)
+    );
     assert!(backend.submissions.lock().unwrap().is_empty());
     assert_eq!(backend.status_results.lock().unwrap().len(), 1);
 }
@@ -1527,7 +1529,7 @@ async fn native_local_success_requires_matching_receipt_and_preserves_output() {
             } else {
                 original.tx_hash
             },
-            height: 9.into(),
+            height: BlockHeight::from_blocks(9),
             status: ExecStatus::Ok,
             events: vec![],
             return_data: Some(HexBytes(vec![1, 2])),
@@ -1575,7 +1577,7 @@ async fn native_faucet_errors_keep_method_contract_and_omit_lossy_receipts() {
         if failed_receipt {
             *backend.receipt.lock().unwrap() = Some(TransactionReceipt {
                 tx_hash: original.tx_hash,
-                height: 9.into(),
+                height: BlockHeight::from_blocks(9),
                 status: ExecStatus::Reverted { message: None },
                 events: vec![],
                 return_data: None,
@@ -1642,7 +1644,7 @@ async fn native_faucet_does_not_cache_a_contradictory_execution_as_terminal() {
         let original = rpc.fund(request.clone()).await.unwrap();
         *backend.receipt.lock().unwrap() = Some(TransactionReceipt {
             tx_hash: original.tx_hash,
-            height: 9.into(),
+            height: BlockHeight::from_blocks(9),
             status,
             events: vec![],
             return_data,

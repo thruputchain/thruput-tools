@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use thruput_xdr::types::BlockHeight;
 
 use jsonrpsee::{RpcModule, server::ServerBuilder, types::ErrorObjectOwned};
 use serde_json::{Value, json};
@@ -59,7 +60,7 @@ async fn mock_node(node: Arc<Node>) -> (String, jsonrpsee::server::ServerHandle)
             let hash = params.parse::<TransactionQuery>()?.transaction_hash;
             Ok::<_, ErrorObjectOwned>(Some(TransactionReceipt {
                 transaction_hash: hash,
-                block_height: i64::from(hash.0.0.into_inner()[0]).into(),
+                block_height: BlockHeight::from_blocks(i64::from(hash.0.0.into_inner()[0])),
                 execution: ReceiptExecution::Return {
                     return_data: HexBytes(vec![]),
                 },
@@ -267,7 +268,7 @@ async fn read_storage(scenario: &Scenario) -> thruput_testkit::Result<i64> {
         .network()
         .get_storage_at(ContractAddress::from([1; 32]), &[3; 32])
         .await
-        .map(|storage| *storage.state_block_height)
+        .map(|storage| storage.state_block_height.as_blocks())
 }
 
 #[tokio::test]

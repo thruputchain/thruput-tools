@@ -126,5 +126,5 @@ fn transaction_hash_vector_matches_the_server_side_hash() {
     .expect("bug: signed tx should validate server-side");
 
     assert_eq!(validated.hash.0.0.as_ref(), tx_hash.as_ref());
-    assert_eq!(*validated.block_expiry_height, 2_000_000);
+    assert_eq!(validated.block_expiry_height.as_blocks(), 2_000_000);
 }

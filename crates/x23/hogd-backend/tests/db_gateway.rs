@@ -6,6 +6,7 @@ use thruput_xdr::contract::{ContractType, DeployedContractHash};
 use thruput_xdr::header::ProposalHeader;
 use thruput_xdr::network_config::{ConfigParam, NetworkConfig, NetworkConfigV0};
 use thruput_xdr::storage_cost::StorageCostModelXdr;
+use thruput_xdr::types::{BlockHeight, TimePoint};
 use thruput_xdr::types::{ExtensionPoint, SHA256Hash};
 
 use thruput_hogd_backend::db_gateway::*;
@@ -75,7 +76,7 @@ fn db_snapshot_rejects_wrong_network_and_uncommitted_tip() {
         .is_err()
     );
     let mut config = db_config();
-    config.tip.value.proposal_header.block_height = (-1).into();
+    config.tip.value.proposal_header.block_height = BlockHeight::from_blocks(-1);
     assert!(matches!(
         tip_reading(
             "test",
@@ -87,7 +88,7 @@ fn db_snapshot_rejects_wrong_network_and_uncommitted_tip() {
         Err(RpcServerError::BackendUnavailable(_))
     ));
     // Below the pre-genesis -1 is not "uncommitted" but inconsistent data.
-    config.tip.value.proposal_header.block_height = (-2).into();
+    config.tip.value.proposal_header.block_height = BlockHeight::from_blocks(-2);
     assert!(matches!(
         tip_reading("test", DbGatewayConfigResult::kRPCNone { config }, None),
         Err(RpcServerError::BackendDataInvalid { .. })
@@ -107,7 +108,7 @@ fn tip_reading_preserves_native_and_rv32_default_contract_identity() {
         let reading =
             tip_reading("test", DbGatewayConfigResult::kRPCNone { config }, None).unwrap();
         let wallet = reading.default_wallet.unwrap();
-        assert_eq!(*reading.tip.height, 1);
+        assert_eq!(reading.tip.height.as_blocks(), 1);
         assert_eq!(wallet.hash.0, SHA256Hash::from([7; 32]));
         assert_eq!(wallet.contract_type, contract_type.0);
         assert_eq!(wallet.size, contract_size);
@@ -151,11 +152,12 @@ fn db_config() -> DbGatewayConfig {
                     network_hash: hash(0x41).into(),
                     config_hash: hash(0).into(),
                     proposer: [0x40; 32].into(),
-                    block_timepoint: 1.into(),
-                    block_height: 1.into(),
+                    block_timepoint: TimePoint::from_unix_nanos(1),
+                    block_height: BlockHeight::from_blocks(1),
                     txs_hash: hash(0x43).into(),
                     storage_hash: hash(0x44).into(),
                     events_hash: hash(0x45).into(),
+                    outbound_hash: hash(0x46).into(),
                 },
                 proposal_txs_hash: hash(0x46).into(),
                 upgrades: xdr_common::VecM::default(),

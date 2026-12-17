@@ -20,6 +20,7 @@ use thruput_testkit::rpc_types::{
 };
 use thruput_testkit::xdr::{contract::ContractEntrypointID, transaction::SignedTransaction};
 use thruput_testkit::{Agent, ContractCall, ContractView, NetworkConfig, Scenario, entrypoint_id};
+use thruput_xdr::types::BlockHeight;
 
 mod common;
 use common::{native_runtime_document, serve_manifest_network_info};
@@ -96,7 +97,7 @@ async fn scenario(recorded: Arc<Recorded>) -> (Scenario, jsonrpsee::server::Serv
             );
             recorded.simulated.lock().unwrap().push(request);
             Ok::<_, ErrorObjectOwned>(SimulationResult {
-                state_block_height: 3.into(),
+                state_block_height: BlockHeight::from_blocks(3),
                 output: InvocationOutput::Return {
                     return_data: HexBytes(returned(entrypoint)),
                 },
@@ -135,7 +136,7 @@ async fn scenario(recorded: Arc<Recorded>) -> (Scenario, jsonrpsee::server::Serv
             let wrapped = xdrs::cxs::encode(&vec![returned(calls[0].1)]).unwrap();
             Ok::<_, ErrorObjectOwned>(Some(TransactionReceipt {
                 transaction_hash: hash,
-                block_height: 3.into(),
+                block_height: BlockHeight::from_blocks(3),
                 execution: ReceiptExecution::Return {
                     return_data: HexBytes(wrapped),
                 },

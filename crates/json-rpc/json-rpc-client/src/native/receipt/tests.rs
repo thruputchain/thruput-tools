@@ -54,7 +54,7 @@ fn known() -> KnownCommitment {
     KnownCommitment {
         network_hash: network(),
         transaction_hash: hash(),
-        block_height: 7.into(),
+        block_height: BlockHeight::from_blocks(7),
     }
 }
 fn config() -> ReceiptPollConfig {
@@ -142,7 +142,7 @@ async fn commitment_survives_scheduler_statuses_unknown_and_errors() {
     assert_eq!(error.evidence.commitment, Some(known()));
     assert!(matches!(
         error.evidence.last_status,
-        Some(TransactionStatus::Committed { ref block_height }) if **block_height == 7
+        Some(TransactionStatus::Committed { ref block_height }) if block_height.as_blocks() == 7
     ));
     assert!(error.evidence.last_lookup_error.is_some());
     assert!(source.statuses.lock().unwrap().is_empty());
@@ -211,7 +211,7 @@ async fn supplied_commitment_checks_network_hash_and_height_before_reading() {
             ..known()
         },
         KnownCommitment {
-            block_height: (-1).into(),
+            block_height: BlockHeight::from_blocks(-1),
             ..known()
         },
     ];

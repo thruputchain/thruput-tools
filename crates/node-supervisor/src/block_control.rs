@@ -1,6 +1,7 @@
 //! Local block production and block time RPC methods over the block driver.
 
 use std::time::Duration;
+use thruput_xdr::types::BlockHeight;
 
 use async_trait::async_trait;
 use jsonrpsee::core::RpcResult;
@@ -122,7 +123,7 @@ impl NativeBlockControlPlane for LocalBlockControl {
 #[allow(clippy::needless_pass_by_value)]
 fn produced_block(block: ProducedBlock) -> out::ProducedBlock {
     out::ProducedBlock {
-        block_height: block.height.into(),
+        block_height: BlockHeight::from_blocks(block.height),
         block_timepoint: block.timepoint,
     }
 }

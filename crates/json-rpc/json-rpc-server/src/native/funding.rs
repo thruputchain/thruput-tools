@@ -99,7 +99,7 @@ pub fn airdrop_result(
             status: ExecStatus::Ok,
             return_data: Some(return_data),
             ..
-        } if *height >= 0 => Ok(out::AirdropAttempt::Succeeded {
+        } if height.as_blocks() >= 0 => Ok(out::AirdropAttempt::Succeeded {
             recipient,
             raw_amount,
             transaction_hash: tx_hash,
@@ -208,6 +208,7 @@ mod tests {
     use thruput_json_rpc_types::{
         airdrop::ClientNonce, base58::Base58, hex::HexBytes, transaction::TxHash,
     };
+    use thruput_xdr::types::BlockHeight;
     fn succeeded(
         raw_amount: &str,
         height: i64,
@@ -218,7 +219,7 @@ mod tests {
             recipient: Base58([1; 32].into()),
             tx_hash: TxHash(Base58([2; 32].into())),
             raw_amount: raw_amount.into(),
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             status,
             return_data,
         }
@@ -293,7 +294,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            matches!(result, out::AirdropAttempt::Succeeded { block_height, .. } if *block_height == 0)
+            matches!(result, out::AirdropAttempt::Succeeded { block_height, .. } if block_height.as_blocks() == 0)
         );
         let error = airdrop_result(
             address,

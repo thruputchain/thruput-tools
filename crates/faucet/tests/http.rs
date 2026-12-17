@@ -11,6 +11,7 @@ use thruput_json_rpc_types::network_descriptor::{
 };
 use thruput_json_rpc_types::responses::{ReceiptExecution, TransactionReceipt, TransactionStatus};
 use thruput_json_rpc_types::transaction::TxHash;
+use thruput_xdr::types::BlockHeight;
 use tower::ServiceExt;
 
 use thruput_faucet::{DEFAULT_LISTEN_ADDRESS, FaucetConfig, airdrop, app, config, policy};
@@ -1544,7 +1545,7 @@ impl airdrop::AirdropSubmitter for MockAirdropSubmitter {
                         Some(thruput_json_rpc_client::native::receipt::KnownCommitment {
                             network_hash: Base58(thruput_xdr::types::SHA256Hash::from([0x42; 32])),
                             transaction_hash: tx_hash,
-                            block_height: committed_height.unwrap_or(42).into(),
+                            block_height: BlockHeight::from_blocks(committed_height.unwrap_or(42)),
                         });
                 }
                 if matches!(self.poll_observation, PollObservation::LookupFailed) {
@@ -1769,7 +1770,7 @@ async fn observed_receipt_identity_and_output_are_preserved() {
         };
         match invalid {
             1 => receipt.transaction_hash = TxHash(Base58([3; 32].into())),
-            2 => receipt.block_height = (-1).into(),
+            2 => receipt.block_height = BlockHeight::from_blocks(-1),
             3 => receipt.execution = ReceiptExecution::Other {},
             _ => {}
         }

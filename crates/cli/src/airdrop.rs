@@ -327,7 +327,7 @@ fn run_local_airdrop(
                     "Amount",
                     format_args!("{} native tokens", prepared.amount_tokens),
                 );
-                print.detail("Height", *receipt.block_height);
+                print.detail("Height", receipt.block_height.as_blocks());
             }
         },
     );
@@ -585,7 +585,7 @@ fn print_low_faucet_warning(prepared: &LocalAirdropPlan, print: &Print) {
     print.status(format_args!(
         "Committed balance: {} native tokens at block {}",
         native_token::format_amount(prepared.funding_projection.committed_balance),
-        *prepared.faucet_balance_height
+        prepared.faucet_balance_height.as_blocks()
     ));
     print.status(format_args!(
         "Estimated max now: {} native tokens",
@@ -710,7 +710,7 @@ fn observe_post_airdrop_balance(label: &str, rpc_url: &str, address: &str, print
             print.status(format_args!(
                 "{label}: {} native tokens at block {}",
                 native_token::format_amount(raw),
-                *balance.state_block_height
+                balance.state_block_height.as_blocks()
             ));
             Ok(json!({
                 "status": "observed",
@@ -759,7 +759,7 @@ fn run_remote_airdrop(
             if print.has_human_ui() {
                 print.detail("Recipient", print.address_text(&prepared.recipient_wallet));
                 print.detail("Raw amount", raw_amount);
-                print.detail("Height", *height);
+                print.detail("Height", height.as_blocks());
             }
         },
     );
@@ -1611,7 +1611,7 @@ mod tests {
             raw_amount: 100_000_000,
             faucet_role: "faucet".into(),
             faucet_wallet: thruput_encoding::encode(&[0xcd; 32]),
-            faucet_balance_height: thruput_json_rpc_types::BlockHeight::from(42),
+            faucet_balance_height: thruput_json_rpc_types::BlockHeight::from_blocks(42),
             funding_projection: crate::balance::LocalFundingProjection {
                 committed_balance: 200_000_000,
                 transaction_storage_cost: 12_007,

@@ -2,6 +2,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 use thruput_json_rpc_types::base58::FixedIdentifier;
+use thruput_xdr::types::BlockHeight;
 
 use axum::{
     Json,
@@ -656,7 +657,7 @@ impl AirdropService {
             .poll_airdrop(tx_hash, committed_height)
             .await?;
         if !valid_funding_receipt(tx_hash, &receipt)
-            || committed_height.is_some_and(|height| height != *receipt.block_height)
+            || committed_height.is_some_and(|height| height != receipt.block_height.as_blocks())
         {
             return Err(AirdropSubmitError::InvalidReceipt);
         }
@@ -690,9 +691,11 @@ impl AirdropService {
         if let Err(AirdropSubmitError::Poll(error)) = &result
             && let Some(commitment) = &error.evidence.commitment
             && commitment.transaction_hash == tx_hash
-            && *commitment.block_height >= 0
+            && commitment.block_height.as_blocks() >= 0
         {
-            attempt.height.get_or_insert(*commitment.block_height);
+            attempt
+                .height
+                .get_or_insert(commitment.block_height.as_blocks());
         }
         match result {
             Ok(receipt) if matches!(receipt.execution, ReceiptExecution::Return { .. }) => {
@@ -701,7 +704,7 @@ impl AirdropService {
                     ReceiptExecution::Return { return_data } => Some(return_data),
                     _ => None,
                 };
-                attempt.height = Some(*receipt.block_height);
+                attempt.height = Some(receipt.block_height.as_blocks());
                 attempt.error_code = None;
                 let now = SystemTime::now();
                 attempt.updated_at = now;
@@ -716,7 +719,7 @@ impl AirdropService {
             }
             Ok(receipt) => {
                 attempt.status = AirdropAttemptStatus::FailedTerminal;
-                attempt.height = Some(*receipt.block_height);
+                attempt.height = Some(receipt.block_height.as_blocks());
                 attempt.error_code = Some("airdrop_transaction_failed".into());
                 let now = SystemTime::now();
                 attempt.updated_at = now;
@@ -770,7 +773,9 @@ fn terminal_attempt_expiry(now: SystemTime, retention_secs: u64) -> Option<Syste
 }
 
 fn valid_funding_receipt(tx_hash: TxHash, receipt: &TransactionReceipt) -> bool {
-    receipt.transaction_hash == tx_hash && *receipt.block_height >= 0 && receipt.is_supported()
+    receipt.transaction_hash == tx_hash
+        && receipt.block_height.as_blocks() >= 0
+        && receipt.is_supported()
 }
 
 fn response_from_attempt(
@@ -796,7 +801,7 @@ fn response_from_attempt(
                 recipient,
                 tx_hash,
                 raw_amount: attempt.raw_amount,
-                height: height.into(),
+                height: BlockHeight::from_blocks(height),
                 status: ExecStatus::Ok,
                 return_data: attempt.return_data,
             },
@@ -1214,7 +1219,7 @@ impl AirdropSubmitter for RpcAirdropSubmitter {
                 thruput_json_rpc_client::native::receipt::KnownCommitment {
                     network_hash: self.network_hash.into_inner().into(),
                     transaction_hash: tx_hash,
-                    block_height: height.into(),
+                    block_height: BlockHeight::from_blocks(height),
                 }
             }),
             ReceiptPollConfig::default(),

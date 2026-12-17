@@ -53,7 +53,7 @@ fn anchor(start: &input::HistoryStart) -> Result<Option<&BlockHeight>, RpcServer
         },
         _ => return Err(parameter("unsupported history direction")),
     };
-    if value.is_some_and(|height| **height < 0) {
+    if value.is_some_and(|height| height.as_blocks() < 0) {
         return Err(parameter("blockHeight must be nonnegative"));
     }
     Ok(value)
@@ -92,7 +92,7 @@ fn page(
     limit: Option<u32>,
     max_cursor_bytes: usize,
 ) -> Result<(), RpcServerError> {
-    if *oldest < 0 || latest < oldest || count > limit.unwrap_or(0) as usize {
+    if oldest.as_blocks() < 0 || latest < oldest || count > limit.unwrap_or(0) as usize {
         return Err(invalid("history page has invalid bounds or cardinality"));
     }
     if next.is_some_and(|next| {
@@ -304,7 +304,7 @@ pub fn validate_block_transaction_page(
             "successful block continuation is outside indexed coverage",
         ));
     }
-    if *result.oldest_indexed_block_height < 1
+    if result.oldest_indexed_block_height.as_blocks() < 1
         || (result.transactions.is_empty() && result.next_cursor.is_some())
         || result.transactions.iter().any(|item| {
             item.block_height != request.block_height
@@ -389,7 +389,7 @@ impl<C, R: NativeHistoryPlane, V> NativeReadService<C, R, V> {
                 self.config.transaction_page_cap(),
                 self.config.max_cursor_bytes,
             )?;
-            if *request.block_height < 0 {
+            if request.block_height.as_blocks() < 0 {
                 return Err(parameter("blockHeight must be nonnegative"));
             }
             let result = self

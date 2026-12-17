@@ -7,6 +7,7 @@ use thruput_json_rpc_types::requests::{
 use thruput_json_rpc_types::responses::{
     BlockClock, BlockDriverStatus, BlockTimeStep, ProducedBlock, ProducedBlocks, ResponseData,
 };
+use thruput_xdr::types::TimePoint;
 
 #[test]
 fn produce_block_accepts_an_omitted_or_decimal_timepoint() {
@@ -16,8 +17,8 @@ fn produce_block_accepts_an_omitted_or_decimal_timepoint() {
     let pinned: ProduceBlockRequest =
         serde_json::from_value(json!({"blockTimepoint": "1760000000000000000"})).unwrap();
     assert_eq!(
-        pinned.block_timepoint.as_deref(),
-        Some(&1_760_000_000_000_000_000)
+        pinned.block_timepoint.map(TimePoint::as_unix_nanos),
+        Some(1_760_000_000_000_000_000)
     );
     assert_eq!(
         serde_json::to_value(&pinned).unwrap(),
@@ -79,7 +80,7 @@ fn produce_blocks_bounds_the_count() {
 fn time_requests_use_decimal_strings() {
     let next: SetNextBlockTimepointRequest =
         serde_json::from_value(json!({"blockTimepoint": "5"})).unwrap();
-    assert_eq!(*next.block_timepoint, 5);
+    assert_eq!(next.block_timepoint.as_unix_nanos(), 5);
     let increase: IncreaseTimeRequest =
         serde_json::from_value(json!({"nanoseconds": "259200000000000"})).unwrap();
     assert_eq!(increase.nanoseconds, 259_200_000_000_000);
@@ -121,8 +122,8 @@ fn block_time_step_omits_a_wall_clock_step() {
 fn produced_blocks_use_decimal_strings() {
     let value = json!({"blocks": [{"blockHeight": "4", "blockTimepoint": "17"}]});
     let decoded: ProducedBlocks = serde_json::from_value(value.clone()).unwrap();
-    assert_eq!(*decoded.blocks[0].block_height, 4);
-    assert_eq!(*decoded.blocks[0].block_timepoint, 17);
+    assert_eq!((decoded.blocks[0].block_height).as_blocks(), 4);
+    assert_eq!((decoded.blocks[0].block_timepoint).as_unix_nanos(), 17);
     assert_eq!(serde_json::to_value(&decoded).unwrap(), value);
     assert!(
         serde_json::from_value::<ProducedBlock>(json!({"blockHeight": 4, "blockTimepoint": "17"}))
@@ -145,5 +146,5 @@ fn an_unfamiliar_mode_is_retained_as_unsupported() {
 #[test]
 fn block_clock_reports_the_next_timepoint() {
     let clock: BlockClock = serde_json::from_value(json!({"nextBlockTimepoint": "99"})).unwrap();
-    assert_eq!(*clock.next_block_timepoint, 99);
+    assert_eq!(clock.next_block_timepoint.as_unix_nanos(), 99);
 }

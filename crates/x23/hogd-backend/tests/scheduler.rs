@@ -2,6 +2,7 @@ use thruput_json_rpc_server::RpcServerError;
 use thruput_node_rpc::ExpectedDBTip;
 use thruput_node_rpc::RPCError;
 use thruput_node_rpc::SchedGatewaySubmitOutcome;
+use thruput_xdr::types::BlockHeight;
 
 use thruput_json_rpc_types::transaction::{SchedulerTransactionErrorSource, TransactionStatus};
 use thruput_node_rpc::{
@@ -38,7 +39,7 @@ fn outcome(status: Status, source: Source, code: i32) -> SchedulerTransactionOut
         status,
         error_source: source,
         error_code: code,
-        height: 42.into(),
+        height: BlockHeight::from_blocks(42),
     }
 }
 
@@ -54,7 +55,7 @@ fn scheduler_outcomes_preserve_processing_results() {
     ));
     assert!(matches!(
         decode(Status::SchedulerTransactionSucceeded),
-        Some(TransactionStatus::Committed { height }) if height == 42.into()
+        Some(TransactionStatus::Committed { height }) if height == BlockHeight::from_blocks(42)
     ));
     for (source, expected) in [
         (
@@ -105,7 +106,7 @@ fn scheduler_commitment_heights_preserve_zero_and_wide_values() {
             Source::SchedulerTransactionErrorNone,
             0,
         );
-        result.height = height.into();
+        result.height = BlockHeight::from_blocks(height);
         let status = transaction_outcome("scheduler", &VecM(vec![result]))
             .unwrap()
             .unwrap();

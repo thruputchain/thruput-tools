@@ -12,7 +12,7 @@ fn query() -> input::EventQuery {
 fn event(byte: u8) -> out::IdentifiedEvent {
     out::IdentifiedEvent {
         transaction_hash: TxHash(Base58([byte; 32].into())),
-        block_height: 9.into(),
+        block_height: BlockHeight::from_blocks(9),
         sequence_number: 0,
         event: out::EmittedEvent {
             address: Base58([1; 32].into()),
@@ -25,8 +25,8 @@ fn events() -> out::EventPage {
     out::EventPage {
         events: vec![event(0x7f), event(0x80)],
         next_cursor: Some(HexBytes(vec![2])),
-        oldest_indexed_block_height: 0.into(),
-        latest_indexed_block_height: 10.into(),
+        oldest_indexed_block_height: BlockHeight::from_blocks(0),
+        latest_indexed_block_height: BlockHeight::from_blocks(10),
     }
 }
 
@@ -73,7 +73,7 @@ fn direct_filters_and_anchors_cannot_bypass_deserialization_checks() {
     assert!(
         anchor(&input::HistoryStart::Ascending {
             anchor: input::AscendingAnchor::AtHeight {
-                block_height: (-1).into()
+                block_height: BlockHeight::from_blocks(-1)
             }
         })
         .is_err()
@@ -92,9 +92,9 @@ fn event_pages_allow_empty_progress_but_reject_bad_metadata() {
     assert!(validate_event_page(&request, &result, config.max_cursor_bytes).is_err());
     result.next_cursor = None;
     validate_event_page(&request, &result, config.max_cursor_bytes).unwrap();
-    result.oldest_indexed_block_height = (-1).into();
+    result.oldest_indexed_block_height = BlockHeight::from_blocks(-1);
     assert!(validate_event_page(&request, &result, config.max_cursor_bytes).is_err());
-    result.oldest_indexed_block_height = 11.into();
+    result.oldest_indexed_block_height = BlockHeight::from_blocks(11);
     assert!(validate_event_page(&request, &result, config.max_cursor_bytes).is_err());
     result = events();
     result.next_cursor = Some(HexBytes(vec![]));
@@ -120,7 +120,7 @@ fn events_require_order_membership_and_declared_bounds() {
     result.events[0].event.address = Base58([2; 32].into());
     assert!(validate_event_page(&query(), &result, config.max_cursor_bytes).is_err());
     result = events();
-    result.events[0].block_height = 11.into();
+    result.events[0].block_height = BlockHeight::from_blocks(11);
     assert!(validate_event_page(&query(), &result, config.max_cursor_bytes).is_err());
     result = events();
     result.events.push(event(0x90));
@@ -141,11 +141,11 @@ fn successful_range_pages_cannot_silently_clamp_an_explicit_anchor() {
     let mut request = query();
     request.start = Some(input::HistoryStart::Ascending {
         anchor: input::AscendingAnchor::AtHeight {
-            block_height: 2.into(),
+            block_height: BlockHeight::from_blocks(2),
         },
     });
     let mut result = events();
-    result.oldest_indexed_block_height = 3.into();
+    result.oldest_indexed_block_height = BlockHeight::from_blocks(3);
     assert!(matches!(
         validate_event_page(
             &request,
@@ -156,7 +156,7 @@ fn successful_range_pages_cannot_silently_clamp_an_explicit_anchor() {
     ));
     request.start = Some(input::HistoryStart::Descending {
         anchor: input::DescendingAnchor::AtHeight {
-            block_height: 2.into(),
+            block_height: BlockHeight::from_blocks(2),
         },
     });
     result.events.clear();
@@ -175,7 +175,7 @@ fn successful_range_pages_cannot_silently_clamp_an_explicit_anchor() {
 fn identities_cannot_repeat_at_different_heights() {
     let mut result = events();
     result.events[1] = result.events[0].clone();
-    result.events[1].block_height = 10.into();
+    result.events[1].block_height = BlockHeight::from_blocks(10);
     assert!(
         validate_event_page(
             &query(),
@@ -190,12 +190,12 @@ fn identities_cannot_repeat_at_different_heights() {
             .into_iter()
             .map(|height| out::TransactionRef {
                 transaction_hash: hash,
-                block_height: height.into(),
+                block_height: BlockHeight::from_blocks(height),
             })
             .collect(),
         next_cursor: None,
-        oldest_indexed_block_height: 0.into(),
-        latest_indexed_block_height: 10.into(),
+        oldest_indexed_block_height: BlockHeight::from_blocks(0),
+        latest_indexed_block_height: BlockHeight::from_blocks(10),
     };
     assert!(validate_refs(&refs, Some(events::IterationOrder::Ascending)).is_err());
 }
@@ -250,10 +250,10 @@ fn cursors_may_fill_the_configured_maximum() {
 fn zero_is_a_valid_anchor_height() {
     let start = input::HistoryStart::Ascending {
         anchor: input::AscendingAnchor::AtHeight {
-            block_height: 0.into(),
+            block_height: BlockHeight::from_blocks(0),
         },
     };
-    assert_eq!(anchor(&start).unwrap(), Some(&0.into()));
+    assert_eq!(anchor(&start).unwrap(), Some(&BlockHeight::from_blocks(0)));
 }
 
 #[test]
@@ -262,7 +262,7 @@ fn descending_pages_must_descend_from_an_inclusive_anchor() {
     let at = |height: i64| {
         Some(input::HistoryStart::Descending {
             anchor: input::DescendingAnchor::AtHeight {
-                block_height: height.into(),
+                block_height: BlockHeight::from_blocks(height),
             },
         })
     };
@@ -286,22 +286,22 @@ fn descending_pages_must_descend_from_an_inclusive_anchor() {
 fn indexed_range_and_anchor_retention_bounds_are_inclusive() {
     let max = RpcServerConfig::default().max_cursor_bytes;
     let mut result = events();
-    result.oldest_indexed_block_height = 9.into();
-    result.latest_indexed_block_height = 9.into();
+    result.oldest_indexed_block_height = BlockHeight::from_blocks(9);
+    result.latest_indexed_block_height = BlockHeight::from_blocks(9);
     validate_event_page(&query(), &result, max).unwrap();
 
     let mut result = events();
-    result.events[1].block_height = 10.into();
+    result.events[1].block_height = BlockHeight::from_blocks(10);
     validate_event_page(&query(), &result, max).unwrap();
 
     let mut request = query();
     request.start = Some(input::HistoryStart::Ascending {
         anchor: input::AscendingAnchor::AtHeight {
-            block_height: 3.into(),
+            block_height: BlockHeight::from_blocks(3),
         },
     });
     let mut result = events();
-    result.oldest_indexed_block_height = 3.into();
+    result.oldest_indexed_block_height = BlockHeight::from_blocks(3);
     validate_event_page(&request, &result, max).unwrap();
 }
 

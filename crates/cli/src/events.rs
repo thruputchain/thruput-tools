@@ -215,7 +215,7 @@ fn validate_event_page(page: &EventPage, requested_limit: u32) -> Result<(), Cli
         if u32::try_from(event.event.topics.len()).map_or(true, |len| len > kMaxTopics) {
             return Err(invalid_response(format!(
                 "event at height {} sequence {} returned {} topics; maximum is {kMaxTopics}",
-                *event.block_height,
+                event.block_height.as_blocks(),
                 event.sequence_number,
                 event.event.topics.len(),
             )));
@@ -232,7 +232,8 @@ fn validate_event_page(page: &EventPage, requested_limit: u32) -> Result<(), Cli
         if serialized_bytes > max_event_length {
             return Err(invalid_response(format!(
                 "event at height {} sequence {} is {serialized_bytes} bytes; maximum is {kMaxEventLength}",
-                *event.block_height, event.sequence_number,
+                event.block_height.as_blocks(),
+                event.sequence_number,
             )));
         }
     }
@@ -261,8 +262,8 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
             print.detail("selected event", terminal_safe(selected_event));
         }
     }
-    print.detail("latest indexed block", *report.latest_block);
-    print.detail("oldest retained block", *report.oldest_block);
+    print.detail("latest indexed block", report.latest_block.as_blocks());
+    print.detail("oldest retained block", report.oldest_block.as_blocks());
 
     if report.events.is_empty() {
         let message = if !report.cursor.0.is_empty() {
@@ -277,7 +278,7 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
         for item in &report.events {
             print.status("");
             print.status("event");
-            print.detail("height", *item.raw.block_height);
+            print.detail("height", item.raw.block_height.as_blocks());
             print.detail("sequence", item.raw.sequence_number);
             print.detail("txn", format_tx_hash(&item.raw.tx_hash));
             if item.raw.contract_address != report.contract_address {

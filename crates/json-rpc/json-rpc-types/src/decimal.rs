@@ -100,8 +100,10 @@ primitive!(
     r"^(0|-?[1-9][0-9]*)(?![\s\S])"
 );
 
+/// A protocol type on the wire as the decimal form of `$inner`: `$from`
+/// builds it from that number and `$to` reads the number back.
 macro_rules! protocol_integer {
-    ($ty:ty, $inner:ty, $name:literal) => {
+    ($ty:ty, $inner:ty, $name:literal, $from:path, $to:path) => {
         impl DecimalInteger for $ty {
             const NAME: &'static str = $name;
             const PATTERN: &'static str = <$inner as DecimalInteger>::PATTERN;
@@ -109,18 +111,31 @@ macro_rules! protocol_integer {
             const MAX: &'static str = <$inner as DecimalInteger>::MAX;
 
             fn decimal(&self) -> String {
-                (**self).to_string()
+                $to(*self).to_string()
             }
 
             fn parse_decimal(value: &str) -> Option<Self> {
-                <$inner as DecimalInteger>::parse_decimal(value).map(Self::from)
+                <$inner as DecimalInteger>::parse_decimal(value).map($from)
             }
         }
     };
 }
 
-protocol_integer!(thruput_xdr::types::BlockHeight, i64, "DecimalBlockHeight");
-protocol_integer!(thruput_xdr::types::TimePoint, u64, "DecimalTimePoint");
+// A height is its number of blocks, and a timepoint its Unix nanoseconds.
+protocol_integer!(
+    thruput_xdr::types::BlockHeight,
+    i64,
+    "DecimalBlockHeight",
+    thruput_xdr::types::BlockHeight::from_blocks,
+    thruput_xdr::types::BlockHeight::as_blocks
+);
+protocol_integer!(
+    thruput_xdr::types::TimePoint,
+    u64,
+    "DecimalTimePoint",
+    thruput_xdr::types::TimePoint::from_unix_nanos,
+    thruput_xdr::types::TimePoint::as_unix_nanos
+);
 
 impl<T: DecimalInteger> fmt::Display for Decimal<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

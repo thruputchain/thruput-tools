@@ -105,12 +105,13 @@ mod tests {
     use super::*;
     use thruput_json_rpc_types::block::ChainTip;
     use thruput_xdr::network_config::{NetworkConfig, NetworkConfigV0};
+    use thruput_xdr::types::BlockHeight;
     use xdr_common::VecM;
 
     fn reading() -> TipReading {
         TipReading::new(
             ChainTip {
-                height: 7.into(),
+                height: BlockHeight::from_blocks(7),
                 block_hash: thruput_json_rpc_types::base58::Base58(
                     thruput_xdr::types::SHA256Hash::from([8; 32]),
                 ),
@@ -157,7 +158,7 @@ mod tests {
             ));
         }
         let mut execution = execution();
-        execution.observed_tip.height = 8.into();
+        execution.observed_tip.height = BlockHeight::from_blocks(8);
         assert!(config(reading().with_execution(execution)).is_err());
     }
     #[test]

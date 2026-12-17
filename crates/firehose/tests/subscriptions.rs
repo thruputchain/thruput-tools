@@ -10,6 +10,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use thruput_xdr::types::BlockHeight;
 
 use jsonrpsee::{
     core::client::{ClientT, Subscription, SubscriptionClientT},
@@ -286,12 +287,13 @@ async fn block(client: &WsClient, sub: &mut Subscription<Value>, height: i64) ->
             .to_string()
     );
     assert_eq!(
-        *decoded
+        decoded
             .block
             .payload
             .consensus_value
             .proposal_header
-            .block_height,
+            .block_height
+            .as_blocks(),
         height
     );
     ack(client, &message).await;
@@ -600,10 +602,10 @@ impl RpcHandler for UpstreamHandler {
         let request: EventIndexerPullRequest = xdrs::txs::decode(data).unwrap();
         let (height, parked) = match request.progress {
             IndexerProgress::IndexerProgressInitialized { initialized } => {
-                (*initialized.contiguous_height, false)
+                (initialized.contiguous_height.as_blocks(), false)
             }
             IndexerProgress::IndexerProgressCaughtUp { initialized } => {
-                (*initialized.contiguous_height, true)
+                (initialized.contiguous_height.as_blocks(), true)
             }
             _ => (0, false),
         };
@@ -614,7 +616,13 @@ impl RpcHandler for UpstreamHandler {
             let reply = {
                 let blocks = self.blocks.lock().unwrap();
                 if let Some(block) = blocks.iter().find(|b| {
-                    *b.block.payload.consensus_value.proposal_header.block_height > height
+                    b.block
+                        .payload
+                        .consensus_value
+                        .proposal_header
+                        .block_height
+                        .as_blocks()
+                        > height
                 }) {
                     Some(EventIndexerPullResult::EventIndexerPullBlock {
                         pulled_block: block.clone(),
@@ -657,7 +665,7 @@ fn traffic_fixture() -> EventIndexerPulledBlock {
         .payload
         .consensus_value
         .proposal_header
-        .block_height = 1.into();
+        .block_height = BlockHeight::from_blocks(1);
     block.block.payload.consensus_value.prev_hash = block.origin.first_prev_hash;
     rehash(&mut block);
     block

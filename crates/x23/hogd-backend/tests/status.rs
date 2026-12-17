@@ -2,6 +2,7 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
+use thruput_xdr::types::BlockHeight;
 
 use thruput_hogd_backend::status::{StatusProbe, transaction_status};
 use thruput_json_rpc_server::RpcServerError;
@@ -61,12 +62,14 @@ fn hash() -> TxHash {
 }
 
 fn committed() -> TransactionStatus {
-    TransactionStatus::Committed { height: 42.into() }
+    TransactionStatus::Committed {
+        height: BlockHeight::from_blocks(42),
+    }
 }
 
 fn recent_failure() -> TransactionStatus {
     TransactionStatus::from(&TxFailureDiagnostic {
-        attempt_height: 43.into(),
+        attempt_height: BlockHeight::from_blocks(43),
         cause: thruput_trace::TxFailureCause::TxFailureDbConflict {
             conflict: DbConflictDiagnostic {
                 addrkey: thruput_xdr::types::AddressAndKey {
@@ -93,7 +96,9 @@ async fn a_committed_record_answers_without_asking_the_mempool() {
 
     let status = transaction_status(&probe, hash()).await.unwrap();
 
-    assert!(matches!(status, TransactionStatus::Committed { height } if height == 42.into()));
+    assert!(
+        matches!(status, TransactionStatus::Committed { height } if height == BlockHeight::from_blocks(42))
+    );
     assert_eq!(probe.asked(), ["indexer"]);
 }
 
@@ -164,7 +169,9 @@ async fn scheduler_outcomes_override_advisory_indexer_failures() {
     };
     for status in [
         TransactionStatus::Pending,
-        TransactionStatus::Committed { height: 42.into() },
+        TransactionStatus::Committed {
+            height: BlockHeight::from_blocks(42),
+        },
         TransactionStatus::Retry {
             error: SchedulerTransactionError::new(SchedulerTransactionErrorSource::Scheduler, 1),
         },

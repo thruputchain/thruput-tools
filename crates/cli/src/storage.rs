@@ -103,7 +103,7 @@ fn print_storage_read(
 ) -> Result<(), CliError> {
     print.detail("address", address);
     print.detail("key", key);
-    print.detail("height", *read.state_block_height);
+    print.detail("height", read.state_block_height.as_blocks());
     match &read.item {
         Some(item) => {
             let value = serde_json::to_string(item)
