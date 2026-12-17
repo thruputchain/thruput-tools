@@ -77,7 +77,7 @@ characters, with an optional `0x` prefix. Its derived public key must equal
 `network.faucet.public_key`; startup fails before serving if they differ. The
 configured `network.faucet.wallet_address` must equal the nonce-zero pubkey account
 derived from that public key; startup rejects a different address. Hosted Devnet retains its separate deterministic bootstrap configuration.
-A schema-4 local node owns a random private faucet credential in its chain
+A local node owns a random private faucet credential in its chain
 directory and serves local funding directly; public runtime metadata cannot
 provide its signing key.
 
@@ -118,7 +118,7 @@ but never include the secret payload.
 ## API
 
 - `GET /health` reports service health.
-- `GET /v1/network` returns the schema-4 public network descriptor.
+- `GET /v1/network` returns the public network descriptor.
 - `POST /v1/airdrop` funds an existing address using the configured airdrop amount.
 
 `POST /v1/airdrop` requires `clientNonce`, `networkId`, `networkHash`, and
