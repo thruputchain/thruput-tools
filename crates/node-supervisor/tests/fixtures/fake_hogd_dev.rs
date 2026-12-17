@@ -918,7 +918,7 @@ impl FakeScheduler {
                 proposal_header: fake_proposal_header_with_network_hash(
                     0,
                     ValidatorID::default(),
-                    TimePoint::new(0),
+                    TimePoint::UNIX_EPOCH,
                     network_hash,
                 ),
                 proposal_txs_hash: expected_fake_proposal_txs_hash(),
@@ -994,10 +994,11 @@ fn fake_proposal_header_with_network_hash(
         config_hash: ConfigHash::new(SHA256Hash::from([0; 32])),
         proposer,
         block_timepoint,
-        block_height: BlockHeight::from(height),
+        block_height: BlockHeight::from_blocks(height),
         txs_hash: TxsHash::new(SHA256Hash::from([byte; 32])),
         storage_hash: StorageShortHash::new(SHA256Hash::from([byte; 32])),
         events_hash: EventsHash::new(SHA256Hash::from([byte; 32])),
+        outbound_hash: SHA256Hash::from([byte; 32]).into(),
     }
 }
 
@@ -1078,7 +1079,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
             .expect("bug: fake tip mutex poisoned")
             .clone()
             .expect("bug: automine should only run after genesis load");
-        let next_height = *tip.value.proposal_header.block_height + 1;
+        let next_height = tip.value.proposal_header.block_height.as_blocks() + 1;
         let block_id = tip.id + 1;
         // Like hogd: an empty mempool still proposes an (empty) block, and a
         // block may not be older than its parent.
@@ -1266,7 +1267,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
                     status: SchedulerTransactionStatus::SchedulerTransactionNotFound,
                     error_source: SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                     error_code: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                 })
                 .collect(),
         ))
@@ -1353,7 +1354,7 @@ impl SchedGateway_SchedGateway1 for FakeSchedulerGateway {
                     },
                     error_source: SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                     error_code: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                 })
                 .collect(),
         ))
@@ -1495,7 +1496,7 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
             .collect();
         Ok(DbGatewayResult::kRPCNone {
             payload: DbGatewayPayload {
-                block_height: thruput_xdr::types::BlockHeight::from(CANNED_STORAGE_HEIGHT),
+                block_height: thruput_xdr::types::BlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                 items: VecM(items),
             },
         })
@@ -1625,8 +1626,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: EventPage {
                 events: VecM(events.clone()),
                 cursor: BytesM(next_cursor.clone()),
-                latest_block: BlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: BlockHeight::from(0_i64),
+                latest_block: BlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: BlockHeight::ZERO,
             },
         })
     }
@@ -1644,8 +1645,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: TransactionPage {
                 transactions: VecM(vec![]),
                 cursor: BytesM(vec![]),
-                latest_block: BlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: BlockHeight::from(0_i64),
+                latest_block: BlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: BlockHeight::ZERO,
             },
         })
     }
@@ -1663,8 +1664,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: TransactionRefPage {
                 refs: VecM(vec![]),
                 cursor: BytesM(vec![]),
-                latest_block: BlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: BlockHeight::from(0_i64),
+                latest_block: BlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: BlockHeight::ZERO,
             },
         })
     }
@@ -1795,7 +1796,8 @@ mod tests {
         match result {
             TxInfoResult::TxInfoFound { info } => {
                 assert_eq!(
-                    *info.height, CANNED_HEIGHT_A,
+                    info.height.as_blocks(),
+                    CANNED_HEIGHT_A,
                     "TxInfoFound height should match CANNED_HEIGHT_A"
                 );
             }
@@ -1820,7 +1822,8 @@ mod tests {
         match result {
             TxInfoResult::TxInfoFound { info } => {
                 assert_eq!(
-                    *info.height, CANNED_HEIGHT_B,
+                    info.height.as_blocks(),
+                    CANNED_HEIGHT_B,
                     "TxInfoFound height should match CANNED_HEIGHT_B"
                 );
             }
@@ -1876,7 +1879,8 @@ mod tests {
             "first page cursor should match CANNED_EVENT_CURSOR"
         );
         assert_eq!(
-            *page.latest_block, CANNED_HEIGHT_B,
+            page.latest_block.as_blocks(),
+            CANNED_HEIGHT_B,
             "latest_block should be CANNED_HEIGHT_B"
         );
     }

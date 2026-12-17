@@ -30,7 +30,7 @@ impl TipState {
             }
         };
         Self {
-            height: *reading.tip.height,
+            height: reading.tip.height.as_blocks(),
             params,
         }
     }
@@ -257,7 +257,7 @@ mod tests {
     fn tip_reading(height: i64) -> TipReading {
         TipReading::new(
             ChainTip {
-                height: height.into(),
+                height: thruput_xdr::types::BlockHeight::from_blocks(height),
                 block_hash: Base58(thruput_xdr::types::SHA256Hash::from([0u8; 32])),
             },
             NetworkConfig::_0 {

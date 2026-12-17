@@ -211,7 +211,7 @@ fn inspect(bytes: &[u8]) -> Result<Value, Error> {
         increment(&mut contracts, contract.clone());
         increment(&mut functions, format!("{contract}:{selector}"));
         increment(&mut gas, tx.invocation.gas_limit);
-        increment(&mut expiries, *tx.uniquifier.block_expiry_height);
+        increment(&mut expiries, tx.uniquifier.block_expiry_height.as_blocks());
         transactions.push(transaction_report(body, log, index, kind)?);
     }
     sizes.sort_unstable();

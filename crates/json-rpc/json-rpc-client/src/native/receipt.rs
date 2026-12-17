@@ -161,7 +161,7 @@ impl ReceiptEvidence {
         if hash != self.transaction_hash {
             return Err("transaction hash does not match the requested hash");
         }
-        if *height < 0 {
+        if height.as_blocks() < 0 {
             return Err("commitment height must be nonnegative");
         }
         if self

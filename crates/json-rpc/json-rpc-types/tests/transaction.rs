@@ -6,7 +6,7 @@ use thruput_xdr::types::{AddressAndKey, ContractAddress, StorageKey};
 
 fn diagnostic(code: DbConflictCode) -> TxFailureDiagnostic {
     TxFailureDiagnostic {
-        attempt_height: BlockHeight::from(1234),
+        attempt_height: BlockHeight::from_blocks(1234),
         cause: thruput_trace::TxFailureCause::TxFailureDbConflict {
             conflict: DbConflictDiagnostic {
                 addrkey: AddressAndKey {
@@ -119,7 +119,7 @@ fn contract_rejection_preserves_attachment_index_and_all_codes() {
     ];
     for (code, expected) in codes {
         let diagnostic = TxFailureDiagnostic {
-            attempt_height: 1234.into(),
+            attempt_height: BlockHeight::from_blocks(1234),
             cause: TxFailureCause::TxFailureContractRejected {
                 contract: ContractRejectDiagnostic {
                     contract_index: 3,

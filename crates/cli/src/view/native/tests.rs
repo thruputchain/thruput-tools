@@ -42,7 +42,7 @@ fn prepared() -> PreparedView {
 
 fn simulation(output: InvocationOutput) -> SimulationResult {
     SimulationResult {
-        state_block_height: BlockHeight::from(9_007_199_254_740_993),
+        state_block_height: BlockHeight::from_blocks(9_007_199_254_740_993),
         output,
         events: vec![EmittedEvent {
             address: prepared().request.contract,

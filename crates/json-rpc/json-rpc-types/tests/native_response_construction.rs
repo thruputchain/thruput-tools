@@ -42,7 +42,7 @@ fn construct_config_and_attach_execution() {
 
     let execution = ExecutionConfig {
         observed_tip: ChainTip {
-            block_height: 42.into(),
+            block_height: thruput_xdr::types::BlockHeight::from_blocks(42),
             block_hash: thruput_xdr::types::SHA256Hash::from([1; 32]).into(),
         },
         config_hash: thruput_xdr::types::SHA256Hash::from([2; 32]).into(),

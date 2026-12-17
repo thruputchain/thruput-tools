@@ -412,7 +412,7 @@ mod tests {
         let bytes = [0u8; 32];
         TipReading::new(
             ChainTip {
-                height: BlockHeight::new(height),
+                height: BlockHeight::from_blocks(height),
                 block_hash: Base58(thruput_xdr::types::SHA256Hash::from(bytes)),
             },
             thruput_xdr::network_config::NetworkConfig::_0 {
@@ -559,7 +559,7 @@ mod tests {
         for reply in replies {
             assert_eq!(
                 reply.await.unwrap().unwrap().tip.height,
-                BlockHeight::new(42)
+                BlockHeight::from_blocks(42)
             );
         }
         let spans = capture.spans.lock().unwrap();
@@ -587,7 +587,7 @@ mod tests {
         );
 
         let tip = coalescer.chain_tip(request_context()).await.unwrap();
-        assert_eq!(tip.height, BlockHeight::new(42));
+        assert_eq!(tip.height, BlockHeight::from_blocks(42));
         assert_eq!(mock.seen(), 1, "one backend call for one client call");
     }
 
@@ -602,7 +602,7 @@ mod tests {
 
         let reading = coalescer.tip_reading(request_context()).await.unwrap();
 
-        assert_eq!(reading.tip.height, BlockHeight::new(42));
+        assert_eq!(reading.tip.height, BlockHeight::from_blocks(42));
         assert_eq!(reading.network_config, default_tip(42).network_config);
         assert_eq!(mock.seen(), 1, "config rides on the same tip RPC");
     }
@@ -665,7 +665,7 @@ mod tests {
         .await
         .expect("bug: replacement tip worker should run")
         .expect("bug: replacement tip worker should succeed");
-        assert_eq!(tip.height, BlockHeight::new(21));
+        assert_eq!(tip.height, BlockHeight::from_blocks(21));
     }
 
     #[tokio::test]
@@ -734,10 +734,10 @@ mod tests {
         // Release the first RPC; the piled-up 10 drain as a single RPC.
         let _ = gate.send(Ok(default_tip(7)));
         let r1 = w1.await.unwrap().unwrap();
-        assert_eq!(r1.height, BlockHeight::new(7));
+        assert_eq!(r1.height, BlockHeight::from_blocks(7));
         for w in more {
             let tip = w.await.unwrap().unwrap();
-            assert_eq!(tip.height, BlockHeight::new(7));
+            assert_eq!(tip.height, BlockHeight::from_blocks(7));
         }
         assert_eq!(mock.seen(), 2, "11 waiters, 2 backend calls");
     }
@@ -790,7 +790,10 @@ mod tests {
             old.await.unwrap(),
             Err(RpcServerError::BackendTimeout)
         ));
-        assert_eq!(newer.await.unwrap().unwrap().height, BlockHeight::new(20));
+        assert_eq!(
+            newer.await.unwrap().unwrap().height,
+            BlockHeight::from_blocks(20)
+        );
         assert_eq!(mock.seen(), 3);
     }
 
@@ -826,7 +829,7 @@ mod tests {
                 .expect("newer cohort should finish before invalidation")
                 .tip
                 .height,
-            BlockHeight::new(20)
+            BlockHeight::from_blocks(20)
         );
         assert!(matches!(
             old_waiter.await.expect("old reply should be sent"),
@@ -903,7 +906,7 @@ mod tests {
         // Release the first RPC with height 10.
         let _ = gate_first.send(Ok(default_tip(10)));
         let r1 = first.await.unwrap().unwrap();
-        assert_eq!(r1.height, BlockHeight::new(10));
+        assert_eq!(r1.height, BlockHeight::from_blocks(10));
         settle().await;
 
         // Now queue a new response of height 20 and submit a fresh waiter.
@@ -912,7 +915,7 @@ mod tests {
         let r2 = coalescer.chain_tip(request_context()).await.unwrap();
         assert_eq!(
             r2.height,
-            BlockHeight::new(20),
+            BlockHeight::from_blocks(20),
             "post-t1 arrival sees post-t1 RPC"
         );
         assert_eq!(mock.seen(), 2, "two distinct RPCs");

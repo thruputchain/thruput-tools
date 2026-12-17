@@ -52,7 +52,7 @@ fn tip_reading_with_params(
 ) -> TipReading {
     TipReading::new(
         ChainTip {
-            height: BlockHeight::from(height),
+            height: BlockHeight::from_blocks(height),
             block_hash: Base58(thruput_xdr::types::SHA256Hash::from([0u8; 32])),
         },
         thruput_xdr::network_config::NetworkConfig::_0 {

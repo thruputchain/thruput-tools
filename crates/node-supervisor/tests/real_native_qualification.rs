@@ -288,7 +288,7 @@ async fn check_deployment_accounting(
         amount: if deployment.atomic { AMOUNT } else { 0 },
         initializer: None,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 2,
     })?;
     let receipt = commit_transaction(node, native, &owner, signing_network, deploy).await?;
@@ -386,7 +386,7 @@ async fn check_unfunded_deployment_conflict(
         amount: 0,
         initializer: None,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 2_000,
     })?;
     let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
@@ -521,7 +521,7 @@ async fn check_invalid_signature_rejected(
         target_calldata: &calldata,
         target_gas_limit: GAS,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 1_000,
     })?;
     let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
@@ -604,7 +604,7 @@ async fn submit_transfer(
         target_calldata: &calldata,
         target_gas_limit: GAS,
         gas_limit,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce,
     })?;
     let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
@@ -775,12 +775,12 @@ async fn check_block(
             && block.block_hash == committed_tip.block_hash,
         "indexer block hash differs from the independently read DB tip",
     )?;
-    for height in [0, **height + 100] {
+    for height in [0, height.as_blocks() + 100] {
         require(
             known(
                 native
                     .get_block_by_height(input::BlockQuery {
-                        block_height: height.into(),
+                        block_height: thruput_xdr::types::BlockHeight::from_blocks(height),
                     })
                     .await?,
             )?
@@ -1083,7 +1083,7 @@ async fn check_block_continuations(
     for hash in &hashes {
         let receipt = wait_for_receipt(native, signing_network, *hash).await?;
         require(
-            *receipt.block_height == block.height,
+            receipt.block_height.as_blocks() == block.height,
             "batch transactions committed in different blocks",
         )?;
     }
@@ -1094,7 +1094,7 @@ async fn check_block_continuations(
             expected.reverse();
         }
         let mut query = input::BlockPageRequest {
-            block_height: block.height.into(),
+            block_height: thruput_xdr::types::BlockHeight::from_blocks(block.height),
             start: Some(input::BlockStart { order }),
             cursor: None,
             limit: Some(1),
@@ -1119,7 +1119,8 @@ async fn check_block_continuations(
                 let mut changed = query.clone();
                 changed.start = None;
                 changed.cursor = Some(cursor.clone());
-                changed.block_height = (block.height + 1).into();
+                changed.block_height =
+                    thruput_xdr::types::BlockHeight::from_blocks(block.height + 1);
                 require_invalid_cursor(native.get_transactions_by_block(changed).await)?;
             }
             query.start = None;

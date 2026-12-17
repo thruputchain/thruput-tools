@@ -100,7 +100,7 @@ async fn main() -> Result<()> {
         let context = ProposalContext {
             protocol: Protocol::new(0),
             proposer: ValidatorID::default(),
-            block_timepoint: TimePoint::new(0),
+            block_timepoint: TimePoint::UNIX_EPOCH,
         };
         let SchedulerProposalResult::SchedulerProposalOK { proposed_block } = scheduler
             .schedulercoord_propose_block(&db_tip.id, &context)
@@ -108,7 +108,7 @@ async fn main() -> Result<()> {
         else {
             return Err("proposal failed".into());
         };
-        let height = *proposed_block.proposal.header.block_height;
+        let height = proposed_block.proposal.header.block_height.as_blocks();
         let value = ConsensusValue {
             protocol: Protocol::new(0),
             ext: ExtensionPoint::_0,
