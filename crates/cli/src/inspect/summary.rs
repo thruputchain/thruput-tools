@@ -49,6 +49,10 @@ fn type_label(value: &Value) -> String {
     match text(&value["kind"]) {
         "named" => format!("{}{}", name(&value["name"]), type_args(&labels("args"))),
         "option" => format!("Option<{}>", type_label(&value["inner"])),
+        "string" => match value["max_len"].as_u64() {
+            Some(limit) if limit < u64::from(u32::MAX) => format!("string (max {limit} bytes)"),
+            _ => "string".into(),
+        },
         "vec" => format!(
             "Vec<{}; max {}>",
             type_label(&value["element"]),
@@ -271,6 +275,20 @@ mod tests {
                 },
                 args: args.try_into().unwrap(),
             },
+        }
+    }
+
+    #[test]
+    fn labels_string_byte_limits() {
+        for (max_len, label) in [
+            (0, "string (max 0 bytes)"),
+            (5, "string (max 5 bytes)"),
+            (u32::MAX, "string"),
+        ] {
+            assert_eq!(
+                type_label(&type_to_json(&ContractType::String { max_len })),
+                label
+            );
         }
     }
 

@@ -1,9 +1,9 @@
 # Live-node commitment fixtures
 
-Captured on 2026-12-17 from a local `x86_64-unknown-linux-gnu` build of
-`hog-devnode` at `9cfb542da6f483a811dbc42aef931f013f4b489d` with a log
-line to report the internal event indexer port. The runtime manifest reported
-`hogp/210b4c28b466e22`. The capture client used `thruput-xdr` `0.76.0`.
+Captured on 2026-12-18 from a local `x86_64-unknown-linux-gnu` build of
+`hog-devnode` at `4c667f512961ede591644753866440ec7aadec44`. The runtime
+manifest reported `hogp/494fd5a93b1345c`. The capture client used
+`thruput-xdr` `0.80.0`.
 
 Hex is the unmodified XDR `EventIndexerPulledBlock`, read using procedure 10
 only and archived from the node's origin by `examples/capture_origin.rs`, which
@@ -24,7 +24,8 @@ development seed.
 
 To recapture, use a node that matches the capture client's protocol and
 start `hog-devnode --bootstrap-manifest` with a manifest that
-allocates the public key of `thruput-firehose:fixture` account zero. The node
+allocates 1,000,000,000 storage tokens to the public key of
+`thruput-firehose:fixture` account zero. The node
 commits height 1 at startup, before any tailer can attach, and
 `hog-firehose-store tail` only bootstraps at the tip, so archive from origin
 with `examples/capture_origin.rs` and target height 1 instead. Run

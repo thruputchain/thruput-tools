@@ -489,12 +489,83 @@ fn typed_identifiers_preserve_binary_bytes_and_decode_to_base58() {
 }
 
 #[test]
+fn string_limits_count_utf8_bytes_in_arguments_and_returns() {
+    let ty = ContractType::String { max_len: 5 };
+    let metadata = CallMetadata::Spec(sample_single_arg_spec_metadata(ty.clone()));
+    let nested = numeric_tuple_metadata(ty.clone());
+    let encoded = xdrs::cxs::encode(&"café").unwrap();
+    for (method, valid, oversized, decoded) in [
+        (&metadata, "café", "café!", json!("café")),
+        (&nested, r#"["café"]"#, r#"["café!"]"#, json!(["café"])),
+    ] {
+        assert_eq!(encode_args(&[valid.into()], Some(method)).unwrap(), encoded);
+        assert_eq!(decode_return(&encoded, Some(method)), Some(decoded));
+        let err = encode_args(&[oversized.into()], Some(method)).unwrap_err();
+        assert!(
+            err.to_string().contains("max length 5 bytes (got 6)"),
+            "{err}"
+        );
+    }
+    let types = build_type_def_index(&[]).unwrap();
+    for invalid in [xdrs::cxs::encode(&"café!").unwrap(), vec![1, 0xff]] {
+        assert!(decode_spec_value(&ty, &invalid, &types).is_err());
+    }
+}
+
+#[test]
+fn zero_string_limit_accepts_only_empty_strings() {
+    let metadata = CallMetadata::Spec(sample_single_arg_spec_metadata(ContractType::String {
+        max_len: 0,
+    }));
+    let bytes = encode_args(&[String::new()], Some(&metadata)).unwrap();
+    assert_eq!(decode_return(&bytes, Some(&metadata)), Some(json!("")));
+    assert!(encode_args(&["x".into()], Some(&metadata)).is_err());
+}
+
+#[test]
+fn byte_vectors_and_arrays_keep_packed_wire_encoding() {
+    let vector = |max_len| ContractType::Vector {
+        vector: ContractVectorType {
+            element: Box::new(ContractType::U8),
+            max_len,
+        },
+    };
+    let fixed = ContractType::Array {
+        array: ContractArrayType {
+            element: Box::new(ContractType::U8),
+            len: 2,
+        },
+    };
+    for (ty, expected) in [
+        (vector(2), vec![2, 0, 255]),
+        (vector(u32::MAX), vec![2, 0, 255]),
+        (fixed, vec![0, 255]),
+    ] {
+        let metadata = CallMetadata::Spec(sample_single_arg_spec_metadata(ty));
+        let bytes = encode_args(&["0x00ff".into()], Some(&metadata)).unwrap();
+        assert_eq!(bytes, expected);
+        assert_eq!(
+            decode_return(&bytes, Some(&metadata)),
+            Some(json!("0x00ff"))
+        );
+    }
+}
+
+#[test]
 fn spec_address_and_same_length_raw_bytes_have_distinct_text_encodings() {
     let bytes = [0x42; 32];
     let text = thruput_encoding::encode(&bytes);
     for (ty, value) in [
         (ContractType::Address, text),
-        (ContractType::Bytes, format!("0x{}", "42".repeat(32))),
+        (
+            ContractType::Vector {
+                vector: ContractVectorType {
+                    element: Box::new(ContractType::U8),
+                    max_len: 32,
+                },
+            },
+            format!("0x{}", "42".repeat(32)),
+        ),
     ] {
         let metadata = numeric_tuple_metadata(ty);
         let input = serde_json::json!([value]);
@@ -683,9 +754,12 @@ fn encodes_and_decodes_embedded_spec_structured_arguments() {
             contract_field(
                 "pair",
                 ContractType::Tuple {
-                    tuple: vec![ContractType::U32, ContractType::String]
-                        .try_into()
-                        .unwrap(),
+                    tuple: vec![
+                        ContractType::U32,
+                        ContractType::String { max_len: u32::MAX },
+                    ]
+                    .try_into()
+                    .unwrap(),
                 },
             ),
         ],

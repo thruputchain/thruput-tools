@@ -274,8 +274,7 @@ fn ts_type_ref(ty: &ContractType) -> Result<String, CliError> {
         | ContractType::I128
         | ContractType::U256
         | ContractType::I256 => Ok("bigint".into()),
-        ContractType::String => Ok("string".into()),
-        ContractType::Bytes => Ok("globalThis.Uint8Array".into()),
+        ContractType::String { .. } => Ok("string".into()),
         ContractType::Address => Ok("__gh_protocol.ContractAddress".into()),
         ContractType::Option { option_inner } => {
             Ok(format!("{} | null", ts_type_ref(option_inner.as_ref())?))
@@ -1152,8 +1151,9 @@ fn spec_type_to_ts_literal(ty: &ContractType) -> Result<String, CliError> {
         ContractType::I128 => Ok("{ v: __gh_contract_spec.ContractTypeKind.I128 }".into()),
         ContractType::U256 => Ok("{ v: __gh_contract_spec.ContractTypeKind.U256 }".into()),
         ContractType::I256 => Ok("{ v: __gh_contract_spec.ContractTypeKind.I256 }".into()),
-        ContractType::String => Ok("{ v: __gh_contract_spec.ContractTypeKind.String }".into()),
-        ContractType::Bytes => Ok("{ v: __gh_contract_spec.ContractTypeKind.Bytes }".into()),
+        ContractType::String { max_len } => Ok(format!(
+            "{{ v: __gh_contract_spec.ContractTypeKind.String, max_len: {max_len}n }}"
+        )),
         ContractType::Address => Ok("{ v: __gh_contract_spec.ContractTypeKind.Address }".into()),
         ContractType::Option { option_inner } => {
             let inner_lit = spec_type_to_ts_literal(option_inner.as_ref())?;
@@ -2271,8 +2271,7 @@ fn validate_contract_type(
         | ContractType::I128
         | ContractType::U256
         | ContractType::I256
-        | ContractType::String
-        | ContractType::Bytes
+        | ContractType::String { .. }
         | ContractType::Address
         // The spec check has already scoped each parameter.
         | ContractType::TypeParam { .. } => Ok(()),
@@ -2792,10 +2791,9 @@ mod tests {
         assert_eq!(ts_type_ref(&ContractType::I128).unwrap(), "bigint");
         assert_eq!(ts_type_ref(&ContractType::U256).unwrap(), "bigint");
         assert_eq!(ts_type_ref(&ContractType::I256).unwrap(), "bigint");
-        assert_eq!(ts_type_ref(&ContractType::String).unwrap(), "string");
         assert_eq!(
-            ts_type_ref(&ContractType::Bytes).unwrap(),
-            "globalThis.Uint8Array"
+            ts_type_ref(&ContractType::String { max_len: 5 }).unwrap(),
+            "string"
         );
         assert_eq!(
             ts_type_ref(&ContractType::Address).unwrap(),
@@ -2853,6 +2851,15 @@ mod tests {
         );
     }
 
+    fn byte_vector() -> ContractType {
+        ContractType::Vector {
+            vector: ContractVectorType {
+                element: Box::new(ContractType::U8),
+                max_len: u32::MAX,
+            },
+        }
+    }
+
     #[test]
     fn generates_signed_token_returns_from_the_client_runtime() {
         let spec = counter_spec_with_methods(
@@ -2860,7 +2867,7 @@ mod tests {
                 name: spec_string("authorize"),
                 args: vec![ContractField {
                     name: spec_string("message"),
-                    ty: ContractType::Bytes,
+                    ty: byte_vector(),
                 }]
                 .try_into()
                 .unwrap(),
@@ -3395,9 +3402,12 @@ mod tests {
     #[test]
     fn maps_tuple_type() {
         let ty = ContractType::Tuple {
-            tuple: vec![ContractType::U32, ContractType::String]
-                .try_into()
-                .unwrap(),
+            tuple: vec![
+                ContractType::U32,
+                ContractType::String { max_len: u32::MAX },
+            ]
+            .try_into()
+            .unwrap(),
         };
         assert_eq!(ts_type_ref(&ty).unwrap(), "readonly [bigint, string]");
     }
@@ -3494,7 +3504,7 @@ mod tests {
                                 },
                                 ContractField {
                                     name: spec_string("msg"),
-                                    ty: ContractType::String,
+                                    ty: ContractType::String { max_len: u32::MAX },
                                 },
                             ]
                             .try_into()
@@ -3527,7 +3537,7 @@ export type Result =
             .unwrap(),
             fields: vec![ContractField {
                 name: spec_string("note"),
-                ty: ContractType::String,
+                ty: ContractType::String { max_len: 5 },
             }]
             .try_into()
             .unwrap(),
@@ -3572,7 +3582,7 @@ export type Result =
         );
         assert!(
             output.contains(
-                "{ name: __gh_s(\"note\"), ty: { v: __gh_contract_spec.ContractTypeKind.String } }"
+                "{ name: __gh_s(\"note\"), ty: { v: __gh_contract_spec.ContractTypeKind.String, max_len: 5n } }"
             ),
             "event payload field literal missing:\n{output}"
         );
@@ -3773,7 +3783,7 @@ export type Result =
                         name: spec_string("initialize"),
                         args: vec![ContractField {
                             name: spec_string("name"),
-                            ty: ContractType::String,
+                            ty: ContractType::String { max_len: u32::MAX },
                         }]
                         .try_into()
                         .unwrap(),
@@ -4030,7 +4040,7 @@ export type Result =
                 type_params: vec![].try_into().unwrap(),
                 fields: vec![ContractField {
                     name: spec_string("bytes"),
-                    ty: ContractType::Bytes,
+                    ty: byte_vector(),
                 }]
                 .try_into()
                 .unwrap(),
@@ -4058,7 +4068,7 @@ export type Result =
         let mut spec = spec_with_events();
         let mut event = ping_event_def();
         event.name = spec_id("Record");
-        event.topics.0[0].ty = ContractType::String;
+        event.topics.0[0].ty = ContractType::String { max_len: u32::MAX };
         spec.events = vec![event].try_into().unwrap();
 
         // A topic-only event's filter aliases `Record<string, never>` in the
@@ -4229,7 +4239,7 @@ export type Result =
                     type_params: vec![].try_into().unwrap(),
                     fields: vec![ContractField {
                         name: spec_string("bytes"),
-                        ty: ContractType::Bytes,
+                        ty: byte_vector(),
                     }]
                     .try_into()
                     .unwrap(),
@@ -4540,11 +4550,11 @@ export type Result =
                 name: spec_string("symbol"),
                 args: vec![ContractField {
                     name: spec_string("return"),
-                    ty: ContractType::String,
+                    ty: ContractType::String { max_len: u32::MAX },
                 }]
                 .try_into()
                 .unwrap(),
-                return_type: ContractType::String,
+                return_type: ContractType::String { max_len: u32::MAX },
                 effect: None,
             }],
             false,
@@ -5304,7 +5314,7 @@ export type Result =
 
     #[test]
     fn documents_hashed_string_and_bytes_topics() {
-        for ty in [ContractType::String, ContractType::Bytes] {
+        for ty in [ContractType::String { max_len: u32::MAX }, byte_vector()] {
             let mut spec = spec_with_events();
             spec.events.0[0].topics.0[0].ty = ty;
             let output = generate_ts_bindings(&spec, "hashed.spec.xdr").unwrap();
@@ -5623,7 +5633,7 @@ export type Result =
                         type_params: vec![].try_into().unwrap(),
                         fields: vec![ContractField {
                             name: spec_string("bytes"),
-                            ty: ContractType::Bytes,
+                            ty: byte_vector(),
                         }]
                         .try_into()
                         .unwrap(),
@@ -5701,7 +5711,7 @@ export type Result =
                         type_params: vec![].try_into().unwrap(),
                         fields: vec![ContractField {
                             name: spec_string("bytes"),
-                            ty: ContractType::Bytes,
+                            ty: byte_vector(),
                         }]
                         .try_into()
                         .unwrap(),
@@ -5715,7 +5725,7 @@ export type Result =
                 {
                     let mut event = ping_event_def();
                     event.name = spec_id("Record");
-                    event.topics.0[0].ty = ContractType::String;
+                    event.topics.0[0].ty = ContractType::String { max_len: u32::MAX };
                     event
                 },
                 // Declared in a crate named like the decoder's parameter.

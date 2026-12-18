@@ -72,7 +72,8 @@ fn batch(height: i64, count: usize) -> ViewGatewayBatchResult {
                 TransactionViewResult {
                     gas_consumed: 50,
                     output: output_value(),
-                    events: VecM(vec![event()])
+                    events: VecM(vec![event()]),
+                    outbound_messages: VecM(vec![]),
                 };
                 count
             ]),

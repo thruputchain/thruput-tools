@@ -159,10 +159,9 @@ impl<'a> Scan<'a> {
             | ContractTypeKind::I128
             | ContractTypeKind::U256
             | ContractTypeKind::I256
-            | ContractTypeKind::String
-            | ContractTypeKind::Bytes
             | ContractTypeKind::Address
             | ContractTypeKind::Opaque => Ok(()),
+            ContractTypeKind::String => self.read::<u32>().map(|_| ()),
             ContractTypeKind::Option
             | ContractTypeKind::SignedToken
             | ContractTypeKind::Encoded => self.ty(depth + 1),

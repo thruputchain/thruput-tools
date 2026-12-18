@@ -482,8 +482,7 @@ fn validate_type(
         | ContractType::I128
         | ContractType::U256
         | ContractType::I256
-        | ContractType::String
-        | ContractType::Bytes
+        | ContractType::String { .. }
         | ContractType::Address => Ok(usize::from(count_values)),
         ContractType::Option { option_inner } => validate_type(
             option_inner,
@@ -1021,9 +1020,12 @@ mod tests {
     #[test]
     fn address_display_changes_typed_values_but_not_identical_strings() {
         let spec = validated(event_spec(ContractType::Tuple {
-            tuple: vec![ContractType::Address, ContractType::String]
-                .try_into()
-                .unwrap(),
+            tuple: vec![
+                ContractType::Address,
+                ContractType::String { max_len: u32::MAX },
+            ]
+            .try_into()
+            .unwrap(),
         }));
         let address = thruput_xdr::types::ContractAddress::from([7; 32]);
         let text = crate::codec::format_contract_address(&address);

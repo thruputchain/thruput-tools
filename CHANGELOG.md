@@ -9,12 +9,23 @@
 `insufficientNativeTokens` (4). Fund the sender with native tokens to pay
 for gas before submitting again.
 
-### Managed runtime and Rust SDK
+### Contract specs and Rust SDK
 
-The CLI now uses hog-devnode 0.1.38-rc.3 and protocol crates 0.76.0.
-If you pinned an earlier runtime, run `thruput toolchain use 0.1.38-rc.3`
-before starting the node. Earlier versions use an incompatible protocol.
-New contract projects pin Rust SDK 0.68.0-rc.1.
+New contract projects pin Rust SDK 0.68.0-rc.3. The CLI uses protocol crates
+0.80.0 and hog-devnode 0.1.38-rc.4, which records each block's outbound
+messages. If you pinned an earlier runtime, run
+`thruput toolchain use 0.1.38-rc.4` before starting the node. Earlier versions
+use an incompatible protocol.
+
+Rebuild contracts and regenerate bindings. The CLI reads raw spec v7,
+final ELF spec v4 and embedded schema 3. Regenerate standalone `.spec.xdr`
+files too, as they have no version header.
+
+`thruput inspect` shows string limits in UTF-8 bytes. The CLI checks these
+limits on input and output. Generated TypeScript bindings keep the `string`
+type and include `max_len` in the spec. In `.spec.json` v2, zero permits
+only an empty string and `4294967295` means unbounded. Byte sequences use
+U8 vectors or arrays and keep their packed encoding.
 
 ### Block hash verification
 

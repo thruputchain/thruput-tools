@@ -964,12 +964,8 @@ fn encode_json_scalar_value(
                 encode_xdr_value(value).map_err(|e| encode_value_error(path, e.to_string()))
             }),
         ),
-        ContractType::String => Some(parse_json_string(value, path).and_then(|value| {
-            encode_xdr_value(value.to_owned()).map_err(|e| encode_value_error(path, e.to_string()))
-        })),
-        ContractType::Bytes => Some(
-            parse_bytes_json_value(value, path)
-                .and_then(|bytes| encode_variable_bytes(bytes, path)),
+        ContractType::String { max_len } => Some(
+            parse_json_string(value, path).and_then(|text| encode_string(text, *max_len, path)),
         ),
         ContractType::Address => Some(parse_json_string(value, path).and_then(|value| {
             let address = parse_contract_address(value)?;
@@ -1578,10 +1574,7 @@ fn encode_scalar_cli_value(ty: &ContractType, value: &str, path: &str) -> Result
             .map_err(|e| encode_value_error(path, e.to_string())),
         ContractType::I256 => encode_xdr_value(parse_numeric::<thruput_u256::I256>(value, "I256")?)
             .map_err(|e| encode_value_error(path, e.to_string())),
-        ContractType::String => {
-            encode_xdr_value(value.to_owned()).map_err(|e| encode_value_error(path, e.to_string()))
-        }
-        ContractType::Bytes => encode_variable_bytes(parse_bytes_argument(value, path)?, path),
+        ContractType::String { max_len } => encode_string(value, *max_len, path),
         ContractType::Address => encode_xdr_value(parse_contract_address(value)?)
             .map_err(|e| encode_value_error(path, e.to_string())),
         _ => Err(encode_value_error(
@@ -1589,6 +1582,19 @@ fn encode_scalar_cli_value(ty: &ContractType, value: &str, path: &str) -> Result
             "this contract argument type requires structured JSON input",
         )),
     }
+}
+
+fn encode_string(value: &str, max_len: u32, path: &str) -> Result<Vec<u8>, Error> {
+    if value.len() > max_len as usize {
+        return Err(encode_value_error(
+            path,
+            format!(
+                "string exceeds max length {max_len} bytes (got {})",
+                value.len()
+            ),
+        ));
+    }
+    encode_xdr_value(value).map_err(|e| encode_value_error(path, e.to_string()))
 }
 
 fn parse_bytes_argument(argument: &str, path: &str) -> Result<Vec<u8>, Error> {
@@ -1715,12 +1721,15 @@ fn decode_spec_scalar_value_from_reader(
             read_xdr_value::<thruput_u256::I256>(reader, path)
                 .map(|value| Value::from(value.to_string())),
         ),
-        ContractType::String => Some(read_xdr_value::<String>(reader, path).map(Value::from)),
-        ContractType::Bytes => Some(
+        ContractType::String { max_len } => Some(
             reader
-                .read_opaque_variable_owned(u32::MAX)
-                .map(hex_json_value)
-                .map_err(|e| decode_value_error(path, format!("failed to decode bytes: {e}"))),
+                .read_opaque_variable_owned(*max_len)
+                .map_err(|e| decode_value_error(path, format!("failed to decode string: {e}")))
+                .and_then(|bytes| {
+                    String::from_utf8(bytes)
+                        .map(Value::String)
+                        .map_err(|e| decode_value_error(path, format!("invalid UTF-8: {e}")))
+                }),
         ),
         ContractType::Address => Some(
             read_xdr_value::<ContractAddress>(reader, path)
