@@ -87,6 +87,15 @@ minutes = 0
 crate = "thruput-syscall"
 minutes = 0
 [[allow.package]]
+crate = "thruput-token-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-token-pausable-if"
+minutes = 0
+[[allow.package]]
+crate = "thruput-token-permit-if"
+minutes = 0
+[[allow.package]]
 crate = "thruput-trace"
 minutes = 0
 [[allow.package]]
