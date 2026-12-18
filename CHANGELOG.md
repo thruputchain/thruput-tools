@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Managed runtime and Rust SDK
+
+The CLI now uses hog-devnode 0.1.38-rc.3 and protocol crates 0.76.0.
+If you pinned an earlier runtime, run `thruput toolchain use 0.1.38-rc.3`
+before starting the node. Earlier versions use an incompatible protocol.
+New contract projects pin Rust SDK 0.68.0-rc.1.
+
 ### CLI address format
 
 Use `--address-format strkey` to show account and contract addresses as `Z`
