@@ -107,6 +107,7 @@ fn block(height: BlockHeight) -> BlockInfo {
         txs_hash: hash(),
         storage_hash: hash(),
         events_hash: hash(),
+        outbound_hash: hash(),
         prev_block_hash: hash(),
         proposal_txs_hash: hash(),
         upgrades: vec![thruput_json_rpc_types::hex::HexBytes(vec![1, 2])],

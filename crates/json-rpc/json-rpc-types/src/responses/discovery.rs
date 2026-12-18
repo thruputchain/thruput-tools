@@ -88,6 +88,7 @@ BlockInfo {
     txs_hash: SHA256Hash,
     storage_hash: StorageHash,
     events_hash: SHA256Hash,
+    outbound_hash: SHA256Hash,
     prev_block_hash: BlockHash,
     proposal_txs_hash: SHA256Hash,
     #[serde(deserialize_with = "read_hex_list")]
@@ -110,6 +111,7 @@ impl From<crate::block::BlockInfo> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            outbound_hash,
             prev_block_hash,
             proposal_txs_hash,
             upgrades,
@@ -125,6 +127,7 @@ impl From<crate::block::BlockInfo> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            outbound_hash,
             prev_block_hash,
             proposal_txs_hash,
             upgrades,

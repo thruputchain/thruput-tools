@@ -518,6 +518,7 @@ fn block_info_wire_format() {
     assert_eq!(v["txsHash"], thruput_encoding::encode(&[0x03; 32]));
     assert_eq!(v["storageHash"], thruput_encoding::encode(&[0x04; 32]));
     assert_eq!(v["eventsHash"], thruput_encoding::encode(&[0x05; 32]));
+    assert_eq!(v["outboundHash"], thruput_encoding::encode(&[0x09; 32]));
     assert_eq!(v["proposalTxsHash"], thruput_encoding::encode(&[0x06; 32]));
     assert_eq!(v["prevBlockHash"], thruput_encoding::encode(&[0x07; 32]));
     assert_eq!(v["upgrades"], serde_json::json!(["0xaabb"]));
@@ -525,6 +526,41 @@ fn block_info_wire_format() {
     assert!(v.get("network_hash").is_none());
     assert!(v.get("block_height").is_none());
     assert!(v.get("txs_hash").is_none());
+}
+
+#[test]
+fn get_block_by_height_fields_reproduce_the_consensus_hash() {
+    use thruput_json_rpc_types::responses;
+
+    let info = BlockInfo::try_from(test_consensus_value()).unwrap();
+    let wire = serde_json::to_vec(&responses::BlockInfo::from(info)).unwrap();
+    let block: responses::BlockInfo = serde_json::from_slice(&wire).unwrap();
+    let value = ConsensusValue {
+        protocol: block.protocol,
+        ext: ExtensionPoint::_0,
+        prev_hash: block.prev_block_hash.0.into(),
+        proposal_header: ProposalHeader {
+            ext: ExtensionPoint::_0,
+            network_hash: block.network_hash.0.into(),
+            config_hash: block.config_hash.0.into(),
+            proposer: block.proposer.0,
+            block_timepoint: block.block_timepoint,
+            block_height: block.block_height,
+            txs_hash: block.txs_hash.0.into(),
+            storage_hash: block.storage_hash.0.into(),
+            events_hash: block.events_hash.0.into(),
+            outbound_hash: block.outbound_hash.0.into(),
+        },
+        proposal_txs_hash: block.proposal_txs_hash.0.into(),
+        upgrades: VecM(
+            block
+                .upgrades
+                .into_iter()
+                .map(|bytes| BytesM(bytes.0))
+                .collect(),
+        ),
+    };
+    assert_eq!(consensus_value_hash(&value).unwrap(), block.block_hash);
 }
 
 #[test]

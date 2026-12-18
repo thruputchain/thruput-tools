@@ -177,7 +177,7 @@ fn result(name: &str) -> Value {
             "blockHash": ADDRESS, "protocol": 1, "networkHash": ADDRESS,
             "configHash": ADDRESS, "proposer": ADDRESS, "blockTimepoint": "0",
             "blockHeight": "812", "txsHash": ADDRESS, "storageHash": ADDRESS,
-            "eventsHash": ADDRESS, "prevBlockHash": ADDRESS, "proposalTxsHash": ADDRESS,
+            "eventsHash": ADDRESS, "outboundHash": ADDRESS, "prevBlockHash": ADDRESS, "proposalTxsHash": ADDRESS,
             "upgrades": []
         }),
         "faucet_requestAirdrop" => {
@@ -220,7 +220,7 @@ fn receipt() -> Value {
 fn native_contract_is_the_canonical_serving_artifact() {
     assert_eq!(native::build_spec(), build_spec());
     assert_eq!(build_spec()["info"]["version"], WIRE_FORMAT_VERSION);
-    assert_eq!(WIRE_FORMAT_VERSION, "14.8.0");
+    assert_eq!(WIRE_FORMAT_VERSION, "14.9.0");
 }
 
 #[test]

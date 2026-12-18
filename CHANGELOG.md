@@ -9,6 +9,11 @@ If you pinned an earlier runtime, run `thruput toolchain use 0.1.38-rc.3`
 before starting the node. Earlier versions use an incompatible protocol.
 New contract projects pin Rust SDK 0.68.0-rc.1.
 
+### Block hash verification
+
+`getBlockByHeight` includes `outboundHash` so clients can reconstruct the consensus
+value and verify `blockHash`. Wire format 14.9.0.
+
 ### CLI address format
 
 Use `--address-format strkey` to show account and contract addresses as `Z`
