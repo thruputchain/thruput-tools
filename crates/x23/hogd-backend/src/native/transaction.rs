@@ -19,6 +19,7 @@ use crate::receipt::tx_hash_to_wire;
 mod diagnostic;
 mod input;
 mod status;
+pub(crate) use diagnostic::scheduler_diagnostic;
 pub use input::input_lookup;
 pub use status::sequence_status;
 

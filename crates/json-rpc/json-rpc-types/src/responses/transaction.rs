@@ -111,6 +111,7 @@ response_enum! {
 /// subsystem's unmodified numeric diagnostic. `name`, when present, names it.
 /// An absent `name` means this server has no name for the code. As in other
 /// vocabularies, a name added by a newer server is unsupported here.
+#[derive(PartialEq, Eq)]
 SchedulerError, "source" {
     Auth("auth", true) {
         #[schemars(schema_with = "i32_schema")]
@@ -139,6 +140,7 @@ SchedulerError, "source" {
 
 response_strings! {
 /// Mempool scheduler diagnostics. Each names a protocol `SchedulerErrorCode`.
+#[derive(PartialEq, Eq)]
 SchedulerErrorName {
     Capacity("capacity", true), NativeTokenAgeUnavailable("nativeTokenAgeUnavailable", true),
     Expired("expired", true), InsufficientNativeTokens("insufficientNativeTokens", true),
@@ -148,6 +150,7 @@ SchedulerErrorName {
 
 response_strings! {
 /// Executor diagnostics. Each names a protocol `ExecResult` failure.
+#[derive(PartialEq, Eq)]
 ExecutorErrorName {
     NonDeterministicError("nonDeterministicError", true), ValidationFailure("validationFailure", true),
     MalformedTransaction("malformedTransaction", true), SystemError("systemError", true),

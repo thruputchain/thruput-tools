@@ -173,7 +173,7 @@ pub fn rpc_error_with_evidence(
         return rpc_error(&error);
     }
     match error {
-        RpcServerError::TxRejected(_) => ErrorObjectOwned::owned(
+        error if error.is_tx_rejection() => ErrorObjectOwned::owned(
             codes::FUNDING_ATTEMPT_STOPPED,
             error.to_string(),
             Some(ErrorData::FundingAttemptStopped(stopped(evidence))),
@@ -186,7 +186,7 @@ pub fn rpc_error_with_evidence(
             }
             let cause = cause
                 .as_deref()
-                .filter(|error| matches!(error, RpcServerError::TxRejected(_)))
+                .filter(|error| error.is_tx_rejection())
                 .map(|_| FundingCause::FundingAttemptStopped(stopped(Some(evidence))));
             ErrorObjectOwned::owned(
                 codes::LOCAL_FUNDING_UNRESOLVED,
