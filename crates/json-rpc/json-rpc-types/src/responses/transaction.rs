@@ -1,7 +1,10 @@
 use super::{
     Deserialize, Deserializer, EmittedEvent, JsonSchema, ResponseData, Serialize, UnknownVariant,
     Value,
-    fields::{height_schema, hex_schema, i32_schema, present, read_height, read_hex, u32_schema},
+    fields::{
+        height_schema, hex_schema, i32_schema, nullable, nullable_schema, present, read_height,
+        read_hex, u32_schema,
+    },
 };
 use crate::{BlockHeight, ContractAddress, hex::HexBytes, transaction::TxHash};
 
@@ -242,3 +245,16 @@ TransactionReceipt {
 
 /// Null means a successful lookup produced no committed receipt.
 pub type ReceiptResult = Option<TransactionReceipt>;
+
+response_object! {
+/// Both halves of one indexed transaction read. `receipt` means exactly what
+/// `getTransactionReceipt` returns, and `input` exactly what `getTransactionInput`
+/// returns, including the 4 MiB body limit. A result is returned only when both
+/// halves pass their own method's checks; otherwise the whole call fails.
+TransactionResult {
+    #[serde(deserialize_with = "nullable")]
+    #[schemars(schema_with = "nullable_schema::<TransactionReceipt>")]
+    receipt: Option<TransactionReceipt>,
+    input: TransactionInputResult,
+}
+}

@@ -651,3 +651,55 @@ fn indexed_commitment_needs_identity_but_not_receipt_payload() {
         assert!(error.observation.is_none());
     }
 }
+
+#[test]
+fn combined_lookup_matches_each_single_lookup_for_the_same_record() {
+    fn same<T: std::fmt::Debug>(
+        combined: &Result<T, NativeReadError>,
+        single: &Result<T, NativeReadError>,
+    ) {
+        match (combined, single) {
+            (Ok(combined), Ok(single)) => {
+                assert_eq!(format!("{combined:?}"), format!("{single:?}"));
+            }
+            (Err(combined), Err(single)) => {
+                assert_eq!(combined.to_string(), single.to_string());
+                assert_eq!(
+                    format!("{:?}", combined.observation),
+                    format!("{:?}", single.observation)
+                );
+            }
+            _ => panic!("combined and single lookups disagree"),
+        }
+    }
+    let (retained_hash, retained, _) = retained_input();
+    let mut substituted = retained.clone();
+    let TxInfoResult::TxInfoFound { info } = &mut substituted else {
+        unreachable!()
+    };
+    info.tx.signed_tx.tx.uniquifier.nonce += 1;
+    let not_found = TxInfoResult::Default {
+        outcome: xdrs::XDRDiscriminant::from_discriminant(TxInfoOutcome::TxInfoNotFound.0),
+    };
+    let unknown = TxInfoResult::Default {
+        outcome: xdrs::XDRDiscriminant::from_discriminant(9999),
+    };
+    for (hash, record) in [
+        (retained_hash, retained),
+        // A valid receipt beside a substituted body.
+        (retained_hash, substituted),
+        // A receipt payload that fails after identity validation.
+        (hash(), found(undecodable_log(), 42)),
+        (hash(), not_found),
+        (hash(), unknown),
+        (
+            hash(),
+            recent(conflict(DbConflictCode::ReplayProtection), 43),
+        ),
+        (hash(), recent(conflict(DbConflictCode(9999)), 43)),
+    ] {
+        let combined = transaction_lookup(hash, record.clone());
+        same(&combined.receipt, &receipt_lookup(hash, record.clone()));
+        same(&combined.input, &input_lookup(hash, record));
+    }
+}

@@ -36,6 +36,9 @@ macro_rules! native_methods {
             get_transaction_receipt("getTransactionReceipt", named, plain): $crate::types::requests::TransactionQuery => $crate::types::responses::ReceiptResult;
             /// Read retained committed Transaction XDR. Unavailable does not prove nonexecution.
             get_transaction_input("getTransactionInput", named, plain): $crate::types::requests::TransactionQuery => $crate::types::responses::TransactionInputResult;
+            /// Read the receipt and retained input from one indexed lookup. Each half has
+            /// its single-method meaning; if either half fails its checks, the call fails.
+            get_transaction("getTransaction", named, plain): $crate::types::requests::TransactionQuery => $crate::types::responses::TransactionResult;
             /// Simulate an invocation without committing state.
             simulate_invocation("simulateInvocation", named, plain): $crate::types::requests::SimulateInvocationRequest => $crate::types::responses::SimulationResult;
             /// Simulate a batch against one state snapshot.

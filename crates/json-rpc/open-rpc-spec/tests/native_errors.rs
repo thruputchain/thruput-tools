@@ -43,7 +43,7 @@ fn catalogue_has_twelve_components_thirteen_kinds_and_unique_method_codes() {
     let document = decorated();
     let components = document["components"]["errors"].as_object().unwrap();
     assert_eq!(components.len(), 12);
-    assert_eq!(errors::METHODS.len(), 30);
+    assert_eq!(errors::METHODS.len(), 31);
     assert_eq!(
         document["components"]["schemas"]["Preserved"],
         json!({"type": "boolean"})
@@ -200,6 +200,8 @@ fn method_schemas_restrict_evidence_and_shared_code_refinements() {
     assert!(
         validator(&document, "getTransactionReceipt", "BackendDataInvalid").is_valid(&observed)
     );
+    assert!(validator(&document, "getTransaction", "BackendDataInvalid").is_valid(&observed));
+    assert!(!validator(&document, "getTransactionInput", "BackendDataInvalid").is_valid(&observed));
     assert!(
         !validator(&document, "getTransactionStatus", "BackendDataInvalid").is_valid(&observed)
     );

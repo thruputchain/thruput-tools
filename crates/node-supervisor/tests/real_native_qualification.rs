@@ -726,6 +726,7 @@ async fn check_discovery(native: &NativeClient<HttpClient>) -> TestResult {
         "getTransactionStatus",
         "getTransactionReceipt",
         "getTransactionInput",
+        "getTransaction",
         "getBlockByHeight",
         "getEvents",
         "getTransactionsByRootAddress",

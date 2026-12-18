@@ -52,6 +52,7 @@ core_results! {
     status("getTransactionStatus"): req::TransactionQuery => res::TransactionStatus,
     receipt("getTransactionReceipt"): req::TransactionQuery => res::ReceiptResult,
     input("getTransactionInput"): req::TransactionQuery => res::TransactionInputResult,
+    transaction("getTransaction"): req::TransactionQuery => res::TransactionResult,
     simulation("simulateInvocation"): req::SimulateInvocationRequest => res::SimulationResult,
     simulations("simulateInvocations"): req::SimulateInvocationsRequest => res::SimulationResults,
     storage("getStorage"): req::StorageQuery => res::StorageResult,
@@ -120,6 +121,7 @@ fn valid(method: &str) -> Value {
         "sendTransaction" => json!({"transactionHash": identifier(), "admission": "accepted"}),
         "getTransactionStatus" => json!({"status": "committed", "blockHeight": "42"}),
         "getTransactionReceipt" => receipt(),
+        "getTransaction" => json!({"receipt": receipt(), "input": valid("getTransactionInput")}),
         "simulateInvocation" => {
             let mut value = invocation();
             value["stateBlockHeight"] = json!("42");
@@ -177,7 +179,7 @@ fn check(method: &str, raw: &Value, expected: Option<bool>, schema_valid: bool) 
 #[test]
 fn all_core_results_have_known_schemas_and_roundtrip_without_legacy_fields() {
     let document = spec();
-    assert_eq!(document["methods"].as_array().unwrap().len(), 21);
+    assert_eq!(document["methods"].as_array().unwrap().len(), 22);
     for (method, _, encode) in cases() {
         let value = valid(method);
         check(method, &value, Some(true), true);
@@ -192,7 +194,7 @@ fn all_core_results_have_known_schemas_and_roundtrip_without_legacy_fields() {
     for method in ["getTransactionReceipt", "getBlockByHeight"] {
         check(method, &Value::Null, Some(true), true);
     }
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.9.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.10.0");
 }
 
 #[test]

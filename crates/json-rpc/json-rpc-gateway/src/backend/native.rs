@@ -1,7 +1,9 @@
 use super::{
     ContractAddress, GatewayBackend, RpcRequestContext, RpcServerError, async_trait, handlers,
 };
-use thruput_json_rpc_server::native::transaction::{NativeReadError, NativeTransactionReadPlane};
+use thruput_json_rpc_server::native::transaction::{
+    NativeReadError, NativeTransactionRead, NativeTransactionReadPlane,
+};
 use thruput_json_rpc_server::{
     ViewBatchConfig,
     native::read::{NativeSimulationPlane, NativeStatePlane, StateKey},
@@ -97,6 +99,15 @@ impl NativeTransactionReadPlane for GatewayBackend {
     ) -> Result<Option<out::TransactionReceipt>, NativeReadError> {
         let context = self.bounded_context(context);
         handlers::receipt::native_transaction_receipt(&self.ctx, context, tx_hash).await
+    }
+    #[tracing::instrument(skip_all)]
+    async fn native_transaction(
+        &self,
+        context: RpcRequestContext,
+        tx_hash: TxHash,
+    ) -> Result<NativeTransactionRead, NativeReadError> {
+        let context = self.bounded_context(context);
+        handlers::receipt::native_transaction(&self.ctx, context, tx_hash).await
     }
 
     #[tracing::instrument(skip_all)]

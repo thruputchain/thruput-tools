@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Combined transaction read
+
+`getTransaction` returns `{ "receipt": TransactionReceipt | null, "input":
+TransactionInputResult }` for one `transactionHash` from a single indexer lookup,
+so a client that needs both halves makes one call instead of two. Each half means
+what `getTransactionReceipt` and `getTransactionInput` return; if either half
+fails its checks, the call fails. Wire format 14.10.0.
+
 ### Never-funded senders
 
 `sendTransaction` now rejects a never-funded sender immediately with
