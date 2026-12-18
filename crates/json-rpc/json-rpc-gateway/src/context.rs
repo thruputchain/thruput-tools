@@ -491,12 +491,37 @@ pub(crate) async fn connect_optional_scheduler(
         );
     }
     match intro_result {
-        Ok(outcome) if intro::sched_gateway(outcome).accepted() => Ok(Some(client)),
+        Ok(outcome) if intro::sched_gateway(outcome).accepted() => {
+            tracing::info!(
+                addr = address,
+                service = "SchedGateway",
+                version = 1,
+                "scheduler gateway connected on negotiated ONC-RPC version"
+            );
+            Ok(Some(client))
+        }
         Ok(outcome) => Err(ConnectError::StartupRejected {
             service: "scheduler_gateway",
             addr: address.to_string(),
             reason: intro_rejection_reason(intro::sched_gateway(outcome), &protocol_version),
         }),
+        Err(rpc_driver::RpcError::InvalidVersion { low, high }) => {
+            Err(
+                ConnectError::StartupRejected {
+                    service: "scheduler_gateway",
+                    addr: address.to_string(),
+                    reason: thruput_hogd_backend::negotiate::NegotiateError::<
+                        std::convert::Infallible,
+                    >::NoSharedVersion {
+                        service: "SchedGateway",
+                        tried: vec![1],
+                        server_low: low,
+                        server_high: high,
+                    }
+                    .to_string(),
+                },
+            )
+        }
         Err(source) => {
             tracing::warn!(
                 addr = address,
@@ -704,12 +729,37 @@ where
     };
 
     match intro_outcome {
-        Ok(outcome) if outcome.accepted() => Ok(Some(client)),
+        Ok(outcome) if outcome.accepted() => {
+            tracing::info!(
+                addr = address,
+                service = names.service,
+                version = 1,
+                "backend connected on negotiated ONC-RPC version"
+            );
+            Ok(Some(client))
+        }
         Ok(outcome) => Err(ConnectError::StartupRejected {
             service: names.service,
             addr: address.to_string(),
             reason: intro_rejection_reason(outcome, &protocol_version),
         }),
+        Err(rpc_driver::RpcError::InvalidVersion { low, high }) => {
+            Err(
+                ConnectError::StartupRejected {
+                    service: names.service,
+                    addr: address.to_string(),
+                    reason: thruput_hogd_backend::negotiate::NegotiateError::<
+                        std::convert::Infallible,
+                    >::NoSharedVersion {
+                        service: names.service,
+                        tried: vec![1],
+                        server_low: low,
+                        server_high: high,
+                    }
+                    .to_string(),
+                },
+            )
+        }
         Err(source) => {
             tracing::warn!(
                 addr = address,
