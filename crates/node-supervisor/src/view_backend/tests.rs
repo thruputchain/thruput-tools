@@ -89,6 +89,7 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                             },
                             gas_consumed: call.invocation.gas_limit,
                             events: VecM(vec![]),
+                            outbound_messages: VecM(vec![]),
                         })
                         .collect(),
                 ),

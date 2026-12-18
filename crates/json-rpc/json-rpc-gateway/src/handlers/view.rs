@@ -240,6 +240,7 @@ mod tests {
                             },
                             gas_consumed: call.invocation.gas_limit,
                             events: VecM(vec![]),
+                            outbound_messages: VecM(vec![]),
                         });
                 return Ok(ViewGatewayBatchResult::ViewGatewayBatchOk {
                     payload: ViewGatewayBatchPayload {
@@ -283,6 +284,7 @@ mod tests {
                                 },
                                 gas_consumed: call.invocation.gas_limit,
                                 events: VecM(vec![]),
+                                outbound_messages: VecM(vec![]),
                             })
                             .collect(),
                     ),

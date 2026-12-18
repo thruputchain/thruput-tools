@@ -317,10 +317,10 @@ mod tests {
     #[test]
     fn live_fixtures_report_bytes_auth_events_and_outcomes() {
         let bootstrap = inspect(&fixture(include_str!("../tests/fixtures/bootstrap.hex"))).unwrap();
-        assert_eq!(bootstrap["record_bytes"], 1136);
+        assert_eq!(bootstrap["record_bytes"], 1132);
         assert_eq!(
             bootstrap["bytes"],
-            json!({"consensus":320,"event_logs":508,"transaction_bodies":204})
+            json!({"consensus":320,"event_logs":504,"transaction_bodies":200})
         );
         assert_eq!(bootstrap["events"]["count"], 4);
         assert_eq!(bootstrap["outcomes"]["success"], 1);

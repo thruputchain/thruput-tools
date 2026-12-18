@@ -11,8 +11,8 @@ for gas before submitting again.
 
 ### Contract specs and Rust SDK
 
-New contract projects pin Rust SDK 0.68.0-rc.2. The CLI uses protocol crates
-0.79.0. Local nodes need a runtime built for the same protocol.
+New contract projects pin Rust SDK 0.68.0-rc.3. The CLI uses protocol crates
+0.80.0. Local nodes need a runtime built for the same protocol.
 
 Rebuild contracts and regenerate bindings. The CLI reads raw spec v7,
 final ELF spec v4 and embedded schema 3. Regenerate standalone `.spec.xdr`
