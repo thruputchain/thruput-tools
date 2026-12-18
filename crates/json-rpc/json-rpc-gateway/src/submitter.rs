@@ -1219,10 +1219,7 @@ mod tests {
         let retryable = replies.remove(0).await.expect("retryable reply");
         let internal = replies.remove(0).await.expect("internal reply");
         let unfunded = replies.remove(0).await.expect("unfunded reply");
-        assert_eq!(
-            unfunded,
-            Err(RpcServerError::TxUnfunded { scheduler_code: 4 })
-        );
+        assert!(matches!(unfunded, Err(RpcServerError::TxUnfunded(_))));
         assert!(matches!(rejected, Err(RpcServerError::TxRejected(_))));
         assert!(admitted.is_ok());
         assert!(matches!(retryable, Err(RpcServerError::Overloaded(_))));

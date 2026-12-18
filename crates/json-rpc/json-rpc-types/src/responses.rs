@@ -46,7 +46,7 @@ impl<'de, T: DeserializeOwned + ResponseData> Deserialize<'de> for DecodedRespon
 
 /// Reader-only unfamiliar tagged payload. It cannot be constructed with a
 /// malformed or known tag through the response deserializer.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct UnknownVariant(Value);
 

@@ -9,6 +9,8 @@ use thruput_node_rpc::{
 };
 use xdrs::XDRDiscriminant;
 
+use crate::native::transaction::scheduler_diagnostic;
+
 /// What the scheduler gateway answered when asked for the committed tip.
 #[derive(Debug)]
 pub enum TipAnswer {
@@ -28,9 +30,9 @@ pub enum TipAnswer {
 pub fn submit_result(outcome: SchedGatewaySubmitOutcome) -> Result<(), RpcServerError> {
     match outcome {
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted => Ok(()),
-        SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded => Err(RpcServerError::TxUnfunded {
-            scheduler_code: SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens.0,
-        }),
+        SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded => Err(RpcServerError::TxUnfunded(
+            scheduler_diagnostic(SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens),
+        )),
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected => {
             Err(RpcServerError::TxRejected(
                 "scheduler rejected authentication for the signed transaction".into(),

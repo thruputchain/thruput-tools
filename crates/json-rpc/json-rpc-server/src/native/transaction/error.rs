@@ -10,7 +10,6 @@ use thruput_json_rpc_types::{
             codes,
         },
     },
-    responses::{SchedulerError, SchedulerErrorName},
     transaction::TxHash,
 };
 
@@ -128,13 +127,9 @@ fn rejection_data(
             Some(TransactionRejectedReason::AuthenticationRejected),
             None,
         ),
-        (RpcServerError::TxUnfunded { scheduler_code }, AttemptAdmission::Rejected) => (
-            None,
-            Some(SchedulerError::Scheduler {
-                code: *scheduler_code,
-                name: Some(SchedulerErrorName::InsufficientNativeTokens),
-            }),
-        ),
+        (RpcServerError::TxUnfunded(error), AttemptAdmission::Rejected) => {
+            (None, Some(error.clone()))
+        }
         _ => return None,
     };
     Some(ErrorData::TransactionRejected {
@@ -296,7 +291,11 @@ mod tests {
 
     #[test]
     fn unfunded_submission_requires_refusal_and_reports_the_scheduler_error() {
-        let cause = RpcServerError::TxUnfunded { scheduler_code: 4 };
+        use thruput_json_rpc_types::responses::{SchedulerError, SchedulerErrorName};
+        let cause = RpcServerError::TxUnfunded(SchedulerError::Scheduler {
+            code: 4,
+            name: Some(SchedulerErrorName::InsufficientNativeTokens),
+        });
         let attempt = SubmissionAttempt::default();
         let hash = TxHash(Base58([1; 32].into()));
         assert!(attempt.begin_dispatch());

@@ -8,12 +8,20 @@ use thruput_json_rpc_types::{
     block::ChainTip,
     hex::HexBytes,
     receipt::TransactionReceipt,
+    responses::{SchedulerError, SchedulerErrorName},
     transaction::{
         ConflictCode, ConflictDiagnostic, SchedulerTransactionErrorSource, TransactionStatus,
     },
 };
 
 use super::*;
+
+fn unfunded() -> RpcServerError {
+    RpcServerError::TxUnfunded(SchedulerError::Scheduler {
+        code: 4,
+        name: Some(SchedulerErrorName::InsufficientNativeTokens),
+    })
+}
 
 struct CountingBuilder {
     constructions: AtomicUsize,
@@ -478,10 +486,7 @@ async fn ambiguous_retry_resubmits_exact_signed_bytes_without_reconstruction() {
 
 #[tokio::test]
 async fn deterministic_submit_rejection_is_terminal_without_status_reconciliation() {
-    for rejection in [
-        RpcServerError::TxRejected("expired".into()),
-        RpcServerError::TxUnfunded { scheduler_code: 4 },
-    ] {
+    for rejection in [RpcServerError::TxRejected("expired".into()), unfunded()] {
         let backend = Arc::new(
             TestBackend::new(vec![Err(rejection.clone())]).with_status_results(vec![Err(
                 RpcServerError::BackendUnavailable("status unavailable".into()),
@@ -1489,10 +1494,7 @@ async fn native_faucet_returns_pending_hash_after_one_submission() {
 #[tokio::test]
 async fn native_local_unresolved_retains_signed_bytes_and_stopped_cause() {
     use thruput_json_rpc_server::native::funding::NativeFundingPlane;
-    for rejection in [
-        RpcServerError::TxRejected("expired".into()),
-        RpcServerError::TxUnfunded { scheduler_code: 4 },
-    ] {
+    for rejection in [RpcServerError::TxRejected("expired".into()), unfunded()] {
         let dir = tempfile::tempdir().unwrap();
         let backend = Arc::new(
             TestBackend::new(vec![Err(rejection)])

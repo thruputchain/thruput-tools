@@ -17,10 +17,9 @@ pub(super) fn scheduler_error(
 ) -> Result<out::SchedulerError, NativeReadError> {
     Ok(match source {
         Source::SchedulerTransactionErrorAuth => out::SchedulerError::Auth { code },
-        Source::SchedulerTransactionErrorScheduler => out::SchedulerError::Scheduler {
-            code,
-            name: scheduler_name(SchedulerErrorCode(code)),
-        },
+        Source::SchedulerTransactionErrorScheduler => {
+            scheduler_diagnostic(SchedulerErrorCode(code))
+        }
         Source::SchedulerTransactionErrorExecutor => out::SchedulerError::Executor {
             code,
             name: executor_name(ExecResult(code)),
@@ -33,6 +32,13 @@ pub(super) fn scheduler_error(
             .into());
         }
     })
+}
+
+pub(crate) fn scheduler_diagnostic(code: SchedulerErrorCode) -> out::SchedulerError {
+    out::SchedulerError::Scheduler {
+        code: code.0,
+        name: scheduler_name(code),
+    }
 }
 
 /// Name a scheduler code. Every code that the protocol defines has a name.

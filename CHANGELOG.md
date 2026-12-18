@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Never-funded senders
+
+`sendTransaction` now rejects a never-funded sender immediately with
+`transactionRejected` (`-32001`) and the scheduler diagnostic
+`insufficientNativeTokens` (4). Fund the sender with native tokens to pay
+for gas before submitting again.
+
 ### Managed runtime and Rust SDK
 
 The CLI now uses hog-devnode 0.1.38-rc.3 and protocol crates 0.76.0.

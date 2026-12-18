@@ -36,7 +36,7 @@ pub enum RpcServerError {
 
     /// The scheduler confirmed that the sender has no native tokens.
     #[error("transaction rejected: fund the sender with native tokens to pay for gas")]
-    TxUnfunded { scheduler_code: i32 },
+    TxUnfunded(thruput_json_rpc_types::responses::SchedulerError),
 
     /// Invalid method parameter value.
     #[error("invalid params: {0}")]
@@ -82,7 +82,7 @@ pub enum RpcServerError {
 impl RpcServerError {
     /// Whether the backend refused the transaction rather than failing to answer.
     pub fn is_tx_rejection(&self) -> bool {
-        matches!(self, Self::TxRejected(_) | Self::TxUnfunded { .. })
+        matches!(self, Self::TxRejected(_) | Self::TxUnfunded(_))
     }
 
     /// Preserve a decoder failure without changing the legacy wire error.
@@ -102,7 +102,7 @@ impl RpcServerError {
             Self::LocalFundingUnresolved { .. } => codes::LOCAL_FUNDING_UNRESOLVED,
             Self::ViewHeightUnavailable(_) => codes::VIEW_HEIGHT_UNAVAILABLE,
             Self::TxInvalid(_) | Self::TxInvalidDetailed(_) => codes::TX_INVALID,
-            Self::TxRejected(_) | Self::TxUnfunded { .. } => codes::TX_REJECTED,
+            Self::TxRejected(_) | Self::TxUnfunded(_) => codes::TX_REJECTED,
             Self::InvalidParam(_) => codes::INVALID_PARAMS,
             Self::BackendUnavailable(_)
             | Self::BackendDataInvalid { .. }

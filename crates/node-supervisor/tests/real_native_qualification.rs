@@ -14,7 +14,7 @@ use thruput_json_rpc_types::{
     ContractAddress,
     base58::Base58,
     bootstrap_manifest::BootstrapManifestAllocation,
-    error::native::{DecodedError, ErrorData},
+    error::native::{AttemptAdmission, DecodedError, ErrorData, codes},
     events::IterationOrder,
     hex::HexBytes,
     requests as input, responses as output,
@@ -29,7 +29,7 @@ use thruput_signing::{
     encode_signed_transaction_xdr, native_token_transfer_calldata, sign_transaction,
     transaction_hash,
 };
-use thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN;
+use thruput_xdr::{genesis_addresses::ADDRESS_NATIVE_TOKEN, transaction::SignedTransaction};
 
 const AMOUNT: u128 = 50_000_000;
 const GAS: u64 = 25_000_000;
@@ -182,6 +182,7 @@ async fn exercise(
     .await?;
     check_block_continuations(node, &native, sender, recipient, signing_network).await?;
     check_invalid_signature_rejected(&native, sender, recipient, signing_network).await?;
+    check_unfunded_sender_rejected(node, &native, sender, signing_network).await?;
     check_insufficient_native_tokens_dropped(node, &native, sender, signing_network).await?;
     check_unfunded_deployment_conflict(node, &native, sender, signing_network, deployable).await?;
     for (atomic, salt, nonce) in [(false, 2, 3_000), (true, 3, 3_100)] {
@@ -499,6 +500,66 @@ async fn check_insufficient_native_tokens_dropped(
     Err(format!("underfunded transfer was not dropped: {last_status:?}").into())
 }
 
+async fn submit_for_rejection(
+    native: &NativeClient<HttpClient>,
+    signed: &SignedTransaction,
+) -> TestResult<ErrorData> {
+    let Err(NativeClientError::Application { source, data }) = native
+        .send_transaction(input::SendTransactionRequest {
+            signed_transaction: HexBytes(encode_signed_transaction_xdr(signed)?),
+        })
+        .await
+    else {
+        return Err("expected a typed admission refusal".into());
+    };
+    require(
+        source.code() == codes::TRANSACTION_REJECTED,
+        &format!("unexpected admission error: {source:?}"),
+    )?;
+    let DecodedError::Known { data, .. } = *data else {
+        return Err(format!("unclassified rejection: {data:?}").into());
+    };
+    Ok(*data)
+}
+
+async fn check_unfunded_sender_rejected(
+    node: &NodeSupervisorHandle,
+    native: &NativeClient<HttpClient>,
+    funder: &LocalSigner,
+    signing_network: thruput_xdr::types::NetworkHash,
+) -> TestResult {
+    let sender = random_signer()?;
+    let recipient =
+        Base58(PubkeyAccount::from_public_key_bytes(funder.verifying_key_bytes(), 0).address());
+    let signed = signed_transfer(native, &sender, recipient, signing_network, 1, GAS).await?;
+    let expected_hash = TxHash(Base58(transaction_hash(&signed.tx)?));
+    let data = submit_for_rejection(native, &signed).await?;
+    require(
+        matches!(data, ErrorData::TransactionRejected {
+            admission: AttemptAdmission::Rejected,
+            transaction_hash: Some(hash),
+            reason: None,
+            error: Some(output::SchedulerError::Scheduler {
+                code: 4,
+                name: Some(output::SchedulerErrorName::InsufficientNativeTokens),
+            }),
+        } if hash == expected_hash),
+        &format!("unexpected unfunded refusal: {data:?}"),
+    )?;
+
+    // Cover the transfer amount plus gas and storage collateral.
+    let address =
+        Base58(PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0).address());
+    for nonce in [6, 7] {
+        send_transfer(node, native, funder, address, signing_network, nonce).await?;
+    }
+    let receipt = send_transfer(node, native, &sender, recipient, signing_network, 2).await?;
+    require(
+        matches!(receipt.execution, output::ReceiptExecution::Return { .. }),
+        "the funded sender's transfer failed",
+    )
+}
+
 /// A funded sender's transfer with a corrupted signature is refused at
 /// admission as a typed rejection, never acknowledged with a hash.
 async fn check_invalid_signature_rejected(
@@ -507,56 +568,23 @@ async fn check_invalid_signature_rejected(
     recipient: ContractAddress,
     signing_network: thruput_xdr::types::NetworkHash,
 ) -> TestResult {
-    use thruput_json_rpc_types::error::native::{
-        AttemptAdmission, Reason, TransactionRejectedReason, codes,
-    };
+    use thruput_json_rpc_types::error::native::{Reason, TransactionRejectedReason};
 
-    let account = PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0);
-    let calldata = native_token_transfer_calldata(&recipient.0, AMOUNT)?;
-    let tip = known(native.get_chain_tip(input::EmptyRequest {}).await?)?;
-    let tx = build_default_wallet_call_transaction(BuildDefaultWalletCallTransaction {
-        account: &account,
-        target_address: ADDRESS_NATIVE_TOKEN,
-        target_entrypoint: NATIVE_TOKEN_TRANSFER_ENTRYPOINT,
-        target_calldata: &calldata,
-        target_gas_limit: GAS,
-        gas_limit: GAS,
-        block_expiry_height: tip.block_height.as_blocks() + 100,
-        nonce: 1_000,
-    })?;
-    let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
-    let mut signed = sign_transaction(
-        tx,
-        sender,
-        SignTransactionParams::default(),
-        &signing_network,
-    )?;
+    let mut signed =
+        signed_transfer(native, sender, recipient, signing_network, 1_000, GAS).await?;
+    let expected_hash = TxHash(Base58(transaction_hash(&signed.tx)?));
     signed.signatures.0[0].signature = thruput_xdr::types::Signature::Ed25519 {
         ed25519: [0; 64].into(),
     };
-    let Err(NativeClientError::Application { source, data }) = native
-        .send_transaction(input::SendTransactionRequest {
-            signed_transaction: HexBytes(encode_signed_transaction_xdr(&signed)?),
-        })
-        .await
-    else {
-        return Err("an invalid signature must be refused with a typed error".into());
-    };
-    require(
-        source.code() == codes::TRANSACTION_REJECTED,
-        &format!("invalid signature returned {source:?}"),
-    )?;
-    let DecodedError::Known { data, raw } = *data else {
-        return Err(format!("unclassified rejection: {data:?}").into());
-    };
+    let data = submit_for_rejection(native, &signed).await?;
     let ErrorData::TransactionRejected {
         admission: AttemptAdmission::Rejected,
         reason,
         transaction_hash,
         ..
-    } = *data
+    } = &data
     else {
-        return Err(format!("unexpected rejection evidence: {raw}").into());
+        return Err(format!("unexpected rejection evidence: {data:?}").into());
     };
     require(
         matches!(
@@ -565,11 +593,11 @@ async fn check_invalid_signature_rejected(
                 TransactionRejectedReason::AuthenticationRejected
             ))
         ),
-        &format!("unexpected rejection reason: {raw}"),
+        &format!("unexpected rejection reason: {data:?}"),
     )?;
     require(
         transaction_hash.is_none_or(|hash| hash == expected_hash),
-        &format!("rejection names another transaction: {raw}"),
+        &format!("rejection names another transaction: {data:?}"),
     )
 }
 
@@ -586,14 +614,14 @@ async fn send_transfer(
     wait_for_receipt(native, signing_network, hash).await
 }
 
-async fn submit_transfer(
+async fn signed_transfer(
     native: &NativeClient<HttpClient>,
     sender: &LocalSigner,
     recipient: ContractAddress,
     signing_network: thruput_xdr::types::NetworkHash,
     nonce: u64,
     gas_limit: u64,
-) -> TestResult<TxHash> {
+) -> TestResult<SignedTransaction> {
     let account = PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0);
     let calldata = native_token_transfer_calldata(&recipient.0, AMOUNT)?;
     let tip = known(native.get_chain_tip(input::EmptyRequest {}).await?)?;
@@ -607,13 +635,25 @@ async fn submit_transfer(
         block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce,
     })?;
-    let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
-    let signed = sign_transaction(
+    Ok(sign_transaction(
         tx,
         sender,
         SignTransactionParams::default(),
         &signing_network,
-    )?;
+    )?)
+}
+
+async fn submit_transfer(
+    native: &NativeClient<HttpClient>,
+    sender: &LocalSigner,
+    recipient: ContractAddress,
+    signing_network: thruput_xdr::types::NetworkHash,
+    nonce: u64,
+    gas_limit: u64,
+) -> TestResult<TxHash> {
+    let signed =
+        signed_transfer(native, sender, recipient, signing_network, nonce, gas_limit).await?;
+    let expected_hash = TxHash(Base58(transaction_hash(&signed.tx)?));
     // Exactly one send. The waiter below has only read methods available.
     let admitted = known(
         native
