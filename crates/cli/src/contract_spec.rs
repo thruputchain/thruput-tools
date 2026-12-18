@@ -9,7 +9,7 @@ mod bounded;
 pub(crate) mod onchain;
 
 /// Canonical TXS/XDR `ContractSpec` schema embedded in RV32 v6 artifacts.
-pub const ARTIFACT_SPEC_SCHEMA_VERSION: u32 = 2;
+pub const ARTIFACT_SPEC_SCHEMA_VERSION: u32 = 3;
 
 /// One registered interface in the contract spec.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -279,7 +279,7 @@ fn encode_and_export_spec(
 ) -> Result<FinalizedSpec, CliError> {
     let xdr_bytes = xdrs::txs::encode(&spec)
         .map_err(|e| CliError::SpecFailed(format!("failed to encode .spec.xdr: {e}")))?;
-    // Use the same schema-1 limits at build, deploy, inspect, and SDK discovery.
+    // Use the same limits at build, deploy, inspect, and SDK discovery.
     // Reject before publishing any sidecar or finalized artifact.
     bounded::check(&xdr_bytes).map_err(|e| CliError::SpecFailed(e.to_string()))?;
     let spec_json_path = spec_json_sidecar_path(artifact);
@@ -380,7 +380,7 @@ mod tests {
     }
 
     #[test]
-    fn rv32_artifact_rejects_unknown_spec_schema() {
+    fn rv32_artifact_rejects_previous_spec_schema_before_decoding() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("demo.rv32a");
         let artifact = thruput_rv32_artifact::build_artifact_with_spec(
@@ -390,7 +390,7 @@ mod tests {
             0,
             64,
             Some(thruput_rv32_artifact::ArtifactSpec {
-                schema_version: 99,
+                schema_version: 2,
                 bytes: &[1],
             }),
         )
@@ -400,7 +400,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .contains("unsupported embedded spec schema 99")
+                .contains("unsupported embedded spec schema 2")
         );
     }
 

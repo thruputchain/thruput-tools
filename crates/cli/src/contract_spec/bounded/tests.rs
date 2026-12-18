@@ -132,8 +132,7 @@ fn preserves_all_type_variants_in_every_recursive_position() {
         ContractType::I128,
         ContractType::U256,
         ContractType::I256,
-        ContractType::String,
-        ContractType::Bytes,
+        ContractType::String { max_len: 5 },
         ContractType::Address,
         named(id()),
         ContractType::Option {
@@ -291,8 +290,17 @@ fn rejects_trailing_bytes() {
 }
 
 #[test]
+fn rejects_a_string_return_without_a_limit() {
+    let mut bytes = nested_return(1, ContractTypeKind::Option);
+    bytes[28..32].copy_from_slice(&ContractTypeKind::String.0.to_be_bytes());
+    assert!(matches!(check(&bytes), Err(Error::Read(_))));
+}
+
+#[test]
 fn rejects_unknown_type_discriminant() {
     let mut bytes = nested_return(1, ContractTypeKind::Option);
-    bytes[28..32].copy_from_slice(&i32::MAX.to_be_bytes());
-    assert!(matches!(check(&bytes), Err(Error::Discriminant("type", _))));
+    for tag in [9, i32::MAX] {
+        bytes[28..32].copy_from_slice(&tag.to_be_bytes());
+        assert!(matches!(check(&bytes), Err(Error::Discriminant("type", n)) if n == tag));
+    }
 }

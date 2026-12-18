@@ -125,7 +125,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Uint8Array") },
         type_params: [],
         fields: [
-          { name: __gh_s("bytes"), ty: { v: __gh_contract_spec.ContractTypeKind.Bytes } },
+          { name: __gh_s("bytes"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 4294967295n } } },
         ],
       },
     },
@@ -185,7 +185,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo::globalThis"), declared: __gh_s("Blob") },
         type_params: [],
         fields: [
-          { name: __gh_s("bytes"), ty: { v: __gh_contract_spec.ContractTypeKind.Bytes } },
+          { name: __gh_s("bytes"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, max_len: 4294967295n } } },
         ],
       },
     },
@@ -195,10 +195,10 @@ export const spec: __gh_client_contract.ContractSpec = {
       name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Record") },
       signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("abababababababababababababababababababababababababababababababab")),
       topics: [
-        { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.String } },
+        { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.String, max_len: 4294967295n } },
       ],
       fields: [
-        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String } },
+        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String, max_len: 5n } },
       ],
     },
     {
@@ -208,7 +208,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
       ],
       fields: [
-        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String } },
+        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String, max_len: 5n } },
       ],
     },
     {
@@ -218,7 +218,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
       ],
       fields: [
-        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String } },
+        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String, max_len: 5n } },
       ],
     },
   ],

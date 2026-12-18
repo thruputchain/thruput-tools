@@ -189,7 +189,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
       ],
       fields: [
-        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String } },
+        { name: __gh_s("note"), ty: { v: __gh_contract_spec.ContractTypeKind.String, max_len: 5n } },
       ],
     },
   ],
