@@ -2,7 +2,7 @@
 
 <!-- Generated from thruput-spec.json by tests/spec_snapshot.rs. Do not edit. -->
 
-Wire format `14.9.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
+Wire format `14.10.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
 
 This file lists all native methods. A server serves only the methods that its backends support; `getVersionInfo` lists them. For exact schemas, see [thruput-spec.json](thruput-spec.json).
 
@@ -19,6 +19,7 @@ This file lists all native methods. A server serves only the methods that its ba
 | [`getTransactionStatus`](#gettransactionstatus) | Read retained transaction observations. |
 | [`getTransactionReceipt`](#gettransactionreceipt) | Read indexed execution, or null when no receipt is available. |
 | [`getTransactionInput`](#gettransactioninput) | Read retained committed Transaction XDR. Unavailable does not prove nonexecution. |
+| [`getTransaction`](#gettransaction) | Read the receipt and retained input from one indexed lookup. Each half has its single-method meaning; if either half fails its checks, the call fails. |
 | [`simulateInvocation`](#simulateinvocation) | Simulate an invocation without committing state. |
 | [`simulateInvocations`](#simulateinvocations) | Simulate a batch against one state snapshot. |
 | [`getStorage`](#getstorage) | Read serialized storage at an address. |
@@ -174,6 +175,24 @@ Read retained committed Transaction XDR. Unavailable does not prove nonexecution
 | `transactionHash` | [`TxHash`](#txhash) | yes |  |
 
 **Result:** [`TransactionInputResult`](#transactioninputresult)
+
+| Code | [Error](#errors) | Data `kind` |
+| --- | --- | --- |
+| -32602 | `InvalidParams` | `"invalidParams"` |
+| -32050 | `BackendUnavailable` | `"backendUnavailable"` |
+| -32051 | `BackendTimeout` | `"backendTimeout"` |
+| -32053 | `Overloaded` | `"overloaded"` |
+| -32054 | `BackendDataInvalid` | `"backendDataInvalid"` |
+
+### `getTransaction`
+
+Read the receipt and retained input from one indexed lookup. Each half has its single-method meaning; if either half fails its checks, the call fails.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `transactionHash` | [`TxHash`](#txhash) | yes |  |
+
+**Result:** [`TransactionResult`](#transactionresult)
 
 | Code | [Error](#errors) | Data `kind` |
 | --- | --- | --- |
@@ -1300,6 +1319,15 @@ References for root-address history or one exact block. Request context determin
 | `nextCursor` | hex string \| null | yes |  |
 | `oldestIndexedBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
 | `transactions` | [`TransactionRef`](#transactionref)[] | yes |  |
+
+### `TransactionResult`
+
+Both halves of one indexed transaction read. `receipt` means exactly what `getTransactionReceipt` returns, and `input` exactly what `getTransactionInput` returns, including the 4 MiB body limit. A result is returned only when both halves pass their own method's checks; otherwise the whole call fails.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | [`TransactionInputResult`](#transactioninputresult) | yes |  |
+| `receipt` | [`TransactionReceipt`](#transactionreceipt) \| null | yes |  |
 
 ### `TransactionStatus`
 
