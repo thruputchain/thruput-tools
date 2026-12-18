@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Local runtime
+
+`thruput node` now installs hog-devnode 0.1.38-rc.4 by default. Earlier
+catalog versions use a different protocol. If you pinned one, run
+`thruput toolchain use 0.1.38-rc.4` before starting the node.
+
 ### Never-funded senders
 
 `sendTransaction` now rejects a never-funded sender immediately with
@@ -12,7 +18,7 @@ for gas before submitting again.
 ### Contract specs and Rust SDK
 
 New contract projects pin Rust SDK 0.68.0-rc.3. The CLI uses protocol crates
-0.80.0. Local nodes need a runtime built for the same protocol.
+0.80.0.
 
 Rebuild contracts and regenerate bindings. The CLI reads raw spec v7,
 final ELF spec v4 and embedded schema 3. Regenerate standalone `.spec.xdr`
