@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.50.0-rc.1
 
 ### Never-funded senders
 
@@ -102,6 +102,24 @@ matches a Base58 `--prefix`, `--suffix`, or both.
   account, and `thruput deploy --vanity <MATCH_JSON>` deploys at the matched
   address. Both verify the match first.
 - Patterns and search output are Base58.
+
+### Gateway scheduler reconnect
+
+**Breaking for operators:** `hog-gateway` drops the `scheduler_reconnect_grace_ms`
+config key and the `--scheduler-reconnect-grace-ms` flag. The gateway rejects
+unknown keys and flags, so remove both before upgrading.
+
+After it connects to a scheduler, at startup or on reconnect, the gateway now
+probes the tip on the next health check instead of waiting 30 seconds. It still
+publishes the connection only after the probe validates it.
+
+### Other changes
+
+- Receipts, simulations and `getEvents` no longer validate the layout of hogd
+  events, so one malformed event no longer fails the whole response with
+  `InvalidEncoding`. hogd cannot produce such an event.
+- `thruput node --help` shows `--hog-devnode-binary <PATH_TO_DEVNODE_BINARY>`
+  instead of an environment variable name.
 
 ## 0.49.1
 
