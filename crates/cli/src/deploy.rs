@@ -177,7 +177,7 @@ pub fn run(
             print.detail("balance deposit (native tokens)", crate::native_token::format_amount(report.balance_deposit()));
             print.detail("deployment collateral (native tokens)", crate::native_token::format_amount(report.deployment_cost()));
             print.detail("minimum funding (native tokens)", &report.minimum_funding_tokens);
-            print.detail("observed height", *report.execution.observed_tip.block_height);
+            print.detail("observed height", report.execution.observed_tip.block_height.as_blocks());
             print.note("The minimum leaves no free balance for future storage. Sender storage and gas capacity are separate.");
             if options.init_method.is_some() {
                 print.note("Initializer storage funding is unknown; choose an explicit total --fund amount.");
@@ -287,7 +287,7 @@ pub fn run(
                     print.success("Deployed contract");
                     print.detail("address", print.address_text(contract_addr_hex));
                     print.detail("tx", &tx_hash_formatted);
-                    print.detail("height", *receipt.block_height);
+                    print.detail("height", receipt.block_height.as_blocks());
                     print.detail("gas used", receipt.gas_used);
                 }
                 other => {
@@ -297,7 +297,7 @@ pub fn run(
                         print.warn(format_args!("Deploy {}", summarize_exec_status(other)));
                     }
                     print.detail("tx", &tx_hash_formatted);
-                    print.detail("height", *receipt.block_height);
+                    print.detail("height", receipt.block_height.as_blocks());
                     print_failed_receipt_data(&receipt, decoded_abort.as_ref(), print);
                 }
             }
@@ -1429,7 +1429,7 @@ mod tests {
     fn failed_receipt(abort_data: Option<HexBytes>) -> TransactionReceipt {
         TransactionReceipt {
             transaction_hash: TxHash(Base58(SHA256Hash::from([0x11; 32]))),
-            block_height: BlockHeight::from(1),
+            block_height: BlockHeight::from_blocks(1),
             execution: ReceiptExecution::Abort {
                 abort_data: abort_data.unwrap_or(HexBytes(vec![])),
             },

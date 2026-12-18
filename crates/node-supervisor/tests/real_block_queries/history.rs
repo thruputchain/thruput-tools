@@ -269,7 +269,7 @@ fn identified(receipts: &[output::TransactionReceipt]) -> Vec<output::Identified
     }
     events.sort_by_key(|event| {
         (
-            *event.block_height,
+            event.block_height.as_blocks(),
             event.transaction_hash.0.0,
             event.sequence_number,
         )
@@ -368,7 +368,7 @@ async fn walk_root(
             block_height: receipt.block_height,
         })
         .collect::<Vec<_>>();
-    expected.sort_by_key(|item| (*item.block_height, item.transaction_hash.0.0));
+    expected.sort_by_key(|item| (item.block_height.as_blocks(), item.transaction_hash.0.0));
     let height = match order {
         IterationOrder::Ascending => expected[0].block_height,
         IterationOrder::Descending => {

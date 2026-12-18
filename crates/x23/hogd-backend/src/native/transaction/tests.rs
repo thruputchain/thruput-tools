@@ -55,11 +55,14 @@ fn execution_matrix_distinguishes_invocation_from_commitment() {
     ];
     for (i, result) in results.into_iter().enumerate() {
         for (j, output) in outputs().into_iter().enumerate() {
-            let decoded = receipt(hash(), 42.into(), log(result, output));
+            let decoded = receipt(hash(), BlockHeight::from_blocks(42), log(result, output));
             if i < 3 && i != j {
                 let error = decoded.unwrap_err();
                 reason(&error, Reason::InconsistentResult);
-                assert_eq!(error.observation.unwrap().block_height, 42.into());
+                assert_eq!(
+                    error.observation.unwrap().block_height,
+                    BlockHeight::from_blocks(42)
+                );
             } else {
                 let value = decoded.unwrap();
                 assert_eq!(value.gas_used, u64::MAX);
@@ -85,7 +88,7 @@ fn return_and_abort_preserve_required_empty_and_nonempty_bytes() {
     for data in [vec![], vec![1, 2, 3]] {
         let value = receipt(
             hash(),
-            0.into(),
+            BlockHeight::from_blocks(0),
             log(
                 ExecResult::ExecResultOK,
                 InvocationFrameOutput::Return {
@@ -99,7 +102,7 @@ fn return_and_abort_preserve_required_empty_and_nonempty_bytes() {
         );
         let value = receipt(
             hash(),
-            0.into(),
+            BlockHeight::from_blocks(0),
             log(
                 ExecResult::ExecResultTxRootFrameReverted,
                 InvocationFrameOutput::Abort {
@@ -124,11 +127,12 @@ fn undecodable_log() -> TxEventLog {
 fn identity_errors_never_attach_observation_even_with_bad_payload() {
     let mut value = undecodable_log();
     value.tx_hash = [8; 32].into();
-    let error = receipt(hash(), 42.into(), value).unwrap_err();
+    let error = receipt(hash(), BlockHeight::from_blocks(42), value).unwrap_err();
     reason(&error, Reason::InconsistentResult);
     assert!(error.observation.is_none());
     for height in [-1, -2, i64::MIN] {
-        let error = receipt(hash(), height.into(), undecodable_log()).unwrap_err();
+        let error =
+            receipt(hash(), BlockHeight::from_blocks(height), undecodable_log()).unwrap_err();
         reason(&error, Reason::InconsistentResult);
         assert!(error.observation.is_none());
     }
@@ -136,11 +140,11 @@ fn identity_errors_never_attach_observation_even_with_bad_payload() {
 
 #[test]
 fn an_undecodable_payload_fails_the_whole_receipt_with_only_validated_identity() {
-    let error = receipt(hash(), 42.into(), undecodable_log()).unwrap_err();
+    let error = receipt(hash(), BlockHeight::from_blocks(42), undecodable_log()).unwrap_err();
     reason(&error, Reason::InconsistentResult);
     let observed = error.observation.unwrap();
     assert_eq!(observed.transaction_hash, hash());
-    assert_eq!(observed.block_height, 42.into());
+    assert_eq!(observed.block_height, BlockHeight::from_blocks(42));
 }
 
 #[test]
@@ -158,7 +162,7 @@ fn valid_events_preserve_order_address_topics_and_data() {
             serialized_event: BytesM(vec![]),
         },
     ]);
-    let value = receipt(hash(), 42.into(), value).unwrap();
+    let value = receipt(hash(), BlockHeight::from_blocks(42), value).unwrap();
     assert_eq!(value.events.len(), 2);
     assert_eq!(value.events[0].address, Base58([8; 32].into()));
     assert_eq!(value.events[0].topics[0].0, [4; 32]);
@@ -172,7 +176,7 @@ fn scheduler(status: Status) -> SchedulerTransactionOutcome {
         status,
         error_source: Source::SchedulerTransactionErrorExecutor,
         error_code: i32::MIN,
-        height: 42.into(),
+        height: BlockHeight::from_blocks(42),
     }
 }
 #[test]
@@ -199,7 +203,7 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
     }
     for height in [-1, -2] {
         let value = SchedulerTransactionOutcome {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             ..scheduler(Status::SchedulerTransactionSucceeded)
         };
         reason(
@@ -221,7 +225,7 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
     // Genesis is a real block, so a commitment at height 0 is valid.
     for height in [42, 0] {
         let value = SchedulerTransactionOutcome {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             ..scheduler(Status::SchedulerTransactionSucceeded)
         };
         assert_eq!(
@@ -351,7 +355,7 @@ fn every_protocol_code_is_named_or_deliberately_unnamed() {
 fn recent(cause: TxFailureCause, height: i64) -> TxInfoResult {
     TxInfoResult::TxInfoRecentFailure {
         recent_failure: TxFailureDiagnostic {
-            attempt_height: height.into(),
+            attempt_height: BlockHeight::from_blocks(height),
             cause,
         },
     }
@@ -523,7 +527,7 @@ fn found(events: TxEventLog, height: i64) -> TxInfoResult {
     };
     TxInfoResult::TxInfoFound {
         info: thruput_indexer::TxInfo {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             events,
             tx: ProposedTransaction {
                 signed_tx: SignedTransaction {
@@ -535,7 +539,7 @@ fn found(events: TxEventLog, height: i64) -> TxInfoResult {
                             calldata: BytesM(vec![]),
                         },
                         uniquifier: Uniquifier {
-                            block_expiry_height: 0.into(),
+                            block_expiry_height: BlockHeight::from_blocks(0),
                             nonce: 0,
                         },
                         contracts_to_deploy: VecM(vec![]),
@@ -590,7 +594,7 @@ fn retained_input_preserves_exact_hash_preimage_even_for_failed_execution() {
         panic!("expected retained input")
     };
     assert_eq!(transaction_hash, hash);
-    assert_eq!(*block_height, 42);
+    assert_eq!(block_height.as_blocks(), 42);
     assert_eq!(transaction_xdr.0, bytes);
 }
 
@@ -634,7 +638,7 @@ fn absent_retained_input_is_unavailable_not_evidence_of_nonexecution() {
 fn indexed_commitment_needs_identity_but_not_receipt_payload() {
     let input = found(undecodable_log(), 42);
     assert!(
-        matches!(indexed_status(hash(),input.clone()).unwrap(),Some(out::TransactionStatus::Committed {block_height}) if block_height==42.into())
+        matches!(indexed_status(hash(),input.clone()).unwrap(),Some(out::TransactionStatus::Committed {block_height}) if block_height==BlockHeight::from_blocks(42))
     );
     let error = receipt_lookup(hash(), input).unwrap_err();
     reason(&error, Reason::InconsistentResult);

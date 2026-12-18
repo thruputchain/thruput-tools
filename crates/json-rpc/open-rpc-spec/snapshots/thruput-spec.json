@@ -465,6 +465,9 @@
           "networkHash": {
             "$ref": "#/components/schemas/Base58_SHA256Hash"
           },
+          "outboundHash": {
+            "$ref": "#/components/schemas/Base58_SHA256Hash"
+          },
           "prevBlockHash": {
             "$ref": "#/components/schemas/Base58_SHA256Hash"
           },
@@ -505,6 +508,7 @@
           "txsHash",
           "storageHash",
           "eventsHash",
+          "outboundHash",
           "prevBlockHash",
           "proposalTxsHash",
           "upgrades"
@@ -2404,7 +2408,7 @@
   },
   "info": {
     "title": "Thruput JSON-RPC",
-    "version": "14.8.0"
+    "version": "14.9.0"
   },
   "methods": [
     {

@@ -232,7 +232,7 @@ impl BlockProducer {
         &self,
         timepoint: TimePoint,
     ) -> Result<ProducedBlock, BlockProductionError> {
-        self.produce(1, Some(*timepoint), None)
+        self.produce(1, Some(timepoint.as_unix_nanos()), None)
             .await
             .map(single_block)
     }
@@ -259,7 +259,7 @@ impl BlockProducer {
         timepoint: TimePoint,
     ) -> Result<TimePoint, BlockProductionError> {
         self.request(1, |reply| Command::SetNextTimepoint {
-            timepoint: *timepoint,
+            timepoint: timepoint.as_unix_nanos(),
             reply,
         })
         .await
@@ -499,8 +499,8 @@ impl Parent {
 
     pub(crate) fn of(header: &ProposalHeader) -> Self {
         Self {
-            height: *header.block_height,
-            timepoint: *header.block_timepoint,
+            height: header.block_height.as_blocks(),
+            timepoint: header.block_timepoint.as_unix_nanos(),
         }
     }
 
@@ -585,7 +585,7 @@ impl SharedBlockClock {
         let state = self.lock();
         let tip = state.tip?;
         Some(NextBlockTime {
-            timepoint: TimePoint::new(state.clock.timepoint_after(tip, now)),
+            timepoint: TimePoint::from_unix_nanos(state.clock.timepoint_after(tip, now)),
             parent_height: tip.height,
         })
     }
@@ -603,7 +603,7 @@ impl SharedBlockClock {
             clock.committed(tip.timepoint, now);
         }
         NextBlockTime {
-            timepoint: TimePoint::new(clock.timepoint_after(tip, now)),
+            timepoint: TimePoint::from_unix_nanos(clock.timepoint_after(tip, now)),
             parent_height: tip.height,
         }
     }
@@ -860,7 +860,7 @@ impl Driver {
                             });
                         }
                         clock.pin(timepoint, SystemTime::now());
-                        Ok(TimePoint::new(timepoint))
+                        Ok(TimePoint::from_unix_nanos(timepoint))
                     })
                     .await;
                 let _ = reply.send(result);
@@ -872,7 +872,7 @@ impl Driver {
                 let (result, step) = self
                     .with_tip(shutdown, &reply, |clock, tip| {
                         clock.advance(nanos);
-                        Ok(TimePoint::new(
+                        Ok(TimePoint::from_unix_nanos(
                             clock.timepoint_after(tip, SystemTime::now()),
                         ))
                     })
@@ -886,7 +886,7 @@ impl Driver {
                 let (result, step_outcome) = self
                     .with_tip(shutdown, &reply, |clock, tip| {
                         clock.set_step(step);
-                        Ok(TimePoint::new(
+                        Ok(TimePoint::from_unix_nanos(
                             clock.timepoint_after(tip, SystemTime::now()),
                         ))
                     })
@@ -1041,20 +1041,22 @@ impl Driver {
                 }
             };
             if requested.is_some() {
-                self.clock.pin(*block.timepoint, SystemTime::now());
+                self.clock
+                    .pin(block.timepoint.as_unix_nanos(), SystemTime::now());
             }
-            self.clock.committed(*block.timepoint, SystemTime::now());
+            self.clock
+                .committed(block.timepoint.as_unix_nanos(), SystemTime::now());
             self.shared_clock.publish(
                 &self.clock,
                 Parent {
                     height: block.height,
-                    timepoint: *block.timepoint,
+                    timepoint: block.timepoint.as_unix_nanos(),
                 },
             );
             let another_follows = index + 1 < count;
             requested = match interval {
                 Some(interval) if another_follows => {
-                    match (*block.timepoint).checked_add(interval) {
+                    match block.timepoint.as_unix_nanos().checked_add(interval) {
                         Some(next) => Some(next),
                         None => {
                             return (Err(BlockProductionError::TimepointOverflow), Step::Continue);
@@ -1091,7 +1093,7 @@ fn produced_block(
             block_id,
             height,
             batch_xdr_bytes,
-            timepoint: TimePoint::new(timepoint),
+            timepoint: TimePoint::from_unix_nanos(timepoint),
         }),
         Ok(DriveOutcome::NoGenesis) => Err(BlockProductionError::NoGenesis),
         Err(error) => Err(error),
@@ -1182,7 +1184,7 @@ async fn drive_one_block(
     let proposal_context = ProposalContext {
         protocol: Protocol::new(0),
         proposer: ValidatorID::default(),
-        block_timepoint: TimePoint::new(timepoint),
+        block_timepoint: TimePoint::from_unix_nanos(timepoint),
     };
     let proposed = scheduler
         .schedulercoord_propose_block(&db_tip.id, &proposal_context)
@@ -1216,7 +1218,11 @@ async fn commit_proposed_block(
     let block_id = proposed_block.block_id;
     let batch_xdr_bytes = proposed_block.txs.xdr.0.len();
     let height = proposed_block.proposal.header.block_height;
-    let timepoint = *proposed_block.proposal.header.block_timepoint;
+    let timepoint = proposed_block
+        .proposal
+        .header
+        .block_timepoint
+        .as_unix_nanos();
     let value = consensus_value(
         &parent_value,
         proposed_block.proposal.header,
@@ -1229,14 +1235,21 @@ async fn commit_proposed_block(
     {
         Ok(outcome) => outcome,
         Err(source) => {
-            return reconcile_commit(scheduler, block_id, *height, value, batch_xdr_bytes, source)
-                .await;
+            return reconcile_commit(
+                scheduler,
+                block_id,
+                height.as_blocks(),
+                value,
+                batch_xdr_bytes,
+                source,
+            )
+            .await;
         }
     };
     if outcome == SchedulerCommitOutcome::SchedulerCommitOK {
         return Ok(DriveOutcome::Committed {
             block_id,
-            height: *height,
+            height: height.as_blocks(),
             batch_xdr_bytes,
             timepoint,
         });
@@ -1244,10 +1257,10 @@ async fn commit_proposed_block(
 
     Err(BlockProductionError::CommitRejected {
         block_id,
-        height: *height,
+        height: height.as_blocks(),
         result: format!(
             "{outcome}; previous height={}",
-            *parent_value.proposal_header.block_height
+            parent_value.proposal_header.block_height.as_blocks()
         ),
     })
 }
@@ -1416,7 +1429,8 @@ async fn reconcile_commit(
 ) -> Result<DriveOutcome, BlockProductionError> {
     let reconciliation = match scheduler.schedcoord_get_tip().await {
         Ok(SchedulerGetTipResult::SchedulerGetTipOK { db_tip })
-            if *db_tip.value.proposal_header.block_height == height && db_tip.value == value =>
+            if db_tip.value.proposal_header.block_height.as_blocks() == height
+                && db_tip.value == value =>
         {
             tracing::warn!(
                 block_id,
@@ -1428,7 +1442,7 @@ async fn reconcile_commit(
                 block_id,
                 height,
                 batch_xdr_bytes,
-                timepoint: *value.proposal_header.block_timepoint,
+                timepoint: value.proposal_header.block_timepoint.as_unix_nanos(),
             });
         }
         Ok(result) => format!("scheduler tip did not confirm the proposal: {result:?}"),
@@ -1703,7 +1717,7 @@ mod clock_tests {
 
     fn next(timepoint: u64, parent_height: i64) -> NextBlockTime {
         NextBlockTime {
-            timepoint: TimePoint::new(timepoint),
+            timepoint: TimePoint::from_unix_nanos(timepoint),
             parent_height,
         }
     }

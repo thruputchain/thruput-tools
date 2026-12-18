@@ -69,10 +69,10 @@ impl ExpectedResult {
         match self {
             Self::Any => true,
             Self::Committed { height: expected } => {
-                matches!(TransactionStatus::deserialize(value), Ok(TransactionStatus::Committed { block_height }) if *block_height == expected)
+                matches!(TransactionStatus::deserialize(value), Ok(TransactionStatus::Committed { block_height }) if block_height.as_blocks() == expected)
             }
             Self::Receipt { hash, height } => {
-                matches!(TransactionReceipt::deserialize(value), Ok(receipt) if receipt.transaction_hash == hash && *receipt.block_height == height && receipt.is_supported())
+                matches!(TransactionReceipt::deserialize(value), Ok(receipt) if receipt.transaction_hash == hash && receipt.block_height.as_blocks() == height && receipt.is_supported())
             }
         }
     }

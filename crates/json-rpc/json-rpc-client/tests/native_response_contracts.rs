@@ -147,7 +147,7 @@ fn valid(method: &str) -> Value {
         "getBlockByHeight" => {
             json!({"blockHash": identifier(), "protocol": 1, "networkHash": identifier(), "configHash": identifier(),
             "proposer": identifier(), "blockTimepoint": "9007199254740993", "blockHeight": "42", "txsHash": identifier(),
-            "storageHash": identifier(), "eventsHash": identifier(), "prevBlockHash": identifier(), "proposalTxsHash": identifier(), "upgrades": ["0xab"]})
+            "storageHash": identifier(), "eventsHash": identifier(), "outboundHash": identifier(), "prevBlockHash": identifier(), "proposalTxsHash": identifier(), "upgrades": ["0xab"]})
         }
         _ => panic!("unknown method {method}"),
     }
@@ -192,7 +192,7 @@ fn all_core_results_have_known_schemas_and_roundtrip_without_legacy_fields() {
     for method in ["getTransactionReceipt", "getBlockByHeight"] {
         check(method, &Value::Null, Some(true), true);
     }
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.8.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.9.0");
 }
 
 #[test]

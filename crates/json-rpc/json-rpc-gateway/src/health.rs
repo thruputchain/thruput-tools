@@ -224,7 +224,7 @@ impl HealthSnapshot {
     #[allow(clippy::cast_precision_loss)]
     pub(crate) fn chain_tip_height(&self) -> Option<f64> {
         let height = self.chain_tip.height.as_ref()?;
-        Some(**height as f64)
+        Some(height.as_blocks() as f64)
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -258,7 +258,7 @@ impl HealthSnapshot {
         }
 
         let (height, age_ms) = chain_tip.map_or((None, None), |(height, age_ms)| {
-            (Some(BlockHeight::from(height)), Some(age_ms))
+            (Some(BlockHeight::from_blocks(height)), Some(age_ms))
         });
 
         Self {
@@ -1753,11 +1753,12 @@ mod tests {
                     network_hash: NetworkHash::new(SHA256Hash::from(network_hash)),
                     config_hash: ConfigHash::new(SHA256Hash::from([0; 32])),
                     proposer: ValidatorID::new([0x40; 32]),
-                    block_timepoint: TimePoint::new(1),
-                    block_height: 1.into(),
+                    block_timepoint: TimePoint::from_unix_nanos(1),
+                    block_height: BlockHeight::from_blocks(1),
                     txs_hash: TxsHash::new(SHA256Hash::from([0x43; 32])),
                     storage_hash: StorageShortHash::new(SHA256Hash::from([0x44; 32])),
                     events_hash: EventsHash::new(SHA256Hash::from([0x45; 32])),
+                    outbound_hash: SHA256Hash::from([0x47; 32]).into(),
                 },
                 proposal_txs_hash: ProposalTxsHash::new(SHA256Hash::from([0x46; 32])),
                 upgrades: VecM::default(),
@@ -1826,7 +1827,7 @@ mod tests {
                 &config,
                 &backends,
                 &ChainTipHealth {
-                    height: Some(1.into()),
+                    height: Some(BlockHeight::from_blocks(1)),
                     age_ms: Some(0),
                 },
             ),
@@ -1911,7 +1912,7 @@ mod tests {
                         error_source:
                             SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                         error_code: 0,
-                        height: 42.into(),
+                        height: BlockHeight::from_blocks(42),
                     })
                     .collect(),
             ))
@@ -2007,7 +2008,7 @@ mod tests {
         ) -> Result<DbGatewayResult, ProgramError> {
             Ok(DbGatewayResult::kRPCNone {
                 payload: DbGatewayPayload {
-                    block_height: 42.into(),
+                    block_height: BlockHeight::from_blocks(42),
                     items: VecM(
                         batch
                             .0
@@ -2046,7 +2047,7 @@ mod tests {
             Ok(ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
                     gas_consumed: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                     output: InvocationFrameOutput::Return {
                         return_buffer: BytesM(vec![1, 2, 3]),
                     },
@@ -2372,7 +2373,7 @@ mod tests {
             },
             forwarded_tokens: VecM(vec![]),
             invoke_flags: InvokeFlag::None.0.cast_unsigned(),
-            block_timepoint: thruput_xdr::types::TimePoint::new(1),
+            block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(1),
         }
     }
 
@@ -2538,7 +2539,7 @@ mod tests {
             .chain_tip(RpcRequestContext::unbounded())
             .await
             .expect("chain tip should be available");
-        assert_eq!(*tip.tip.height, 1);
+        assert_eq!(tip.tip.height.as_blocks(), 1);
 
         let status = backend
             .native_status(RpcRequestContext::unbounded(), lifecycle_tx_hash())
@@ -2554,7 +2555,7 @@ mod tests {
             )
             .await
             .expect("storage read should be available");
-        assert_eq!(*storage.state_block_height, 42);
+        assert_eq!(storage.state_block_height.as_blocks(), 42);
         assert!(storage.item.is_none());
 
         let simulation = backend
@@ -2565,7 +2566,7 @@ mod tests {
             )
             .await
             .expect("simulation should be available");
-        assert_eq!(*simulation.state_block_height, 42);
+        assert_eq!(simulation.state_block_height.as_blocks(), 42);
         assert!(matches!(
             simulation.output,
             InvocationOutput::Return { return_data } if return_data.0 == vec![1, 2, 3]
@@ -2678,7 +2679,7 @@ mod tests {
             }
             // A prior fresh tip must not hide a currently unavailable required DB.
             snapshot.chain_tip = ChainTipHealth {
-                height: Some(42.into()),
+                height: Some(BlockHeight::from_blocks(42)),
                 age_ms: Some(0),
             };
             snapshot.status = readiness_status(&config, &snapshot.backends, &snapshot.chain_tip);
@@ -2720,7 +2721,7 @@ mod tests {
             &config,
             &backends,
             &ChainTipHealth {
-                height: Some(BlockHeight::from(1i64)),
+                height: Some(BlockHeight::from_blocks(1i64)),
                 age_ms: Some(0),
             },
         );
@@ -2761,7 +2762,7 @@ mod tests {
             &config,
             &backends,
             &ChainTipHealth {
-                height: Some(BlockHeight::from(1i64)),
+                height: Some(BlockHeight::from_blocks(1i64)),
                 age_ms: Some(0),
             },
         );
@@ -3676,7 +3677,7 @@ mod tests {
             )
             .await
             .expect("db gateway should recover before the scheduler is published");
-        assert_eq!(*storage.state_block_height, 42);
+        assert_eq!(storage.state_block_height.as_blocks(), 42);
         let simulation = backend
             .simulate(
                 RpcRequestContext::unbounded(),
@@ -3685,7 +3686,7 @@ mod tests {
             )
             .await
             .expect("view gateway should recover before the scheduler is published");
-        assert_eq!(*simulation.state_block_height, 42);
+        assert_eq!(simulation.state_block_height.as_blocks(), 42);
         assert!(
             backend
                 .chain_tip(RpcRequestContext::unbounded())

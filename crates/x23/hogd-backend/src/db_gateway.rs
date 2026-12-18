@@ -55,12 +55,12 @@ pub fn tip_reading(
             RpcServerError::invalid_data(DataReason::UnsupportedValue, error.to_string())
         })?;
     let tip = crate::scheduler::chain_tip(service, &config.tip.value)?;
-    if *tip.height == -1 {
+    if tip.height.as_blocks() == -1 {
         return Err(RpcServerError::BackendUnavailable(format!(
             "{service}: no committed configuration"
         )));
     }
-    if *tip.height < -1 {
+    if tip.height.as_blocks() < -1 {
         return Err(RpcServerError::invalid_data(
             DataReason::InconsistentResult,
             format!("{service}: no committed configuration"),

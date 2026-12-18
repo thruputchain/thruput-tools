@@ -994,7 +994,7 @@ mod tests {
             tx_hash: thruput_json_rpc_types::transaction::TxHash(
                 thruput_xdr::types::SHA256Hash::from([0x22; 32]).into(),
             ),
-            block_height: BlockHeight::from(42),
+            block_height: BlockHeight::from_blocks(42),
             sequence_number: 3,
             event: EmittedEvent {
                 contract_address: ContractAddress::from(thruput_xdr::types::ContractAddress::from(

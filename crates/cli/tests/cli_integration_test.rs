@@ -2415,7 +2415,7 @@ fn node_hogd_dev_binary_json_binds_public_host_and_starts_supervisor() {
                 other => panic!("unexpected chain tip: {other:?}"),
             }
         });
-    assert_eq!(*tip.block_height, 0);
+    assert_eq!(tip.block_height.as_blocks(), 0);
 
     let pid = read_pid_file(&pid_path);
     let journal_path = data_dir.join("groundhog-funding.json");
@@ -8811,15 +8811,12 @@ fn transfer_dry_run_json_outputs_signed_wallet_wrapped_native_token_transfer() {
         signed_tx_entrypoint_from_decoded(&signed_tx),
         "0xc3edb11fdd6d5d58"
     );
-    assert_eq!(*signed_tx.tx.uniquifier.block_expiry_height, 1042);
     assert_eq!(
-        data["txHash"],
-        thruput_encoding::encode(
-            thruput_signing::transaction_hash(&signed_tx.tx)
-                .unwrap()
-                .as_ref()
-        )
+        signed_tx.tx.uniquifier.block_expiry_height.as_blocks(),
+        1042
     );
+    let hash = thruput_signing::transaction_hash(&signed_tx.tx).unwrap();
+    assert_eq!(data["txHash"], thruput_encoding::encode(hash.as_ref()));
     let (target, entrypoint, target_calldata) = decode_wallet_action(&signed_tx);
     assert_eq!(
         target,

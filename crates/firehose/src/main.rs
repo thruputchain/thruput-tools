@@ -282,8 +282,9 @@ where
                         .await
                         .map_err(|_| Error::Invalid("tip sample timed out".into()))??;
                 if let ExpectedDBTip::kRPCNone { db_tip } = tip {
-                    let lag =
-                        (*db_tip.value.proposal_header.block_height - metrics.height.get()).max(0);
+                    let lag = (db_tip.value.proposal_header.block_height.as_blocks()
+                        - metrics.height.get())
+                    .max(0);
                     #[allow(clippy::cast_precision_loss)]
                     metrics.lag.set(lag as f64);
                 } else {
@@ -443,12 +444,13 @@ async fn ingest(
                         if skipped.is_multiple_of(10_000) {
                             tracing::info!(
                                 skipped,
-                                height = *pulled_block
+                                height = pulled_block
                                     .block
                                     .payload
                                     .consensus_value
                                     .proposal_header
-                                    .block_height,
+                                    .block_height
+                                    .as_blocks(),
                                 elapsed = bootstrap_start.elapsed().as_secs_f64(),
                                 "bootstrap fast-forward progress"
                             );

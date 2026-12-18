@@ -172,14 +172,14 @@ mod tests {
         let missing = DbGatewayItemResult::Default {
             error: xdrs::XDRDiscriminant::from_discriminant(RPCError::kRPCNotFound.0),
         };
-        let result = contract_deployment(address, 42.into(), missing).unwrap();
+        let result = contract_deployment(address, BlockHeight::from_blocks(42), missing).unwrap();
         assert_eq!(result.address, address);
-        assert_eq!(*result.state_block_height, 42);
+        assert_eq!(result.state_block_height.as_blocks(), 42);
         assert!(result.deployment.is_none());
         assert!(
             contract_deployment(
                 address,
-                42.into(),
+                BlockHeight::from_blocks(42),
                 DbGatewayItemResult::kRPCNone {
                     item: WireStorageItem::kItemTypeBytestring {
                         bytestring: BytesM(vec![])
@@ -191,7 +191,7 @@ mod tests {
         assert!(
             contract_deployment(
                 address,
-                42.into(),
+                BlockHeight::from_blocks(42),
                 DbGatewayItemResult::Default {
                     error: xdrs::XDRDiscriminant::from_discriminant(RPCError::kRPCUnrecoverable.0),
                 }

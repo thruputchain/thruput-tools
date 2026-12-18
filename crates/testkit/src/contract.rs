@@ -570,7 +570,7 @@ mod tests {
     fn receipt(return_data: Option<Vec<u8>>) -> TransactionReceipt {
         TransactionReceipt {
             transaction_hash: TxHash(Base58(SHA256Hash::from([1; 32]))),
-            block_height: BlockHeight::from(1),
+            block_height: BlockHeight::from_blocks(1),
             execution: ReceiptExecution::Return {
                 return_data: HexBytes(return_data.unwrap_or_default()),
             },

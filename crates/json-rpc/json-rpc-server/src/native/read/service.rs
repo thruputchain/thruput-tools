@@ -171,7 +171,7 @@ impl<C, R: super::NativeBlockPlane, V> NativeReadService<C, R, V> {
     ) -> RpcResult<out::BlockResult> {
         let context = self.context();
         self.within(context, async {
-            if *request.block_height < 0 {
+            if request.block_height.as_blocks() < 0 {
                 return Err(RpcServerError::InvalidParam(
                     "blockHeight must be nonnegative".into(),
                 ));
@@ -181,7 +181,8 @@ impl<C, R: super::NativeBlockPlane, V> NativeReadService<C, R, V> {
                 .native_block(context, request.block_height)
                 .await?;
             if let Some(block) = &result {
-                if *block.block_height <= 0 || block.block_height != request.block_height {
+                if block.block_height.as_blocks() <= 0 || block.block_height != request.block_height
+                {
                     return Err(invalid("block metadata has an unexpected height"));
                 }
                 if block.network_hash != self.network_hash {
@@ -396,9 +397,9 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
             };
             let (error, requested) = match outcome {
                 Err(RpcServerError::ViewHeightUnavailable(value))
-                    if *value.observed >= 0 && value.observed < value.requested =>
+                    if value.observed.as_blocks() >= 0 && value.observed < value.requested =>
                 {
-                    let requested = *value.requested;
+                    let requested = value.requested.as_blocks();
                     (RpcServerError::ViewHeightUnavailable(value), requested)
                 }
                 // A retry that reached the deadline keeps the observed height.
@@ -437,7 +438,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
             return false;
         }
         match self.chain.chain_tip(context).await {
-            Ok(reading) => *reading.tip.height >= height,
+            Ok(reading) => reading.tip.height.as_blocks() >= height,
             Err(error) => {
                 tracing::debug!(%error, "tip unreadable; floored view is not retried");
                 false
@@ -561,19 +562,19 @@ const VIEW_HEIGHT_RETRY_MAX: Duration = Duration::from_millis(100);
 const VIEW_HEIGHT_MAX_WAIT: Duration = Duration::from_secs(2);
 
 pub(super) fn snapshot(height: BlockHeight) -> Result<(), RpcServerError> {
-    if *height == -1 {
+    if height.as_blocks() == -1 {
         return Err(RpcServerError::BackendUnavailable(
             "no committed snapshot".into(),
         ));
     }
-    if *height < 0 {
+    if height.as_blocks() < 0 {
         Err(invalid("negative committed snapshot height"))
     } else {
         Ok(())
     }
 }
 fn floor(height: Option<&BlockHeight>) -> Result<(), RpcServerError> {
-    if height.is_some_and(|height| **height < 0) {
+    if height.is_some_and(|height| height.as_blocks() < 0) {
         Err(RpcServerError::InvalidParam(
             "minStateBlockHeight must be nonnegative".into(),
         ))
