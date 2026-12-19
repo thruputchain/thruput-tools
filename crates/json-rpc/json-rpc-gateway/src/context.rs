@@ -1,4 +1,5 @@
 use std::{
+    convert::Infallible,
     ops::Deref,
     sync::{
         Arc,
@@ -9,7 +10,7 @@ use std::{
 
 use rpc_driver::{CanceledCallPolicy, ConnectionConfig, RpcSender};
 use thruput_db_gateway::DbGateway_DbGateway1_Client;
-use thruput_hogd_backend::{IntroOutcome, intro};
+use thruput_hogd_backend::{IntroOutcome, intro, negotiate::NegotiateError};
 use thruput_indexer::IndexerBlockExplorer_IndexerBlockExplorer1_Client;
 use thruput_json_rpc_types::protocol_token::{protocol_from_text, protocol_text};
 use thruput_node_rpc::sched_gateway::{
@@ -495,8 +496,8 @@ pub(crate) async fn connect_optional_scheduler(
             tracing::info!(
                 addr = address,
                 service = "SchedGateway",
-                version = 1,
-                "scheduler gateway connected on negotiated ONC-RPC version"
+                version = GATEWAY_PROGRAM_VERSION,
+                "scheduler gateway connected"
             );
             Ok(Some(client))
         }
@@ -524,21 +525,22 @@ pub(crate) async fn connect_optional_scheduler(
     }
 }
 
+/// The ONC-RPC program version of the gateway clients this crate is built with.
+const GATEWAY_PROGRAM_VERSION: u32 = 1;
+
 fn version_mismatch_rejection(
     service: &'static str,
-    rpc_program: &'static str,
+    program_label: &'static str,
     address: &str,
     low: u32,
     high: u32,
 ) -> ConnectError {
-    use std::convert::Infallible;
-    use thruput_hogd_backend::negotiate::NegotiateError;
     ConnectError::StartupRejected {
         service,
         addr: address.to_string(),
         reason: NegotiateError::<Infallible>::NoSharedVersion {
-            service: rpc_program,
-            tried: vec![1],
+            service: program_label,
+            tried: vec![GATEWAY_PROGRAM_VERSION],
             server_low: low,
             server_high: high,
         }
@@ -745,8 +747,8 @@ where
             tracing::info!(
                 addr = address,
                 service = names.service,
-                version = 1,
-                "backend connected on negotiated ONC-RPC version"
+                version = GATEWAY_PROGRAM_VERSION,
+                "backend connected"
             );
             Ok(Some(client))
         }
