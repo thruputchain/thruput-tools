@@ -1188,6 +1188,43 @@ mod tests {
         (addr, handle)
     }
 
+    /// Serves a handler under another version of its program, so a client
+    /// built for version 1 is answered with `PROG_MISMATCH`.
+    struct ServedAsVersion {
+        handler: Box<dyn rpc_driver::RpcHandler>,
+        version: u32,
+    }
+
+    #[async_trait::async_trait]
+    impl rpc_driver::RpcHandler for ServedAsVersion {
+        async fn dispatch(&self, proc: u32, data: &[u8]) -> Result<Vec<u8>, rpc_driver::RpcError> {
+            self.handler.dispatch(proc, data).await
+        }
+
+        fn prog_vers(&self) -> rpc_driver::ProgVers {
+            rpc_driver::ProgVers::new(self.handler.prog_vers().prog(), self.version)
+        }
+    }
+
+    async fn start_server_at_version(
+        handler: Box<dyn rpc_driver::RpcHandler>,
+        version: u32,
+    ) -> (
+        std::net::SocketAddr,
+        tokio::task::JoinHandle<Result<(), std::io::Error>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bug: test server should bind");
+        let addr = listener
+            .local_addr()
+            .expect("bug: test server should have local addr");
+        let mut services = ServiceMap::new();
+        services.add_service(Box::new(ServedAsVersion { handler, version }));
+        let handle = RpcServer::new(listener, services).start().await;
+        (addr, handle)
+    }
+
     async fn start_test_indexer(
         mode: IntroMode,
     ) -> (
@@ -1384,6 +1421,65 @@ mod tests {
             }
             other => panic!("expected StartupRejected, got {other:?}"),
         }
+    }
+
+    fn assert_rejected_for_version(err: ConnectError, program: &str) {
+        match err {
+            ConnectError::StartupRejected { reason, .. } => {
+                assert_eq!(
+                    reason,
+                    format!(
+                        "{program} shares no RPC program version with hogd \
+                         (gateway tried [1], hogd serves 2..=2)"
+                    )
+                );
+            }
+            other => panic!("expected StartupRejected, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduler_gateway_serving_another_version_fails_startup() {
+        let handler = SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestSchedulerGateway {
+            mode: IntroMode::Reject,
+        }));
+        let (addr, _server) = start_server_at_version(Box::new(handler), 2).await;
+
+        let Err(err) = connect_optional_scheduler(
+            X23MultiplexConnections::default(),
+            &addr.to_string(),
+            PROTOCOL_VERSION,
+            None,
+        )
+        .await
+        else {
+            panic!("a scheduler gateway serving only version 2 should fail startup");
+        };
+
+        assert_rejected_for_version(err, "SchedGateway");
+    }
+
+    #[tokio::test]
+    async fn indexer_serving_another_version_fails_startup() {
+        let handler =
+            IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(TestIndexer {
+                mode: IntroMode::Reject,
+            }));
+        let (addr, _server) = start_server_at_version(Box::new(handler), 2).await;
+
+        let Err(err) = connect_optional_indexer(
+            X23MultiplexConnections::default(),
+            Some(&addr.to_string()),
+            None,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        else {
+            panic!("an indexer serving only version 2 should fail startup");
+        };
+
+        assert_rejected_for_version(err, "indexer");
     }
 
     #[tokio::test]

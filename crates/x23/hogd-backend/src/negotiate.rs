@@ -67,6 +67,17 @@ impl<E: fmt::Display> fmt::Display for NegotiateError<E> {
     }
 }
 
+/// `Probe` is transparent: it displays as the probe error, so it forwards that
+/// error's source instead of naming the error itself a second time.
+impl<E: std::error::Error + 'static> std::error::Error for NegotiateError<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Probe(err) => err.source(),
+            Self::NoSharedVersion { .. } | Self::NoKnownVersions { .. } => None,
+        }
+    }
+}
+
 /// Return the highest untried version in `known` within `low..=high`.
 #[must_use]
 pub fn next_version(known: &[u32], tried: &[u32], low: u32, high: u32) -> Option<u32> {
