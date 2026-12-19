@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.50.0-rc.2
+
+New `counter-app` projects pin `@thruputchain/client` 0.33.0 and
+`@thruputchain/protocol` and `@thruputchain/contract-spec` 0.23.0.
+These versions support the contract specs and block headers used by the
+0.50.0 release candidates.
+
+The Cargo lockfile replaces yanked versions of `serde` and `pin-project-lite`.
+
 ## 0.50.0-rc.1
 
 ### Never-funded senders
