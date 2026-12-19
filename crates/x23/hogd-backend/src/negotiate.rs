@@ -1,7 +1,7 @@
 //! ONC-RPC program version negotiation per `protocol/docs/rpc-conventions.md` §4.
 //!
 //! Callers supply the versions they speak (highest tried first) and a probe
-//! closure returning [`ProbeResult`]. On `PROG_MISMATCH { low, high }`, this
+//! closure returning [`ProbeOutcome`]. On `PROG_MISMATCH { low, high }`, this
 //! selects the highest untried version inside `low..=high` and stops with
 //! [`NegotiateError::NoSharedVersion`] when none remains.
 
