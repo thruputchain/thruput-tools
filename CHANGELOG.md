@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Overflow checks in new contracts
+
+New contract projects check for overflow in the release profile, in the
+contract's own crates and in `thruput-u256`. An overflowing integer operator,
+`abs` or negation, or a `U256` or `I256` operator, now traps on-chain, as it
+panics in a native test, instead of wrapping. Other dependencies, such as the
+SDK, `core` and `alloc`, stay unchecked: checking them adds about 3% to code
+size, against about 0.2% for this setting. To opt an existing project in, copy
+the `[profile.release]` overflow settings from a new project's
+`.cargo/config.toml`. `as` casts still truncate; use `T::try_from(x)` for a
+conversion that might not fit.
+
 ## 0.50.0-rc.2
 
 New `counter-app` projects pin `@thruputchain/client` 0.33.0 and

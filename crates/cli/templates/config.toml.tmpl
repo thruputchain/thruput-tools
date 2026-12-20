@@ -61,10 +61,20 @@ debug = false
 
 [profile.release]
 opt-level = 3
-overflow-checks = false
+# Your crate's overflowing operator, `abs` or negation traps on-chain, as it
+# panics in a native test, instead of wrapping.
+overflow-checks = true
 debug = false
 strip = "symbols"
 debug-assertions = false
 panic = "abort"
 lto = true
 codegen-units = 1
+
+# Dependencies skip the checks: in the SDK, core and alloc they add about 3%
+# to code size. thruput-u256 keeps them, so U256 and I256 trap too.
+[profile.release.package."*"]
+overflow-checks = false
+
+[profile.release.package.thruput-u256]
+overflow-checks = true
