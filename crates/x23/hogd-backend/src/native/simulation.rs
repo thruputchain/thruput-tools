@@ -128,7 +128,51 @@ fn events<const MAX: u32>(value: VecM<TxEmittedEvent, MAX>) -> Vec<out::EmittedE
         .collect()
 }
 
-/// Decode one invocation atomically.
+/// Largest JSON trace a simulation result carries, in bytes. The public
+/// servers cap a whole JSON-RPC response at 10 MiB; this leaves room for the
+/// result's return data and events.
+pub const MAX_TRACE_JSON_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Project a development node's trace, or drop it when its JSON would exceed
+/// [`MAX_TRACE_JSON_BYTES`]: the simulation result stays usable either way.
+fn trace(
+    value: &thruput_trace::InvocationFrameTrace,
+) -> Result<Option<out::SimulationTrace>, RpcServerError> {
+    let trace = out::SimulationTrace::try_from(value)
+        .map_err(|error| invalid(Reason::UnsupportedValue, &error.to_string()))?;
+    let mut size = JsonSize(0);
+    // The counter fails the write once past the limit; these types otherwise
+    // serialize infallibly.
+    if serde_json::to_writer(&mut size, &trace).is_err() || size.0 > MAX_TRACE_JSON_BYTES {
+        tracing::warn!(
+            bytes = size.0,
+            limit = MAX_TRACE_JSON_BYTES,
+            frames = trace.frames.len(),
+            "simulation trace omitted: too large"
+        );
+        return Ok(None);
+    }
+    Ok(Some(trace))
+}
+
+/// Counts bytes written, stopping once past the trace limit.
+struct JsonSize(u64);
+
+impl std::io::Write for JsonSize {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self.0.saturating_add(buf.len() as u64);
+        if self.0 > MAX_TRACE_JSON_BYTES {
+            return Err(std::io::Error::other("trace exceeds limit"));
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Decode one invocation atomically. A trace is kept only when the backend
+/// sent one, which only a local development node does.
 pub fn simulation(
     result: ViewGatewayResult,
     min_height: Option<BlockHeight>,
@@ -146,11 +190,13 @@ pub fn simulation(
                     },
                 ));
             }
+            let trace = payload.trace.as_ref().map(trace).transpose()?.flatten();
             Ok(out::SimulationResult {
                 state_block_height: payload.height,
                 output,
                 events,
                 gas_used: payload.gas_consumed,
+                trace,
             })
         }
         ViewGatewayResult::ViewGatewayInvalidInput { error_code } => Err(

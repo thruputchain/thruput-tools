@@ -323,3 +323,47 @@ fn pregenesis_snapshots_are_unavailable_not_corrupt() {
         Err(RpcServerError::BackendUnavailable(_))
     ));
 }
+fn frame(calldata: Vec<u8>) -> thruput_trace::InvocationFrameTrace {
+    thruput_trace::InvocationFrameTrace {
+        invocation: thruput_xdr::transaction::Invocation {
+            invoked_address: thruput_xdr::types::ContractAddress::from([3; 32]),
+            entrypoint: thruput_xdr::contract::ContractEntrypointID::from([2; 8]),
+            gas_limit: 100,
+            calldata: BytesM(calldata),
+        },
+        system_calls: VecM(vec![]),
+        storage_writes: VecM(vec![]),
+        status: output_value(),
+        commit_conflict: thruput_trace::DbConflictResult::kDbDiagnosticNone,
+    }
+}
+fn traced(trace: thruput_trace::InvocationFrameTrace) -> ViewGatewayResult {
+    let ViewGatewayResult::ViewGatewayOk { mut payload } = single(42) else {
+        unreachable!("single is a success");
+    };
+    payload.trace = Some(trace);
+    ViewGatewayResult::ViewGatewayOk { payload }
+}
+#[test]
+fn a_trace_is_returned_only_when_the_backend_sends_one() {
+    let untraced = simulation(single(42), None).unwrap();
+    assert!(untraced.trace.is_none());
+    let json = serde_json::to_value(&untraced).unwrap();
+    assert!(json.get("trace").is_none(), "absent, not null: {json}");
+
+    let result = simulation(traced(frame(vec![1, 2])), None).unwrap();
+    let trace = result.trace.expect("the backend trace is kept");
+    assert_eq!(trace.frames.len(), 1);
+    assert_eq!(trace.frames[0].calldata.0, [1, 2]);
+    assert_eq!(result.gas_used, 50, "the rest of the result is unchanged");
+}
+#[test]
+fn a_trace_over_the_json_budget_is_dropped_and_the_result_kept() {
+    let half = usize::try_from(super::MAX_TRACE_JSON_BYTES / 2).unwrap();
+    let result = simulation(traced(frame(vec![0; half])), None).unwrap();
+    assert!(result.trace.is_none());
+    assert_eq!(result.events.len(), 2);
+
+    let fits = simulation(traced(frame(vec![0; half - 1024])), None).unwrap();
+    assert!(fits.trace.is_some());
+}

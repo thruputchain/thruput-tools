@@ -102,6 +102,7 @@ async fn scenario(recorded: Arc<Recorded>) -> (Scenario, jsonrpsee::server::Serv
                 },
                 events: vec![],
                 gas_used: 1,
+                trace: None,
             })
         })
         .unwrap();

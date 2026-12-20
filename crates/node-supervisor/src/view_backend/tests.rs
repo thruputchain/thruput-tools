@@ -37,6 +37,8 @@ enum FakeViewGatewayMode {
     /// Echo each view's timepoint from a snapshot one block newer than the
     /// last, starting at this height, as if a block commits before each view.
     EchoRising(i64),
+    /// Answer as a development node does: with the execution trace.
+    Traced,
 }
 
 struct FakeViewGateway {
@@ -139,10 +141,67 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                     return_buffer: BytesM(return_buffer),
                 },
                 events: VecM(vec![]),
-                trace: None,
+                trace: (self.mode == FakeViewGatewayMode::Traced).then(|| traced_call(&query)),
             },
         })
     }
+}
+
+/// A trace in which the viewed contract invokes one child that aborts.
+fn traced_call(query: &TransactionViewQuery) -> thruput_trace::InvocationFrameTrace {
+    use thruput_trace::{
+        DbConflictResult, HostFunctionStatusXdr, InvocationFrameTrace, SyscallInvokeInputs,
+        SyscallInvokeOutputs, SyscallInvokeTrace, SyscallTrace, SyscallTraceBody,
+    };
+    let frame = |invocation, system_calls, status| InvocationFrameTrace {
+        invocation,
+        system_calls: VecM(system_calls),
+        storage_writes: VecM(vec![]),
+        status,
+        commit_conflict: DbConflictResult::kDbDiagnosticNone,
+    };
+    let child = thruput_xdr::transaction::Invocation {
+        invoked_address: thruput_xdr::types::ContractAddress::from([9; 32]),
+        ..query.invocation.clone()
+    };
+    let invoke = SyscallTrace {
+        gas_remaining_at_start: 90,
+        gas_remaining_at_end: 40,
+        body: SyscallTraceBody::kInvoke {
+            invoke: SyscallInvokeTrace {
+                inputs: SyscallInvokeInputs {
+                    address: child.invoked_address,
+                    calldata: child.calldata.clone(),
+                    owned_auth_token_ids_list: BytesM(vec![]),
+                    inputs: thruput_xdr::invoke_args::CopyableInvokeInputs {
+                        entrypoint_id: 1,
+                        gas_limit: 50,
+                        flags: 0,
+                        reserved: 0,
+                    },
+                },
+                outputs: Some(SyscallInvokeOutputs {
+                    child_trace: Some(frame(
+                        child,
+                        vec![],
+                        InvocationFrameOutput::Abort {
+                            abort_buffer: BytesM(vec![0xee]),
+                        },
+                    )),
+                }),
+            },
+        },
+        status: HostFunctionStatusXdr::NoneOrRecoverable {
+            syscall_return_code: thruput_xdr::syscall_error::SyscallErrorCode(0),
+        },
+    };
+    frame(
+        query.invocation.clone(),
+        vec![invoke],
+        InvocationFrameOutput::Return {
+            return_buffer: BytesM(vec![1, 2, 3]),
+        },
+    )
 }
 
 async fn start_fake_view_gateway(
@@ -397,9 +456,63 @@ async fn native_local_simulation_preserves_snapshot_and_deadline() {
                 result.output,
                 responses::InvocationOutput::Return { .. }
             ));
+            assert!(result.trace.is_none(), "no trace unless the node sends one");
         }
         task.abort();
     }
+}
+
+#[tokio::test]
+async fn native_local_simulation_returns_the_development_node_trace() {
+    use thruput_json_rpc_types::responses::{InvocationOutput, SyscallCall};
+    let (addr, task) = start_fake_view_gateway(FakeViewGatewayMode::Traced).await;
+    let backend = HogdDevViewBackend::connect_optional(
+        Some(addr),
+        &protocol_text(&PROTOCOL_VERSION),
+        None,
+        Duration::from_secs(30),
+        crate::block_driver::SharedBlockClock::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    let request = thruput_json_rpc_types::requests::SimulateInvocationRequest {
+        address: thruput_json_rpc_types::base58::Base58(thruput_xdr::types::ContractAddress::from(
+            [7; 32],
+        )),
+        entrypoint: HexBytes(vec![8; 8]),
+        calldata: HexBytes(vec![1, 2, 3]),
+        caller: None,
+        assumed_auth: None,
+        gas_limit: Some(100),
+        min_state_block_height: None,
+    };
+
+    let result = backend
+        .simulate(RpcRequestContext::unbounded(), request, 100)
+        .await
+        .unwrap();
+
+    let trace = result.trace.expect("a development node trace is returned");
+    let [root, child] = trace.frames.as_slice() else {
+        panic!("expected the viewed frame and its child: {trace:?}");
+    };
+    assert_eq!(root.address.0.as_ref(), &[7; 32]);
+    assert_eq!(root.parent, None);
+    assert!(matches!(
+        root.syscalls[0].call,
+        SyscallCall::Invoke {
+            outputs: Some(ref outputs),
+            ..
+        } if outputs.child_frame == Some(1)
+    ));
+    assert_eq!(child.address.0.as_ref(), &[9; 32]);
+    assert_eq!((child.parent, child.depth), (Some(0), 1));
+    assert!(matches!(
+        child.status,
+        InvocationOutput::Abort { ref abort_data } if abort_data.0 == [0xee]
+    ));
+    task.abort();
 }
 
 #[tokio::test]

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Simulation call trees on the local node
+
+On a local development node, `simulateInvocation` results include `trace`:
+every invocation frame in call order, with its system calls and their inputs
+and outputs, gas, storage writes, status and the frames it called. Production
+nodes never return a trace, and `simulateInvocations` does not include one.
+A trace whose JSON would exceed 4 MiB is omitted. Wire format 14.10.0.
+
 ## 0.50.0-rc.2
 
 New `counter-app` projects pin `@thruputchain/client` 0.33.0 and

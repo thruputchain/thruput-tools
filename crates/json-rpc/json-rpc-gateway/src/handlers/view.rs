@@ -683,6 +683,7 @@ mod tests {
                     result.output,
                     responses::InvocationOutput::Return { return_data } if return_data.0 == [1, 2, 3]
                 ));
+                assert!(result.trace.is_none(), "a production node sends no trace");
             }
             fake.abort();
         }
