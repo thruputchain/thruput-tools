@@ -61,6 +61,7 @@ fn single(height: i64) -> ViewGatewayResult {
             gas_consumed: 50,
             output: output_value(),
             events: VecM(vec![event(), event()]),
+            trace: None,
         },
     }
 }
@@ -219,6 +220,7 @@ fn unknown_outcomes_are_invalid_data_and_execution_failures_are_results() {
                     gas_consumed: 50,
                     output,
                     events: VecM(vec![]),
+                    trace: None,
                 },
             },
             None,

@@ -139,6 +139,7 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                     return_buffer: BytesM(return_buffer),
                 },
                 events: VecM(vec![]),
+                trace: None,
             },
         })
     }

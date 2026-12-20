@@ -2052,6 +2052,7 @@ mod tests {
                         return_buffer: BytesM(vec![1, 2, 3]),
                     },
                     events: VecM(vec![]),
+                    trace: None,
                 },
             })
         }
