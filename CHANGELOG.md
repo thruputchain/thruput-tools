@@ -8,7 +8,36 @@ On a local development node, `simulateInvocation` results include `trace`:
 every invocation frame in call order, with its system calls and their inputs
 and outputs, gas, storage writes, status and the frames it called. Production
 nodes never return a trace, and `simulateInvocations` does not include one.
-A trace whose JSON would exceed 4 MiB is omitted. Wire format 14.10.0.
+A trace whose JSON would exceed 4 MiB is omitted. Wire format 14.11.0.
+
+## 0.50.0-rc.3
+
+### Protocol 0.85.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.85.0. Run the gateway with a
+matching hogd build (`hogp/be906baf61f221c`).
+
+The CLI defaults to hog-devnode 0.1.38-rc.5. A saved rc.4 selection causes a
+protocol mismatch at startup. Run `thruput toolchain use 0.1.38-rc.5` to
+replace an older selection. Update or remove any binary override, which
+takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.5. Use the same SDK version
+in existing projects that share XDR types with the new client or testkit.
+
+If you import view types through `thruput_client::xdr::view` or
+`thruput_testkit::xdr::view`, add `thruput-trace = "=0.85.0"` and import
+them from `thruput_trace::view`. When constructing a `TransactionViewResult`
+without a trace, set `trace: None`. Existing JSON-RPC response shapes
+are unchanged.
+
+### Combined transaction read
+
+Wire format 14.10.0 adds `getTransaction`. It returns
+`{ "receipt": TransactionReceipt | null, "input": TransactionInputResult }`
+for one `transactionHash` in a single indexer lookup. Each field matches
+the result of `getTransactionReceipt` or `getTransactionInput`, respectively.
+If either result fails validation, the whole call fails.
 
 ## 0.50.0-rc.2
 

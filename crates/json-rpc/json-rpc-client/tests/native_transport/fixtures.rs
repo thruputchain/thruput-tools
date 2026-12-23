@@ -17,7 +17,10 @@ pub fn accepts_empty_object(method: &str) -> bool {
 pub fn request(method: &str) -> Value {
     match method {
         "sendTransaction" => json!({"signedTransaction": "0x0102"}),
-        "getTransactionStatus" | "getTransactionReceipt" | "getTransactionInput" => {
+        "getTransactionStatus"
+        | "getTransactionReceipt"
+        | "getTransactionInput"
+        | "getTransaction" => {
             json!({"transactionHash": address()})
         }
         "simulateInvocation" => invocation(),
@@ -61,6 +64,7 @@ pub fn response(method: &str) -> Value {
     let output = json!({"result": "return", "returnData": "0x0102"});
     match method {
         "getTransactionInput" => json!({"status": "unavailable"}),
+        "getTransaction" => json!({"receipt": null, "input": {"status": "unavailable"}}),
         "getContractDeployment" => {
             json!({"address": address(), "stateBlockHeight": "42", "deployment": null})
         }

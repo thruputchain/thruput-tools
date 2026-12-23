@@ -854,6 +854,20 @@ impl crate::native::transaction::NativeTransactionReadPlane for Backend {
             block_height: BlockHeight::from_blocks(42),
         })
     }
+    async fn native_transaction(
+        &self,
+        _: RpcRequestContext,
+        _: thruput_json_rpc_types::transaction::TxHash,
+    ) -> Result<
+        crate::native::transaction::NativeTransactionRead,
+        crate::native::transaction::NativeReadError,
+    > {
+        self.check().await?;
+        Ok(crate::native::transaction::NativeTransactionRead {
+            receipt: Ok(None),
+            input: Ok(out::TransactionInputResult::Unavailable {}),
+        })
+    }
 }
 type AssembledService = crate::native::service::NativeService<Backend, Backend, Backend, Backend>;
 fn assembled_service(
@@ -889,6 +903,7 @@ async fn assembly_registers_each_configured_plane_independently() {
             expected.extend([
                 "getTransactionReceipt",
                 "getTransactionInput",
+                "getTransaction",
                 "getBlockByHeight",
                 "getEvents",
                 "getTransactionsByRootAddress",
@@ -930,7 +945,7 @@ async fn assembly_registers_each_configured_plane_independently() {
             before["result"]["supportedMethods"],
             serde_json::json!(expected)
         );
-        assert_eq!(before["result"]["wireFormat"], "14.10.0");
+        assert_eq!(before["result"]["wireFormat"], "14.11.0");
         assert_eq!(before["result"]["implementation"], "test-build");
         assert!(before["result"].get("releaseVersion").is_none());
         assert!(before["result"].get("bundleManifestDigest").is_none());
@@ -1012,9 +1027,10 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
                 "getTransactionStatus",
                 "getTransactionReceipt",
                 "getTransactionInput",
+                "getTransaction",
             ]);
             expected.sort_unstable();
-            assert_eq!(expected.len(), 21);
+            assert_eq!(expected.len(), 22);
         }
         let module = assembled_service(
             backend.clone(),
@@ -1031,7 +1047,7 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
             .request("getVersionInfo", ObjectParams::new())
             .await
             .unwrap();
-        assert_eq!(version["wireFormat"], "14.10.0");
+        assert_eq!(version["wireFormat"], "14.11.0");
         assert_eq!(version["supportedMethods"], serde_json::json!(expected));
         let limits: serde_json::Value = client
             .request("getServerLimits", ObjectParams::new())
@@ -1129,6 +1145,16 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
             assert_eq!(receipt["gasUsed"], "99");
             assert!(receipt.get("status").is_none());
             assert!(receipt.get("height").is_none());
+            let mut query = ObjectParams::new();
+            query
+                .insert("transactionHash", sent["transactionHash"].as_str().unwrap())
+                .unwrap();
+            let combined: serde_json::Value =
+                client.request("getTransaction", query).await.unwrap();
+            assert_eq!(
+                combined,
+                serde_json::json!({"receipt":null,"input":{"status":"unavailable"}})
+            );
             backend.unavailable.store(true, Ordering::SeqCst);
             assert!(
                 client
@@ -1157,7 +1183,7 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
         handle.stop().unwrap();
         handle.stopped().await;
     }
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.10.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.11.0");
 }
 
 #[test]

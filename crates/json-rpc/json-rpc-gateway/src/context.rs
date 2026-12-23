@@ -816,6 +816,7 @@ mod tests {
         SchedGatewaySubmitOutcomeBatch, SchedulerTransactionOutcomeBatch,
         sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
     };
+    use thruput_trace::view::TransactionViewQuery;
     use thruput_view::ViewGatewayIntroOutcome;
     use thruput_view::{
         ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayResult,
@@ -823,7 +824,6 @@ mod tests {
     use thruput_xdr::transaction::{
         OptSignedTransactionBatch, TransactionHash, TransactionHashBatch,
     };
-    use thruput_xdr::view::TransactionViewQuery;
     use tokio::net::TcpListener;
 
     use super::*;

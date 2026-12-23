@@ -294,9 +294,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-contract-spec"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b71a6298e4634845f6058f952a85ac8260aa879211fbd8f06e46206ef56bc911"
+checksum = "af29026c8e699af428bcac560a1fc136d7d4abf0ff55eceed6555186ccc8fa80"
 dependencies = [
  "heapless",
  "thruput-spec",
@@ -307,9 +307,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-contract-util"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c431f13e6832d7af5549f9d0fe05767bc14aa45f9ae008aff2fe104355e9108"
+checksum = "ee676465837ab119363ba1c82e7b52cdb9af38059ca4f625e4810a1c3f148a9a"
 dependencies = [
  "sha2",
  "syn",
@@ -319,9 +319,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-event"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27a84ebbe72e885f7bde1053b482f9c8d2e15a61178084fb39c745dd9702a520"
+checksum = "47aad51a4da7da202ddd5e1e8f13b377e863695d7a78fbdbd6829b660a6b795c"
 dependencies = [
  "thruput-xdr",
  "thruput-xdrs",
@@ -329,18 +329,18 @@ dependencies = [
 
 [[package]]
 name = "thruput-exn"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3eb5cf2b209eca3923bce45e04b5c85519d26c0bb75d1d445cda3ecfc1c9a30"
+checksum = "6ce9c62b73ab67f17cfa29f4fd0bd9f873974f8f8181112de4d4c535dd91ae81"
 dependencies = [
  "thruput-xdrs",
 ]
 
 [[package]]
 name = "thruput-macros"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2af97648015b0c8dd80efc736ee45791da643fe21b055af0b8504897901ea1b1"
+checksum = "667412d8ea7a72ab562f646532673af8761fe4232bdc3b4349fec637d4a6ca4b"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -353,9 +353,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-native-exec"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d7db39d20fc630b26b0a67b2b83b58ad20fa73982a8b7c1951ccb759d1e411d6"
+checksum = "dd7fb82c63cd441463f428daccbf7fb00e1ccb6fb834cc0c403f951fc024b9d2"
 dependencies = [
  "sha2",
  "thruput-event",
@@ -370,18 +370,18 @@ dependencies = [
 
 [[package]]
 name = "thruput-rv32-runtime"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cd49117a6ddbb75f0a020c6190f2d6e899db66433f6053b5c3e1d834532cd6a"
+checksum = "63c4c0d94ca9f88337016ca503f885282d04582fe265863425f66e64efa615bd"
 dependencies = [
  "thruput-xdr",
 ]
 
 [[package]]
 name = "thruput-sdk"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "94225b8092aea2888cd9aab4ba21193f6bb84763c2adacfc5d8929462300324c"
+checksum = "7eeeebc3266874c04f6c74b8fda1d58f94e318b60a1280a4a98359f7a903b97f"
 dependencies = [
  "heapless",
  "linkme",
@@ -402,9 +402,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-spec"
-version = "0.82.0"
+version = "0.85.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "22b40a0551ef703c68217602087b35a13f91acfd754b9b131cefbce347abcc5c"
+checksum = "884265f0ae84147366355886c6b6299169ba7328dfbaa052cabf622c52b94f0e"
 dependencies = [
  "thruput-xdr",
  "thruput-xdrs",
@@ -412,9 +412,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-storage-cost"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f313bbd1ad006c154b47bb80e9e07f26ccd73abac731d5b1888320c018e1f76f"
+checksum = "a9f19563e4b7eb08deb7d309166f9199094cca8ac813b3628acc14158a5e6b75"
 dependencies = [
  "thruput-xdr",
  "thruput-xdrs",
@@ -422,9 +422,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-sys"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fdd1d8941edf85957eae9164715b144ee3878eb55acdd081ea727c1d237d8dd3"
+checksum = "1ed38d027ffc6d71aa444b64c40f64bdd1d4d471e83056b535ad82294e41d3ab"
 dependencies = [
  "fslock",
  "sha2",
@@ -433,15 +433,15 @@ dependencies = [
 
 [[package]]
 name = "thruput-syscall"
-version = "0.82.0"
+version = "0.85.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83f48842f88021324d7176b5abfff981d648c326670a2dc9a71ed00475bc411d"
+checksum = "a89b52d6a6834dd8a83d7c07d1016dc0cc6bf39001640d9631f14aef8bb2d0a6"
 
 [[package]]
 name = "thruput-trace"
-version = "0.82.0"
+version = "0.85.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ecca2e496d12a5f4fa04c5f519219981be07db615e266ff8b997cce47b5e3fec"
+checksum = "468b6b2970da648d83da4ffa5b6ba153066ef1413f4eb25f70ee58a2175bbe79"
 dependencies = [
  "thruput-xdr",
  "thruput-xdrs",
@@ -449,9 +449,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-u256"
-version = "0.68.0-rc.4"
+version = "0.68.0-rc.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed0e4e20a9f83c49194dd2dc14ae69b4ab533caa27b81d9aee55c2552bd542d6"
+checksum = "4ab15ecf8d159d45a764a45ed1235a8f99cfefd16478710f606f0f34b15011b7"
 dependencies = [
  "thruput-contract-spec",
  "thruput-xdr",
@@ -460,9 +460,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-xdr"
-version = "0.82.0"
+version = "0.85.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5ab632c646beccfd29f9b8ad68ace9ace739ea1d7ec0e92eb1576c62de4fb17"
+checksum = "0186a55059846f45ab182edc0dceb70482969c2da04697211442667cd31c49fe"
 dependencies = [
  "bs58",
  "serde",
@@ -474,18 +474,18 @@ dependencies = [
 
 [[package]]
 name = "thruput-xdr-common"
-version = "0.19.4"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8cdc6aecc2f2e73d568a3496261c9303c4e44f50eb9b7da369622920c77d4b62"
+checksum = "5b33aa4e7b16d406d0bac409460ea13ed464ea10bf1fa43ce6474813d51e8940"
 dependencies = [
  "escape-bytes",
 ]
 
 [[package]]
 name = "thruput-xdr-derive"
-version = "0.19.4"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64b434d7ef1d67bfb1f1acb3e39818af89a1ec1f058d2a23d2361ce2ac6b4b90"
+checksum = "35d3d447aed8114b694001d9a4582b0f4f0f325c55a28fa871deae8774737a99"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -495,9 +495,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-xdr-repr"
-version = "0.19.4"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faa38cddd581ce0683b0990c442cf1869c633fcea6de8d072b8af292da4ae1a9"
+checksum = "f8681180413a63b2f07416f9c66480cdf88dcf6fe498203fb2c0ab476c4f8422"
 dependencies = [
  "heapless",
  "thruput-xdr-common",
@@ -505,9 +505,9 @@ dependencies = [
 
 [[package]]
 name = "thruput-xdrs"
-version = "0.19.4"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31289a8fe43b2a94ecfcae2ef2315d3d44eb69991bbdca36bdd74101a1f6d21b"
+checksum = "826fc7a33b9b66788492b4fa8132f0397acfafd775ce31ef3819470becd33949"
 dependencies = [
  "heapless",
  "thruput-xdr-common",

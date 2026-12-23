@@ -11,13 +11,13 @@ use thruput_node_rpc::sched_coord::{
     SchedulerCoord_SchedulerCoord1, SchedulerCoord_SchedulerCoord1_Dispatcher,
 };
 use thruput_scp::network::ProtocolCommit as Protocol;
+use thruput_trace::view::TransactionViewQuery;
 use thruput_view::{
     ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayIntroOutcome,
     ViewGatewayPayload, ViewGatewayResult,
 };
 use thruput_xdr::PROTOCOL_VERSION;
 use thruput_xdr::transaction::InvocationFrameOutput;
-use thruput_xdr::view::TransactionViewQuery;
 use tokio::net::TcpListener;
 use xdr_common::{BytesM, VecM};
 
@@ -85,7 +85,8 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                         .calls
                         .0
                         .into_iter()
-                        .map(|call| thruput_xdr::view::TransactionViewResult {
+                        .map(|call| thruput_trace::view::TransactionViewResult {
+                            trace: None,
                             output: InvocationFrameOutput::Return {
                                 return_buffer: BytesM(call.invocation.calldata.0),
                             },
@@ -628,7 +629,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeTipScheduler {
     async fn schedulercoord_validate_block(
         &self,
         _onto: thruput_node_rpc::BlockID,
-        _proposal: thruput_node_rpc::Proposal,
+        _input: thruput_node_rpc::SchedulerValidationInput,
     ) -> Result<thruput_node_rpc::SchedulerValidationResult, ProgramError> {
         Err(ProgramError::msg("not served"))
     }
@@ -645,10 +646,10 @@ impl SchedulerCoord_SchedulerCoord1 for FakeTipScheduler {
     ) -> Result<thruput_node_rpc::DbSchedResult, ProgramError> {
         Err(ProgramError::msg("not served"))
     }
-    async fn schedulercoord_commit_genesis_ceremony(
+    async fn schedulercoord_discard_block(
         &self,
-        _request: thruput_node_rpc::GenesisCeremonyRequest,
-    ) -> Result<thruput_node_rpc::GenesisCeremonyResult, ProgramError> {
+        _block_id: thruput_node_rpc::BlockID,
+    ) -> Result<(), ProgramError> {
         Err(ProgramError::msg("not served"))
     }
     async fn schedcoord_lookup_transactions(

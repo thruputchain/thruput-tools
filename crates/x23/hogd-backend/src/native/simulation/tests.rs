@@ -1,6 +1,6 @@
 use super::*;
+use thruput_trace::view::TransactionViewResult;
 use thruput_view::{ViewGatewayBatchPayload, ViewGatewayHeightUnavailable, ViewGatewayPayload};
-use thruput_xdr::view::TransactionViewResult;
 use xdr_common::BytesM;
 fn request() -> input::SimulateInvocationRequest {
     input::SimulateInvocationRequest {
@@ -57,11 +57,11 @@ fn event() -> TxEmittedEvent {
 fn single(height: i64) -> ViewGatewayResult {
     ViewGatewayResult::ViewGatewayOk {
         payload: ViewGatewayPayload {
+            trace: None,
             height: BlockHeight::from_blocks(height),
             gas_consumed: 50,
             output: output_value(),
             events: VecM(vec![event(), event()]),
-            trace: None,
         },
     }
 }
@@ -71,6 +71,7 @@ fn batch(height: i64, count: usize) -> ViewGatewayBatchResult {
             height: BlockHeight::from_blocks(height),
             results: VecM(vec![
                 TransactionViewResult {
+                    trace: None,
                     gas_consumed: 50,
                     output: output_value(),
                     events: VecM(vec![event()]),
@@ -216,11 +217,11 @@ fn unknown_outcomes_are_invalid_data_and_execution_failures_are_results() {
         let response = simulation(
             ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     height: BlockHeight::from_blocks(42),
                     gas_consumed: 50,
                     output,
                     events: VecM(vec![]),
-                    trace: None,
                 },
             },
             None,

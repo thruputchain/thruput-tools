@@ -5,11 +5,11 @@ use super::{
 use thruput_hogd_backend::native as decode;
 use thruput_json_rpc_server::{ViewBatchConfig, native::read::NativeSimulationPlane};
 use thruput_json_rpc_types::{requests as input, responses as out};
+use thruput_trace::view::TransactionViewQuery;
 use thruput_view::{
     ViewGateway_ViewGateway1_Client, ViewGatewayBatchOutcome, ViewGatewayBatchQuery,
     ViewGatewayBatchResult, ViewGatewayResult,
 };
-use thruput_xdr::view::TransactionViewQuery;
 
 #[async_trait]
 impl NativeSimulationPlane for HogdDevViewBackend {
