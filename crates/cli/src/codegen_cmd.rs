@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use serde_json::json;
+use thruput_contract_spec::ContractSpec;
 
 use crate::codegen::generate_ts_bindings_with_warnings;
 use crate::config::ProfileOverrides;
@@ -18,13 +19,13 @@ pub fn run(
     let spec = load_contract_spec_from_file(source)?.ok_or_else(|| {
         CliError::CodegenFailed(format!("no contract spec found in {}", source.display()))
     })?;
-    let source_name = source
+    let display_name = source
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("unknown");
     write_bindings(
         &spec,
-        source_name,
+        display_name,
         &source.to_string_lossy(),
         output,
         cmd,
@@ -55,15 +56,15 @@ pub fn run_onchain(
 }
 
 fn write_bindings(
-    spec: &thruput_contract_spec::ContractSpec,
-    source_name: &str,
+    spec: &ContractSpec,
+    display_name: &str,
     source: &str,
     output: Option<&Path>,
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
     let mut warnings = Vec::new();
-    let ts = generate_ts_bindings_with_warnings(spec, source_name, &mut warnings)?;
+    let ts = generate_ts_bindings_with_warnings(spec, display_name, &mut warnings)?;
     for warning in &warnings {
         print.warn(&warning.message);
     }

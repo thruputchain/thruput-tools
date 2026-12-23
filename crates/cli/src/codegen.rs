@@ -645,6 +645,7 @@ pub fn generate_ts_bindings(spec: &ContractSpec, source_name: &str) -> Result<St
     generate_ts_bindings_with_warnings(spec, source_name, &mut Vec::new())
 }
 
+/// Like [`generate_ts_bindings`], but collects interface name conflict warnings.
 pub fn generate_ts_bindings_with_warnings(
     spec: &ContractSpec,
     source_name: &str,
