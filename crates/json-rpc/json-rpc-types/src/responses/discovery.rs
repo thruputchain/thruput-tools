@@ -104,6 +104,7 @@ BlockInfo {
 impl BlockInfo {
     /// Preserve every field of the canonical consensus projection, with the
     /// indexer's count of the transactions committed at that height.
+    #[must_use]
     pub fn new(block: crate::block::BlockInfo, transaction_count: u64) -> Self {
         let crate::block::BlockInfo {
             block_hash,
