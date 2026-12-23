@@ -94,12 +94,17 @@ BlockInfo {
     #[serde(deserialize_with = "read_hex_list")]
     #[schemars(schema_with = "hex_list_schema")]
     upgrades: Vec<HexBytes>,
+    /// Number of transactions committed at this height.
+    #[serde(with = "crate::decimal")]
+    #[schemars(with = "crate::decimal::Decimal<u64>")]
+    transaction_count: u64,
 }
 }
 
-impl From<crate::block::BlockInfo> for BlockInfo {
-    /// Preserve every field of the canonical consensus projection.
-    fn from(block: crate::block::BlockInfo) -> Self {
+impl BlockInfo {
+    /// Preserve every field of the canonical consensus projection, with the
+    /// indexer's count of the transactions committed at that height.
+    pub fn new(block: crate::block::BlockInfo, transaction_count: u64) -> Self {
         let crate::block::BlockInfo {
             block_hash,
             protocol,
@@ -131,6 +136,7 @@ impl From<crate::block::BlockInfo> for BlockInfo {
             prev_block_hash,
             proposal_txs_hash,
             upgrades,
+            transaction_count,
         }
     }
 }

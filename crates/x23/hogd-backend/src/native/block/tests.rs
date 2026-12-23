@@ -57,6 +57,7 @@ fn canonical_metadata_retains_all_committed_fields() {
     assert_eq!(response.upgrades, vec![HexBytes(vec![0x12, 0xab])]);
     let json = serde_json::to_value(response).unwrap();
     assert_eq!(json["blockHeight"], "99");
+    assert_eq!(json["transactionCount"], "7", "the indexer's count is kept");
     assert_eq!(json["blockTimepoint"], "123");
     assert_eq!(json["upgrades"], serde_json::json!(["0x12ab"]));
     value.proposal_txs_hash = thruput_xdr::types::SHA256Hash::from([9; 32]).into();

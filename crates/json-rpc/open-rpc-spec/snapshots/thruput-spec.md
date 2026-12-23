@@ -2,7 +2,7 @@
 
 <!-- Generated from thruput-spec.json by tests/spec_snapshot.rs. Do not edit. -->
 
-Wire format `14.10.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
+Wire format `14.11.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
 
 This file lists all native methods. A server serves only the methods that its backends support; `getVersionInfo` lists them. For exact schemas, see [thruput-spec.json](thruput-spec.json).
 
@@ -789,6 +789,7 @@ Complete committed block metadata, preserving the existing consensus fields. Ide
 | `proposer` | [`Base58_ValidatorID`](#base58_validatorid) | yes |  |
 | `protocol` | integer (uint32) | yes |  |
 | `storageHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+| `transactionCount` | [`DecimalU64`](#decimalu64) | yes | Number of transactions committed at this height. |
 | `txsHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `upgrades` | hex string[] | yes |  |
 
