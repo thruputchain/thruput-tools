@@ -12,6 +12,7 @@ use thruput_contract_util::semver::try_major_version_from_string;
 use thruput_contract_util::{NormalizedMethodSignature, contract_entrypoint_id};
 
 use crate::CliError;
+use crate::checks::{Finding, FindingLevel};
 
 /// Where a spec id lands in the generated TypeScript: the namespaces it nests
 /// under, then the declaration's own name.
@@ -116,13 +117,11 @@ fn ts_id_path(id: &ContractSpecId) -> Result<TsIdPath, CliError> {
     Ok(path)
 }
 
-/// Shorten standard interfaces only in TypeScript. Keep the wire name if
-/// the short name would shadow a contract's own interface or crate.
-fn public_interface_name<'a>(spec: &ContractSpec, name: &'a str) -> Result<&'a str, CliError> {
-    let Some(short) = name.strip_prefix("Thruput") else {
-        return Ok(name);
-    };
-    if !matches!(
+/// Only published standard interfaces get short names. Extending this list
+/// changes the public API of regenerated bindings.
+fn standard_short_name(name: &str) -> Option<&str> {
+    let short = name.strip_prefix("Thruput")?;
+    matches!(
         short,
         "Token"
             | "TokenMetadata"
@@ -139,36 +138,53 @@ fn public_interface_name<'a>(spec: &ContractSpec, name: &'a str) -> Result<&'a s
             | "NftMetadata"
             | "NftReceiver"
             | "InterfaceDiscovery"
-    ) {
-        return Ok(name);
-    }
-    let has_union =
-        !spec.events.is_empty()
-            && spec.interfaces.iter().next().is_some_and(|iface| {
-                spec_string_text(&iface.name).is_ok_and(|first| first == name)
-            });
-    let conflicts =
-        |root: &str| root == short || (has_union && root.strip_suffix("Event") == Some(short));
-    for iface in spec.interfaces.iter() {
-        if conflicts(spec_string_text(&iface.name)?) {
-            return Ok(name);
-        }
-    }
-    for def in spec.type_defs.iter() {
-        if conflicts(spec_string_text(&type_def_id(def)?.crate_name)?) {
-            return Ok(name);
-        }
-    }
-    for event in spec.events.iter() {
-        if conflicts(spec_string_text(&event.name.crate_name)?) {
-            return Ok(name);
-        }
-    }
-    Ok(short)
+    )
+    .then_some(short)
 }
 
+/// All majors of a wire interface share one TypeScript root.
+fn interface_aliases<'a>(
+    spec: &'a ContractSpec,
+    interfaces: &[(&'a str, &str)],
+    warnings: &mut Vec<Finding>,
+) -> Result<BTreeMap<&'a str, &'a str>, CliError> {
+    let mut aliases: BTreeMap<_, _> = interfaces
+        .iter()
+        .filter_map(|&(name, _)| standard_short_name(name).map(|short| (name, short)))
+        .collect();
+    if aliases.is_empty() {
+        return Ok(aliases);
+    }
+    let mut occupied: BTreeSet<_> = interfaces.iter().map(|&(name, _)| name).collect();
+    for def in spec.type_defs.iter() {
+        occupied.insert(spec_string_text(&type_def_id(def)?.crate_name)?);
+    }
+    for event in spec.events.iter() {
+        occupied.insert(spec_string_text(&event.name.crate_name)?);
+    }
+    aliases.retain(|&name, &mut short| {
+        let union_conflict = !spec.events.is_empty()
+            && interfaces.first().is_some_and(|&(first, _)| first == name)
+            && occupied.contains(format!("{short}Event").as_str());
+        if !occupied.contains(short) && !union_conflict {
+            return true;
+        }
+        warnings.push(Finding {
+            level: FindingLevel::Warn,
+            code: "ts_interface_name_conflict",
+            message: format!(
+                "Shortening {name} to {short} would cause a name conflict. Use {name} for the standard interface."
+            ),
+            hint: None,
+        });
+        false
+    });
+    Ok(aliases)
+}
+
+/// The public root (short when available) and the major, as in `Token.v0_1`.
 fn ts_interface_path(
-    spec: &ContractSpec,
+    aliases: &BTreeMap<&str, &str>,
     iface: &ContractSpecInterface,
 ) -> Result<[String; 2], CliError> {
     let name = spec_string_text(&iface.name)?;
@@ -179,7 +195,7 @@ fn ts_interface_path(
              for the names it escapes. Rename it."
         )));
     }
-    let root = escape_ts_root(public_interface_name(spec, name)?);
+    let root = escape_ts_root(aliases.get(name).copied().unwrap_or(name));
     validate_ts_identifier(&root, &format!("interface \"{name}\""))?;
     let major = try_major_version_from_string(vers).ok_or_else(|| {
         CliError::TsBindingsFailed(format!(
@@ -626,6 +642,14 @@ fn emit_inline_struct_fields<'a>(
 /// `source_name` is the human-readable origin (for example, a spec sidecar)
 /// embedded in the header comment.
 pub fn generate_ts_bindings(spec: &ContractSpec, source_name: &str) -> Result<String, CliError> {
+    generate_ts_bindings_with_warnings(spec, source_name, &mut Vec::new())
+}
+
+pub fn generate_ts_bindings_with_warnings(
+    spec: &ContractSpec,
+    source_name: &str,
+    warnings: &mut Vec<Finding>,
+) -> Result<String, CliError> {
     let mut out = String::new();
 
     // 1. Header
@@ -640,8 +664,9 @@ pub fn generate_ts_bindings(spec: &ContractSpec, source_name: &str) -> Result<St
         })
         .collect::<Result<_, CliError>>()?;
     let public_method_names_by_interface = public_method_names_by_interface(spec)?;
-    validate_spec(spec, &public_method_names_by_interface)?;
-    let interface_groups = interface_groups(spec)?;
+    let aliases = interface_aliases(spec, &interfaces, warnings)?;
+    validate_spec(spec, &public_method_names_by_interface, &aliases)?;
+    let interface_groups = interface_groups(spec, &aliases)?;
     let has_methods = spec
         .interfaces
         .iter()
@@ -713,7 +738,7 @@ pub fn generate_ts_bindings(spec: &ContractSpec, source_name: &str) -> Result<St
     // 11. Event union and combined decoder
     if !spec.events.is_empty() {
         let _ = writeln!(out);
-        emit_decode_event(&mut out, spec)?;
+        emit_decode_event(&mut out, spec, &event_union_name(spec, &aliases)?)?;
     }
 
     // 12. The names the namespaces refer to spec types through
@@ -731,10 +756,13 @@ struct InterfaceGroup<'a> {
 }
 
 /// The spec's interfaces grouped by name, in the order each name first appears.
-fn interface_groups(spec: &ContractSpec) -> Result<Vec<InterfaceGroup<'_>>, CliError> {
+fn interface_groups<'a>(
+    spec: &'a ContractSpec,
+    aliases: &BTreeMap<&str, &str>,
+) -> Result<Vec<InterfaceGroup<'a>>, CliError> {
     let mut groups: Vec<InterfaceGroup> = Vec::new();
     for (index, iface) in spec.interfaces.iter().enumerate() {
-        let [root, major] = ts_interface_path(spec, iface)?;
+        let [root, major] = ts_interface_path(aliases, iface)?;
         let version = (major, index, iface);
         match groups.iter_mut().find(|group| group.root == root) {
             Some(group) => group.versions.push(version),
@@ -1670,18 +1698,24 @@ fn render_event_descriptor(event: &ContractEventDef, index: usize) -> Result<Str
 
 /// Name of the per-contract event union: the first interface name plus
 /// `Event`. The generated file is per-contract, so all events share it.
-fn event_union_name(spec: &ContractSpec) -> Result<String, CliError> {
+fn event_union_name(
+    spec: &ContractSpec,
+    aliases: &BTreeMap<&str, &str>,
+) -> Result<String, CliError> {
     let first_iface = spec.interfaces.iter().next().ok_or_else(|| {
         CliError::TsBindingsFailed("contract spec with events has no interfaces".into())
     })?;
-    let name = public_interface_name(spec, spec_string_text(&first_iface.name)?)?;
+    let wire = spec_string_text(&first_iface.name)?;
+    let name = aliases.get(wire).copied().unwrap_or(wire);
     Ok(format!("{name}Event"))
 }
 
 /// Emit the per-contract event union and combined decoder.
-fn emit_decode_event(out: &mut String, spec: &ContractSpec) -> Result<(), CliError> {
-    let union_name = event_union_name(spec)?;
-
+fn emit_decode_event(
+    out: &mut String,
+    spec: &ContractSpec,
+    union_name: &str,
+) -> Result<(), CliError> {
     // Qualified from the top level, where every crate root resolves to itself.
     let event_names: Vec<String> = spec
         .events
@@ -1747,7 +1781,11 @@ fn emit_codegen_namespace(out: &mut String, spec: &ContractSpec) -> Result<(), C
     clippy::too_many_lines,
     reason = "validation keeps emitted-name reservation and contextual ABI checks in declaration order"
 )]
-fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Result<(), CliError> {
+fn validate_spec(
+    spec: &ContractSpec,
+    public_method_names: &[Vec<String>],
+    aliases: &BTreeMap<&str, &str>,
+) -> Result<(), CliError> {
     let mut top_level_values = BTreeMap::new();
     let has_events = !spec.events.is_empty();
     // A crate's value object puts every value under its path. An event's
@@ -1846,7 +1884,7 @@ fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Re
     for (iface_index, iface) in spec.interfaces.iter().enumerate() {
         let iface_name = spec_string_text(&iface.name)?;
         let iface_vers = spec_string_text(&iface.vers)?;
-        let path = ts_interface_path(spec, iface)?;
+        let path = ts_interface_path(aliases, iface)?;
         if !interface_versions.keys().any(|[root, _]| *root == path[0]) {
             reserve_ts_value_name(
                 &mut top_level_values,
@@ -1978,7 +2016,7 @@ fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Re
     }
 
     if !spec.events.is_empty() {
-        let union_name = event_union_name(spec)?;
+        let union_name = event_union_name(spec, aliases)?;
         validate_ts_identifier(&union_name, "generated event union")?;
         reserve_ts_value_name(
             &mut top_level_values,
@@ -3927,6 +3965,23 @@ export type Result =
         assert!(output.contains("export const ThruputToken ="));
         assert!(output.contains("export const Token ="));
         assert!(output.contains("export const ThruputNft ="));
+    }
+
+    #[test]
+    fn an_event_crate_reserves_the_short_name_for_all_majors() {
+        let mut spec =
+            counter_spec_with_interface_name("ThruputToken", counter_spec_methods(), true);
+        spec.interfaces
+            .0
+            .push(interface("ThruputToken", "1.0.0", "transfer"));
+        spec.events.0[0].name.crate_name = spec_string("Token");
+        let mut warnings = Vec::new();
+        let output =
+            generate_ts_bindings_with_warnings(&spec, "token.spec.xdr", &mut warnings).unwrap();
+        assert!(output.contains("entrypoint: __gh_entrypoints.ThruputToken.v0_1.get,"));
+        assert!(output.contains("entrypoint: __gh_entrypoints.ThruputToken.v1.transfer,"));
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].code, "ts_interface_name_conflict");
     }
 
     #[test]

@@ -850,6 +850,11 @@ Without `--output`, bindings go to stdout. With `--json`, the result contains
 `source` and either `typescript` or the output path. For an onchain source,
 `source` is the resolved base58 address. Output files are replaced if they exist.
 
+Standard interfaces such as `ThruputToken` use short TypeScript names such as
+`Token`. If a short name or its event union conflicts with another declaration,
+the generator warns and keeps the full name for all versions of that interface.
+Check imports after regenerating: `Token` can then refer to a custom interface.
+
 ### `thruput storage`
 
 Read one latest committed raw storage item via `getStorage`.
