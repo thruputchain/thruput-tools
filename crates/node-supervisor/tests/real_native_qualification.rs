@@ -148,6 +148,7 @@ async fn exercise(
         "transfer receipt omitted its token event",
     )?;
     require(receipt.gas_used > 0, "receipt omitted metering")?;
+    check_transaction_reads(&native, &receipt).await?;
     check_block(&native, &receipt.block_height, &network).await?;
     let funded = known(
         native
@@ -790,6 +791,52 @@ async fn check_simulation(
         after.raw_balance == before.raw_balance
             && after.state_block_height == before.state_block_height,
         "simulation mutated committed recipient balance",
+    )
+}
+
+/// `getTransaction` returns exactly the two single-method results for one
+/// committed transaction: its receipt, and its retained input.
+async fn check_transaction_reads(
+    native: &NativeClient<HttpClient>,
+    committed: &output::TransactionReceipt,
+) -> TestResult {
+    let query = || input::TransactionQuery {
+        transaction_hash: committed.transaction_hash,
+    };
+    let combined = known(native.get_transaction(query()).await?)?;
+    let receipt = known(native.get_transaction_receipt(query()).await?)?;
+    let retained = known(native.get_transaction_input(query()).await?)?;
+    require(
+        serde_json::to_value(&combined.receipt)? == serde_json::to_value(&receipt)?,
+        &format!(
+            "getTransaction receipt differs from getTransactionReceipt: {combined:?}; {receipt:?}"
+        ),
+    )?;
+    require(
+        serde_json::to_value(&combined.input)? == serde_json::to_value(&retained)?,
+        &format!(
+            "getTransaction input differs from getTransactionInput: {combined:?}; {retained:?}"
+        ),
+    )?;
+    require(
+        receipt.as_ref().is_some_and(|receipt| {
+            serde_json::to_value(receipt).ok() == serde_json::to_value(committed).ok()
+        }),
+        "committed transaction has no matching receipt",
+    )?;
+    let output::TransactionInputResult::Available {
+        transaction_hash,
+        block_height,
+        transaction_xdr,
+    } = retained
+    else {
+        return Err(std::io::Error::other("committed transaction input is unavailable").into());
+    };
+    require(
+        transaction_hash == committed.transaction_hash
+            && block_height == committed.block_height
+            && !transaction_xdr.0.is_empty(),
+        "retained input does not describe the committed transaction",
     )
 }
 
