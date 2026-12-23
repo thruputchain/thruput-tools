@@ -4777,6 +4777,42 @@ fn codegen_onchain_failures_preserve_existing_output() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn codegen_reports_binding_errors_and_writes_files_with_non_utf8_paths() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let tmp = TempDir::new().unwrap();
+    let source = tmp.path().join(OsStr::from_bytes(b"counter-\xff.spec.xdr"));
+    let output = tmp.path().join(OsStr::from_bytes(b"bindings-\xff.ts"));
+    let generate = || {
+        thruput()
+            .args(["--json", "codegen", "ts"])
+            .arg(&source)
+            .arg("--output")
+            .arg(&output)
+            .output()
+            .unwrap()
+    };
+    let bytes = include_bytes!("../fixtures/codegen/typed_contract.spec.xdr");
+    std::fs::write(&source, bytes).unwrap();
+    let result = generate();
+    assert!(result.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["data"]["source"], source.to_string_lossy().as_ref());
+    assert_eq!(report["data"]["output"], output.to_string_lossy().as_ref());
+    assert!(output.is_file());
+
+    let mut spec: thruput_contract_spec::ContractSpec = xdrs::txs::decode(bytes).unwrap();
+    spec.interfaces.0[0].name = "Invalid$Name".try_into().unwrap();
+    std::fs::write(&source, xdrs::txs::encode(&spec).unwrap()).unwrap();
+    let result = generate();
+    assert_eq!(result.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&result.stderr).unwrap();
+    assert_eq!(report["error"]["code"], "ts_bindings_failed");
+}
+
 #[test]
 fn codegen_rv32_artifact_reads_embedded_spec() {
     let tmp = TempDir::new().unwrap();

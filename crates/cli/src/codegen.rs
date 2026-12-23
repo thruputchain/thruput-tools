@@ -3961,7 +3961,17 @@ export type Result =
         spec.type_defs
             .0
             .push(struct_at(spec_id_at("Nft", "", "Item")));
-        let output = generate_ts_bindings(&spec, "mixed.spec.xdr").unwrap();
+        let mut warnings = Vec::new();
+        let output =
+            generate_ts_bindings_with_warnings(&spec, "mixed.spec.xdr", &mut warnings).unwrap();
+        assert_eq!(warnings.len(), 2);
+        for name in ["ThruputToken", "ThruputNft"] {
+            assert!(
+                warnings
+                    .iter()
+                    .any(|warning| warning.message.contains(name))
+            );
+        }
         assert!(output.contains("export const ThruputToken ="));
         assert!(output.contains("export const Token ="));
         assert!(output.contains("export const ThruputNft ="));

@@ -22,7 +22,14 @@ pub fn run(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("unknown");
-    write_bindings(&spec, source_name, &json!(source), output, cmd, print)
+    write_bindings(
+        &spec,
+        source_name,
+        &source.to_string_lossy(),
+        output,
+        cmd,
+        print,
+    )
 }
 
 /// Generate bindings from a verified embedded spec at an onchain address.
@@ -44,13 +51,13 @@ pub fn run_onchain(
         ))
     })?;
     let source = read.address.to_string();
-    write_bindings(&spec, &source, &json!(source), output, cmd, print)
+    write_bindings(&spec, &source, &source, output, cmd, print)
 }
 
 fn write_bindings(
     spec: &thruput_contract_spec::ContractSpec,
     source_name: &str,
-    source: &serde_json::Value,
+    source: &str,
     output: Option<&Path>,
     cmd: &'static str,
     print: &Print,
@@ -75,7 +82,7 @@ fn write_bindings(
             warnings,
             json!({
                 "source": source,
-                "output": output_path,
+                "output": output_path.to_string_lossy(),
             }),
         ))?;
     } else if print.is_json() {
