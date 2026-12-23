@@ -11,7 +11,7 @@ use thruput_json_rpc_types::{
     requests as input, responses as out,
     transaction::TxHash,
 };
-use thruput_xdr::event::{TxEmittedEvent, kMaxEventLength};
+use thruput_xdr::event::TxEmittedEvent;
 use xdr_common::{BytesM, VecM};
 use xdrs::XDRDiscriminant;
 
@@ -26,7 +26,7 @@ fn position(
             match anchor {
                 AscendingAnchor::AtBeginning {} => Anchor::AnchorAtBeginning,
                 AscendingAnchor::AtHeight { block_height } => Anchor::AnchorAtHeight {
-                    height: block_height.clone(),
+                    height: *block_height,
                 },
                 _ => {
                     return Err(RpcServerError::InvalidParam(
@@ -40,7 +40,7 @@ fn position(
             match anchor {
                 DescendingAnchor::AtEnd {} => Anchor::AnchorAtEnd,
                 DescendingAnchor::AtHeight { block_height } => Anchor::AnchorAtHeight {
-                    height: block_height.clone(),
+                    height: *block_height,
                 },
                 _ => {
                     return Err(RpcServerError::InvalidParam(
@@ -132,7 +132,7 @@ pub fn root_query(
 /// Convert a validated exact-block request, preserving its height and cursor.
 pub fn block_query(value: &input::BlockPageRequest) -> wire::BlockTransactionQuery {
     wire::BlockTransactionQuery {
-        height: value.block_height.clone(),
+        height: value.block_height,
         order: value.start.as_ref().map_or(
             pagination::IterationOrder::IterationOrderAscending,
             |start| start.order.into(),
@@ -161,22 +161,16 @@ fn next_cursor(cursor: pagination::PaginationCursor) -> Option<HexBytes> {
     (!cursor.0.is_empty()).then_some(HexBytes(cursor.0))
 }
 
-fn event(value: TxEmittedEvent, tx_hash: TxHash) -> Result<out::EmittedEvent, RpcServerError> {
-    // XDR enforces this bound on decoded bytes; direct Rust callers can still
-    // construct an oversized bounded vector.
-    if value.serialized_event.0.len() > kMaxEventLength as usize {
-        return Err(invalid(Reason::InvalidEncoding, "malformed history event"));
-    }
-    let parsed = crate::event::parse_emitted_event(value, Some(tx_hash))
-        .ok_or_else(|| invalid(Reason::InvalidEncoding, "malformed history event"))?;
-    Ok(out::EmittedEvent {
+fn event(value: TxEmittedEvent) -> out::EmittedEvent {
+    let parsed = crate::event::parse_emitted_event(value);
+    out::EmittedEvent {
         address: parsed.contract_address,
         topics: parsed.topics,
         data: parsed.data,
-    })
+    }
 }
 
-/// Project the complete page or fail it; never omit a malformed event.
+/// Project the complete page.
 pub fn event_page(value: wire::EventPageResult) -> Result<out::EventPage, RpcServerError> {
     let page = match value {
         wire::EventPageResult::IndexerQueryOk { page } => page,
@@ -194,24 +188,13 @@ pub fn event_page(value: wire::EventPageResult) -> Result<out::EventPage, RpcSer
         .events
         .0
         .into_iter()
-        .map(|value| {
-            let transaction_hash = TxHash(Base58(value.tx_hash));
-            let event = event(value.emitted_event, transaction_hash).inspect_err(|_| {
-                tracing::warn!(
-                    tx_hash = %transaction_hash.0,
-                    block_height = *value.block_height,
-                    sequence_number = value.sequence_number,
-                    "malformed history event; failing page"
-                );
-            })?;
-            Ok(out::IdentifiedEvent {
-                transaction_hash,
-                block_height: value.block_height,
-                sequence_number: value.sequence_number,
-                event,
-            })
+        .map(|value| out::IdentifiedEvent {
+            transaction_hash: TxHash(Base58(value.tx_hash)),
+            block_height: value.block_height,
+            sequence_number: value.sequence_number,
+            event: event(value.emitted_event),
         })
-        .collect::<Result<Vec<_>, RpcServerError>>()?;
+        .collect();
     Ok(out::EventPage {
         events,
         next_cursor: next_cursor(page.cursor),

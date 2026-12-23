@@ -1068,7 +1068,7 @@ fn lower_with_stamps_the_requested_memory() {
     let raised = LowerOptions {
         memory_bytes: 2 * DEFAULT_MEMORY_BYTES,
     };
-    let lowered = lower_with(&elf, &raised).expect("lowers under a raised memory size");
+    let lowered = lower_with(&elf, raised).expect("lowers under a raised memory size");
     assert_eq!(lowered.memory_bytes, 2 * DEFAULT_MEMORY_BYTES);
     assert_eq!(
         u32::from_le_bytes(lowered.artifact[40..44].try_into().unwrap()) as usize,
@@ -1079,7 +1079,7 @@ fn lower_with_stamps_the_requested_memory() {
     assert!(lowered.warnings.is_empty(), "{:?}", lowered.warnings);
 
     let zero = LowerOptions { memory_bytes: 0 };
-    assert!(lower_with(&elf, &zero).is_err());
+    assert!(lower_with(&elf, zero).is_err());
 }
 
 #[test]
@@ -1223,7 +1223,7 @@ fn a_large_memory_size_stages_only_the_placed_data() {
     let huge = LowerOptions {
         memory_bytes: 3 << 30,
     };
-    let lowered = lower_with(&elf, &huge).expect("lowers under a large memory size");
+    let lowered = lower_with(&elf, huge).expect("lowers under a large memory size");
     assert_eq!(lowered.memory_bytes, 3 << 30);
     assert_eq!(lowered.initial_memory, default.initial_memory);
     assert_eq!(lowered.initial_memory_start, default.initial_memory_start);
@@ -1245,7 +1245,7 @@ fn a_high_data_section_stages_only_its_own_span() {
     ));
     let lowered = lower_with(
         &assemble(spec),
-        &LowerOptions {
+        LowerOptions {
             memory_bytes: 3 << 30,
         },
     )
@@ -1264,7 +1264,7 @@ fn rejects_a_memory_size_past_the_header_field() {
     let past = LowerOptions {
         memory_bytes: u32::MAX as usize + 1,
     };
-    let err = lower_with(&elf, &past).expect_err("cannot be stamped");
+    let err = lower_with(&elf, past).expect_err("cannot be stamped");
     assert!(
         matches!(err, LowerError::Invalid(ref message) if message.contains("32-bit")),
         "{err}"

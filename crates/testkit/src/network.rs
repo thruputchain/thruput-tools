@@ -208,6 +208,9 @@ impl Network {
     /// Connect to a live target, require it to serve the manifest's network, and
     /// retain its explicit bootstrap faucet adapter.
     pub(crate) async fn connect(rpc_url: &str, manifest: &RuntimeManifest) -> Result<Self> {
+        // A test process has no `main` of ours to do this, and connects many times.
+        static TLS_PROVIDER: std::sync::Once = std::sync::Once::new();
+        TLS_PROVIDER.call_once(thruput_json_rpc_client::install_crypto_provider);
         let transport = HttpClientBuilder::default()
             .build(rpc_url)
             .map_err(|e| TestkitError::rpc("connect", e))?;
@@ -313,7 +316,7 @@ impl Network {
             });
         }
         if let Some(receipt) = &receipt {
-            self.observe_height(*receipt.block_height);
+            self.observe_height(receipt.block_height.as_blocks());
         }
         if receipt
             .as_ref()
@@ -355,7 +358,7 @@ impl Network {
         .map_err(|source| TestkitError::ReceiptWait {
             source: Box::new(source),
         })?;
-        self.observe_height(*receipt.block_height);
+        self.observe_height(receipt.block_height.as_blocks());
         self.inner.local_funding.lock().await.retain(|_, attempt| {
             !attempt
                 .admitted
@@ -562,7 +565,7 @@ impl Network {
     /// committed height this handle has seen, if any.
     fn read_floor(&self) -> Option<BlockHeight> {
         let height = self.inner.observed_height.load(Ordering::Acquire);
-        (height > 0).then_some(BlockHeight::from(height))
+        (height > 0).then_some(BlockHeight::from_blocks(height))
     }
 
     /// Read one latest-committed storage item at `address`/`key`.
@@ -587,19 +590,20 @@ impl Network {
             |result| {
                 floor
                     .as_ref()
-                    .is_some_and(|floor| storage_below_floor(result, floor))
+                    .is_some_and(|floor| storage_below_floor(result, *floor))
             },
         )
         .await;
         let storage = known(result, METHOD)?;
         if let Some(floor) = floor
-            && *storage.state_block_height < *floor
+            && storage.state_block_height < floor
         {
             return Err(TestkitError::rpc(
                 METHOD,
                 format!(
                     "state at block {} is below block {} this handle has seen",
-                    *storage.state_block_height, *floor
+                    storage.state_block_height.as_blocks(),
+                    floor.as_blocks()
                 ),
             ));
         }
@@ -625,7 +629,7 @@ impl Network {
         let min_state_block_height = self.read_floor();
         let request = requests::SimulateInvocationRequest {
             assumed_auth: None,
-            min_state_block_height: min_state_block_height.clone(),
+            min_state_block_height,
             address: Base58(contract),
             entrypoint: HexBytes(entrypoint.into_inner().to_vec()),
             calldata: HexBytes(calldata.to_vec()),
@@ -791,7 +795,7 @@ pub struct ProducedBlock {
 impl From<thruput_json_rpc_types::responses::ProducedBlock> for ProducedBlock {
     fn from(block: thruput_json_rpc_types::responses::ProducedBlock) -> Self {
         Self {
-            height: *block.block_height,
+            height: block.block_height.as_blocks(),
             timepoint: block.block_timepoint,
         }
     }
@@ -862,11 +866,11 @@ fn below_floor<T>(result: &std::result::Result<T, NativeClientError>) -> bool {
 /// Whether a storage read answered from a state below `floor`.
 fn storage_below_floor<E>(
     result: &std::result::Result<DecodedResponse<StorageResult>, E>,
-    floor: &BlockHeight,
+    floor: BlockHeight,
 ) -> bool {
     matches!(
         result,
-        Ok(DecodedResponse::Known(storage)) if *storage.state_block_height < **floor
+        Ok(DecodedResponse::Known(storage)) if storage.state_block_height < floor
     )
 }
 
@@ -979,7 +983,7 @@ mod tests {
 
     #[test]
     fn pending_status_classification_never_resubmits() {
-        use thruput_json_rpc_types::responses::{SchedulerError, SchedulerErrorSource};
+        use thruput_json_rpc_types::responses::SchedulerError;
         assert_eq!(
             classify_pending_status(&TransactionStatus::Pending {
                 recent_failure: None
@@ -992,20 +996,20 @@ mod tests {
         );
         for status in [
             TransactionStatus::Committed {
-                block_height: 2.into(),
+                block_height: thruput_xdr::types::BlockHeight::from_blocks(2),
             },
             TransactionStatus::Retry {
                 recent_failure: None,
-                error: SchedulerError {
-                    source: SchedulerErrorSource::Executor,
+                error: SchedulerError::Executor {
                     code: 7,
+                    name: None,
                 },
             },
             TransactionStatus::Dropped {
                 recent_failure: None,
-                error: SchedulerError {
-                    source: SchedulerErrorSource::Executor,
+                error: SchedulerError::Executor {
                     code: 7,
+                    name: None,
                 },
             },
         ] {

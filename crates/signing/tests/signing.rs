@@ -18,7 +18,7 @@ use thruput_xdr::types::{ContractAddress, NetworkHash, SHA256Hash};
 
 // These pinned vectors currently come from the pre-refactor tx-building
 // output path. They are canonical XDR/hash vectors only; the signed
-// transaction is not auth-valid against empty hogd-dev genesis.
+// transaction is not auth-valid against empty devnode genesis.
 // Replace or supplement them with runtime-generated canonical vectors when
 // those become available in a shared fixture source.
 
@@ -154,7 +154,7 @@ fn builds_dev_wallet_do_action_transaction() {
     assert_eq!(tx.invocation.invoked_address, wallet_address);
     assert_eq!(tx.invocation.entrypoint, wallet_entrypoint);
     assert_eq!(tx.invocation.gas_limit, 123);
-    assert_eq!(*tx.uniquifier.block_expiry_height, 456);
+    assert_eq!(tx.uniquifier.block_expiry_height.as_blocks(), 456);
     assert_eq!(tx.uniquifier.nonce, 789);
     assert!(!tx.invocation.calldata.0.is_empty());
 }

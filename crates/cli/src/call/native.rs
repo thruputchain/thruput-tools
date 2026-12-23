@@ -19,7 +19,7 @@ use crate::{
     CliError, Print,
     abort_json::AbortReport,
     account_resolution::ResolvedTransactionSender,
-    codec::{decode_abort, decode_return, parse_contract_address},
+    codec::{decode_abort, decode_return_with_addresses, parse_contract_address},
     native_rpc::{self, failure_observations},
     result::{CommandError, CommandResult},
     signing_context::WalletSigningContext,
@@ -72,17 +72,28 @@ async fn verify_endpoint<C: ClientT + Sync>(
     Ok(())
 }
 
-pub(super) fn check_balance(url: &str, wallet: &str, gas_limit: u64) -> Result<(), CliError> {
+pub(super) fn check_balance(
+    url: &str,
+    wallet: &str,
+    gas_limit: u64,
+    print: &Print,
+) -> Result<(), CliError> {
     let runtime =
         tokio::runtime::Runtime::new().map_err(|e| CliError::RuntimeInit(e.to_string()))?;
     let client = NativeClient::new(crate::http_client::rpc_client(url)?);
-    runtime.block_on(fetch_balance(&client, wallet, gas_limit))
+    runtime.block_on(fetch_balance(
+        &client,
+        wallet,
+        gas_limit,
+        print.address_formatter(),
+    ))
 }
 
 async fn fetch_balance<C: ClientT + Sync>(
     client: &NativeClient<C>,
     wallet: &str,
     gas_limit: u64,
+    addresses: crate::codec::AddressFormatter,
 ) -> Result<(), CliError> {
     let address = ContractAddress::from(parse_contract_address(wallet)?);
     let response = client
@@ -115,7 +126,8 @@ async fn fetch_balance<C: ClientT + Sync>(
     if available < u128::from(gas_limit) {
         return Err(native_rpc::failure(
             format!(
-                "wallet {wallet} has {available} free capacity; this call requires {gas_limit}"
+                "wallet {} has {available} free capacity; this call requires {gas_limit}",
+                addresses(&address.0)
             ),
             json!({
                 "preflightReason": "insufficientCapacity",
@@ -192,7 +204,7 @@ pub(super) fn execute(
             return Err(CliError::CommandReportedFailure);
         }
     };
-    let report = NativeCallReport::new(common, prepared, receipt);
+    let report = NativeCallReport::new(common, prepared, receipt, print.address_formatter());
     let failure = report.execution_failure();
     if !print.is_json() {
         print_response(&report, print);
@@ -255,7 +267,7 @@ impl NativeCallCommon {
             )?),
             wallet_entrypoint: prepared.wallet_entrypoint_id.clone(),
             wallet_entrypoint_source: prepared.wallet_entrypoint_source.to_owned(),
-            network_hash: prepared.network_hash.clone().into_inner().into(),
+            network_hash: prepared.network_hash.into_inner().into(),
             method: prepared.method.clone(),
             entrypoint: HexBytes(prepared.resolved.entrypoint.into_inner().to_vec()),
             calldata: HexBytes(prepared.calldata.clone()),
@@ -281,14 +293,23 @@ struct NativeCallReport {
     abort: AbortReport,
 }
 impl NativeCallReport {
-    fn new(common: NativeCallCommon, prepared: &PreparedCall, receipt: TransactionReceipt) -> Self {
+    fn new(
+        common: NativeCallCommon,
+        prepared: &PreparedCall,
+        receipt: TransactionReceipt,
+        addresses: crate::codec::AddressFormatter,
+    ) -> Self {
         let mut child_return_data = None;
         let mut return_value = None;
         let mut return_decode_error = None;
         if let ReceiptExecution::Return { return_data } = &receipt.execution {
             match prepared.signed.decode_return(&return_data.0) {
                 Ok(bytes) => {
-                    return_value = decode_return(&bytes, prepared.resolved.metadata.as_ref());
+                    return_value = decode_return_with_addresses(
+                        &bytes,
+                        prepared.resolved.metadata.as_ref(),
+                        addresses,
+                    );
                     child_return_data = Some(HexBytes(bytes));
                 }
                 Err(error) => return_decode_error = Some(error.to_string()),
@@ -298,6 +319,7 @@ impl NativeCallReport {
             ReceiptExecution::Abort { abort_data } => Some(decode_abort(
                 &abort_data.0,
                 prepared.resolved.metadata.as_ref(),
+                addresses,
             )),
             _ => None,
         };
@@ -397,7 +419,7 @@ pub(super) fn print_dry_run(
             crate::print::Outcome::DryRun,
             "Contract call prepared",
             &[
-                ("Address".into(), prepared.contract_address_hex.clone()),
+                ("Address".into(), print.address(&report.common.address.0)),
                 ("Method".into(), prepared.method.clone()),
                 (
                     "Entrypoint".into(),
@@ -427,9 +449,12 @@ fn print_response(report: &NativeCallReport, print: &Print) {
         (crate::print::Outcome::Error, "Call failed")
     };
     let mut fields = vec![
-        ("Address".into(), report.common.address.to_string()),
+        ("Address".into(), print.address(&report.common.address.0)),
         ("Method".into(), report.common.method.clone()),
-        ("Wallet".into(), report.common.wallet_address.to_string()),
+        (
+            "Wallet".into(),
+            print.address(&report.common.wallet_address.0),
+        ),
         (
             "Transaction".into(),
             crate::tx_utils::format_tx_hash(&report.receipt.transaction_hash),
@@ -457,7 +482,7 @@ fn print_response(report: &NativeCallReport, print: &Print) {
         fields.push(("Abort".into(), value.to_string()));
     }
     for (index, event) in report.receipt.events.iter().enumerate() {
-        let mut parts = vec![event.address.to_string()];
+        let mut parts = vec![print.address(&event.address.0)];
         parts.extend(event.topics.iter().enumerate().map(|(index, topic)| {
             format!(
                 "topic{index}={}",

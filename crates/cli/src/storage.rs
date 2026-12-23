@@ -32,7 +32,7 @@ pub fn run(
     let address = ContractAddress::from(resolve_contract_target(&resolved_profile, address)?);
     let key = parse_storage_key(key)?;
     let key_hex = prefixed_hex(&key);
-    let address_text = address.to_string();
+    let address_text = print.address(&address.0);
 
     let task = crate::print::progress::Task::start(print, "Reading storage", true);
 
@@ -70,7 +70,7 @@ pub fn run(
         json!({
             "schemaVersion": STORAGE_JSON_SCHEMA_VERSION,
             "rpcUrl": rpc_url,
-            "address": address_text,
+            "address": address,
             "key": key_hex,
             "stateBlockHeight": read.state_block_height.to_string(),
             "item": read.item,
@@ -103,7 +103,7 @@ fn print_storage_read(
 ) -> Result<(), CliError> {
     print.detail("address", address);
     print.detail("key", key);
-    print.detail("height", *read.state_block_height);
+    print.detail("height", read.state_block_height.as_blocks());
     match &read.item {
         Some(item) => {
             let value = serde_json::to_string(item)

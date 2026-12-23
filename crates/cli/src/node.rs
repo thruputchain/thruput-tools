@@ -215,7 +215,7 @@ pub struct LocalNodeOptions {
     /// Signing domain for a new chain. Omission initializes zero for fresh starts.
     /// Initialized directories reject this option and load their persisted identity instead.
     pub init_network_hash: Option<thruput_json_rpc_types::NetworkHashText>,
-    /// Override readiness timeout while waiting for hogd-dev.
+    /// Override readiness timeout while waiting for the devnode.
     pub startup_timeout: Option<Duration>,
     /// PID-file behavior for orphan detection.
     pub pid_file: LocalNodePidFile,
@@ -251,7 +251,7 @@ pub struct LocalNodeOptions {
     pub bundle_identity: Option<thruput_bundle_identity::BundleIdentity>,
 }
 
-/// PID-file behavior for local hogd-dev startup.
+/// PID-file behavior for local devnode startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LocalNodePidFile {
@@ -266,7 +266,7 @@ pub enum LocalNodePidFile {
 
 /// Running local node and the startup metadata callers need for orchestration.
 #[derive(Debug)]
-#[must_use = "local nodes keep hogd-dev running until stop, stopped, or run_until consumes them"]
+#[must_use = "local nodes keep the devnode running until stop, stopped, or run_until consumes them"]
 pub struct StartedLocalNode {
     handle: thruput_node_supervisor::NodeSupervisorHandle,
     rpc_addr: SocketAddr,
@@ -306,7 +306,7 @@ impl StartedLocalNode {
         self.data_dir.as_deref()
     }
 
-    /// Wait until hogd-dev or the JSON-RPC server stops, then tear down the
+    /// Wait until the devnode or the JSON-RPC server stops, then tear down the
     /// remaining side.
     pub async fn stopped(self) -> Result<thruput_node_supervisor::SupervisorStop, CliError> {
         self.handle
@@ -315,7 +315,7 @@ impl StartedLocalNode {
             .map_err(|err| CliError::NodeSupervisor(err.to_string()))
     }
 
-    /// Wait until hogd-dev exits, the JSON-RPC server stops, or a caller-owned
+    /// Wait until the devnode exits, the JSON-RPC server stops, or a caller-owned
     /// stop signal completes, then tear down the remaining side.
     pub async fn run_until<F>(
         self,
@@ -330,7 +330,7 @@ impl StartedLocalNode {
             .map_err(|err| CliError::NodeSupervisor(err.to_string()))
     }
 
-    /// Stop the JSON-RPC server and shut hogd-dev down.
+    /// Stop the JSON-RPC server and shut the devnode down.
     pub async fn stop(self) -> Result<ExitStatus, CliError> {
         self.handle
             .stop()
@@ -579,7 +579,7 @@ pub(crate) fn prepare_stop_signal()
 }
 
 fn add_startup_account_report(payload: &mut serde_json::Value, started: &StartedLocalNode) {
-    match startup_wallet(started) {
+    match startup_wallet(started, crate::codec::format_contract_address) {
         Ok(wallet) => payload["selectedWallet"] = json!(wallet),
         Err(error) => payload["walletHint"] = json!(error.to_string()),
     }
@@ -613,7 +613,10 @@ struct StartupWallet {
     default_wallet_warning: Option<String>,
 }
 
-fn startup_wallet(started: &StartedLocalNode) -> Result<Option<StartupWallet>, CliError> {
+fn startup_wallet(
+    started: &StartedLocalNode,
+    format_address: thruput_client::codec::AddressFormatter,
+) -> Result<Option<StartupWallet>, CliError> {
     let Some(key) = started.selected_key.as_deref() else {
         return Ok(None);
     };
@@ -662,7 +665,7 @@ fn startup_wallet(started: &StartedLocalNode) -> Result<Option<StartupWallet>, C
                 .iter()
                 .any(|a| a.wallet_address.0 == address)
         });
-    let address = crate::codec::format_contract_address(&address);
+    let address = format_address(&address);
     let funding_hint = (!has_initial_allocation).then(|| {
         format!(
             "This wallet has no initial allocation. {}",
@@ -723,13 +726,13 @@ fn print_started_local_node(
                         format_args!(
                             "{} raw native token units to {} (nonce 0)",
                             account.initial_storage_tokens,
-                            crate::codec::format_contract_address(&account.wallet_address.0)
+                            print.address(&account.wallet_address.0)
                         ),
                     );
                 }
             }
         }
-        match startup_wallet(started) {
+        match startup_wallet(started, print.address_formatter()) {
             Ok(Some(wallet)) => {
                 print.detail(
                     "selected wallet",

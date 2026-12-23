@@ -30,10 +30,29 @@ fn fields(values: &Value, indexed: bool) -> Vec<String> {
         .collect()
 }
 
+/// `labels` as a type argument list: `<A, B>`, or nothing when empty.
+fn type_args(labels: &[String]) -> String {
+    if labels.is_empty() {
+        String::new()
+    } else {
+        format!("<{}>", labels.join(", "))
+    }
+}
+
 fn type_label(value: &Value) -> String {
+    let labels = |key: &str| {
+        entries(&value[key])
+            .iter()
+            .map(type_label)
+            .collect::<Vec<_>>()
+    };
     match text(&value["kind"]) {
-        "named" => name(&value["name"]).into(),
+        "named" => format!("{}{}", name(&value["name"]), type_args(&labels("args"))),
         "option" => format!("Option<{}>", type_label(&value["inner"])),
+        "string" => match value["max_len"].as_u64() {
+            Some(limit) if limit < u64::from(u32::MAX) => format!("string (max {limit} bytes)"),
+            _ => "string".into(),
+        },
         "vec" => format!(
             "Vec<{}; max {}>",
             type_label(&value["element"]),
@@ -49,8 +68,11 @@ fn type_label(value: &Value) -> String {
                 .join(", ")
         ),
         "struct" => format!("{{ {} }}", fields(&value["fields"], false).join(", ")),
-        "signed_token" if value["preimage"].is_null() => "SignedToken".into(),
-        "signed_token" => format!("SignedToken<{}>", type_label(&value["preimage"])),
+        "signed_token" => format!("SignedToken<{}>", type_label(&value["payload"])),
+        "encoded" => format!("Encoded<{}>", type_label(&value["inner"])),
+        "opaque" => "Opaque".into(),
+        "any_of" => format!("AnyOf<({})>", labels("members").join(", ")),
+        "type_param" => text(&value["name"]).into(),
         kind => kind.into(),
     }
 }
@@ -79,7 +101,14 @@ fn section(rows: &mut Rows, headings: &mut Vec<usize>, title: &str) {
 }
 
 fn definition_rows(definition: &Value, rows: &mut Rows) {
-    line(rows, format!("  {}", name(&definition["name"])));
+    let params: Vec<_> = entries(&definition["type_params"])
+        .iter()
+        .map(|param| text(param).to_owned())
+        .collect();
+    line(
+        rows,
+        format!("  {}{}", name(&definition["name"]), type_args(&params)),
+    );
     match text(&definition["kind"]) {
         "enum" => {
             for variant in entries(&definition["variants"]) {
@@ -145,7 +174,7 @@ pub(super) fn render(data: &Value, print: &Print) {
         "Contract".into()
     };
     let mut rows = vec![
-        ("Address".into(), text(&data["address"]).into()),
+        ("Address".into(), print.address_text(text(&data["address"]))),
         (
             "Hash".into(),
             data["deployment"]["hash"].as_str().unwrap_or("—").into(),
@@ -227,4 +256,72 @@ pub(super) fn render(data: &Value, print: &Print) {
         }
     }
     print.sectioned_card(&title, &rows, &headings);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::type_label;
+    use thruput_contract_spec::{ContractNamedType, ContractSpecId, ContractType};
+    use thruput_spec_tool::type_to_json;
+
+    fn named(declared: &str, args: Vec<ContractType>) -> ContractType {
+        ContractType::Named {
+            named: ContractNamedType {
+                name: ContractSpecId {
+                    crate_name: "demo".try_into().unwrap(),
+                    major: "1".try_into().unwrap(),
+                    module_path: "demo".try_into().unwrap(),
+                    declared: declared.try_into().unwrap(),
+                },
+                args: args.try_into().unwrap(),
+            },
+        }
+    }
+
+    #[test]
+    fn labels_string_byte_limits() {
+        for (max_len, label) in [
+            (0, "string (max 0 bytes)"),
+            (5, "string (max 5 bytes)"),
+            (u32::MAX, "string"),
+        ] {
+            assert_eq!(
+                type_label(&type_to_json(&ContractType::String { max_len })),
+                label
+            );
+        }
+    }
+
+    #[test]
+    fn labels_generic_types_and_their_kinds() {
+        let token = |payload| ContractType::SignedToken {
+            signed_token_payload: Box::new(payload),
+        };
+        let cases = [
+            (
+                named("Operation", vec![named("Request", vec![])]),
+                "Operation<Request>",
+            ),
+            (
+                ContractType::Encoded {
+                    encoded_inner: Box::new(ContractType::TypeParam {
+                        type_param: "T".try_into().unwrap(),
+                    }),
+                },
+                "Encoded<T>",
+            ),
+            (token(ContractType::Opaque), "SignedToken<Opaque>"),
+            (
+                token(ContractType::AnyOf {
+                    any_of: vec![named("Grant", vec![]), named("Permit", vec![])]
+                        .try_into()
+                        .unwrap(),
+                }),
+                "SignedToken<AnyOf<(Grant, Permit)>>",
+            ),
+        ];
+        for (ty, label) in cases {
+            assert_eq!(type_label(&type_to_json(&ty)), label);
+        }
+    }
 }

@@ -116,6 +116,7 @@ pub enum IterationOrder {
 /// Where to begin iteration on the initial call.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq, Hash)]
 #[serde(tag = "kind", rename_all = "camelCase", from = "BlockAnchorFields")]
+#[expect(clippy::enum_variant_names, reason = "the wire `kind` tags")]
 pub enum BlockAnchor {
     AtBeginning,
     AtEnd,
@@ -292,7 +293,7 @@ pub struct IdentifiedEvent {
 ///
 /// Opaque cursors continue one historical walk; an empty cursor ends it.
 /// For restart rules, see the
-/// [pagination contract](https://docs.thruput.network/reference/json-rpc-api/#pagination).
+/// [pagination contract](https://www.thruput.network/docs/reference/json-rpc-api/#pagination).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPage {

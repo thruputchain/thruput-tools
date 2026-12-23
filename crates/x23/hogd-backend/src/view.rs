@@ -7,13 +7,13 @@
 
 use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::view::ViewRequest;
+use thruput_trace::view::TransactionViewQuery;
 use thruput_xdr::{
     auth_claim::{AuthClaim, AuthClaim_source_address_claim},
     contract::ContractEntrypointID,
     invoke_flag::InvokeFlag,
     transaction::Invocation,
     types::TimePoint,
-    view::TransactionViewQuery,
 };
 use xdr_common::{BytesM, VecM};
 
@@ -24,7 +24,7 @@ pub fn view_batch_query(
     gas_limit: u64,
     remaining: std::time::Duration,
     limits: thruput_json_rpc_server::ViewBatchConfig,
-    block_timepoint: &TimePoint,
+    block_timepoint: TimePoint,
 ) -> Result<thruput_view::ViewGatewayBatchQuery, RpcServerError> {
     let budget_millis = budget_millis(remaining)?;
     Ok(thruput_view::ViewGatewayBatchQuery {
@@ -34,7 +34,7 @@ pub fn view_batch_query(
                 .into_iter()
                 .map(|call| {
                     let call_gas = call.gas_limit.unwrap_or(gas_limit);
-                    view_query(call.into(), call_gas, block_timepoint.clone())
+                    view_query(call.into(), call_gas, block_timepoint)
                 })
                 .collect::<Result<_, _>>()?,
         ),
@@ -48,12 +48,12 @@ pub fn view_batch_query(
 /// remaining budget, so a retry does not rebuild the calls.
 pub fn restate_view_batch(
     query: &mut thruput_view::ViewGatewayBatchQuery,
-    block_timepoint: &TimePoint,
+    block_timepoint: TimePoint,
     remaining: std::time::Duration,
 ) -> Result<(), RpcServerError> {
     query.budget_millis = budget_millis(remaining)?;
     for call in &mut query.calls.0 {
-        call.block_timepoint = block_timepoint.clone();
+        call.block_timepoint = block_timepoint;
     }
     Ok(())
 }
@@ -111,8 +111,8 @@ pub fn view_query(
 /// and picks its snapshot after the caller picks the timepoint, so a block
 /// committed in between can refuse a timepoint that was valid when stated.
 /// Callers retry once at a timepoint at or after `tip` when this holds.
-pub fn view_timepoint_refused(stated: &TimePoint, tip: &TimePoint) -> bool {
-    **tip > **stated
+pub fn view_timepoint_refused(stated: TimePoint, tip: TimePoint) -> bool {
+    tip > stated
 }
 
 /// The wall clock as a block timepoint (Unix nanoseconds).
@@ -120,7 +120,7 @@ pub fn wall_clock_timepoint() -> TimePoint {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
-    TimePoint::new(u64::try_from(nanos).unwrap_or(u64::MAX))
+    TimePoint::from_unix_nanos(u64::try_from(nanos).unwrap_or(u64::MAX))
 }
 
 /// The auth claim a public, unauthenticated view runs under: no keys
@@ -151,12 +151,12 @@ mod batch_tests {
                     calldata: HexBytes(vec![1]),
                     caller: Some(thruput_xdr::types::ContractAddress::from([8; 32]).into()),
                 }],
-                min_height: Some(42.into()),
+                min_height: Some(thruput_xdr::types::BlockHeight::from_blocks(42)),
             },
             10_000_000,
             Duration::from_millis(999),
             thruput_json_rpc_server::ViewBatchConfig::default(),
-            &thruput_xdr::types::TimePoint::new(1_700_000_000_000_000_000),
+            thruput_xdr::types::TimePoint::from_unix_nanos(1_700_000_000_000_000_000),
         )
         .unwrap()
     }
@@ -171,7 +171,10 @@ mod batch_tests {
             query.calls.0[0].parent_address.as_ref().unwrap().as_ref(),
             &[8; 32]
         );
-        assert_eq!(*query.calls.0[0].block_timepoint, 1_700_000_000_000_000_000);
+        assert_eq!(
+            query.calls.0[0].block_timepoint.as_unix_nanos(),
+            1_700_000_000_000_000_000
+        );
     }
 
     #[test]
@@ -180,19 +183,19 @@ mod batch_tests {
         let mut restated = query();
         restate_view_batch(
             &mut restated,
-            &TimePoint::new(5),
+            TimePoint::from_unix_nanos(5),
             Duration::from_millis(250),
         )
         .unwrap();
         let original = query();
         assert_eq!(restated.budget_millis, 250);
-        assert_eq!(*restated.calls.0[0].block_timepoint, 5);
+        assert_eq!(restated.calls.0[0].block_timepoint.as_unix_nanos(), 5);
         assert_eq!(
             restated.calls.0[0].invocation,
             original.calls.0[0].invocation
         );
         assert!(matches!(
-            restate_view_batch(&mut restated, &TimePoint::new(6), Duration::ZERO),
+            restate_view_batch(&mut restated, TimePoint::from_unix_nanos(6), Duration::ZERO),
             Err(RpcServerError::BackendTimeout)
         ));
     }
@@ -200,10 +203,19 @@ mod batch_tests {
     #[test]
     fn a_timepoint_is_refused_only_behind_the_tip() {
         use thruput_xdr::types::TimePoint;
-        let stated = TimePoint::new(100);
-        assert!(view_timepoint_refused(&stated, &TimePoint::new(101)));
-        assert!(!view_timepoint_refused(&stated, &TimePoint::new(100)));
-        assert!(!view_timepoint_refused(&stated, &TimePoint::new(99)));
+        let stated = TimePoint::from_unix_nanos(100);
+        assert!(view_timepoint_refused(
+            stated,
+            TimePoint::from_unix_nanos(101)
+        ));
+        assert!(!view_timepoint_refused(
+            stated,
+            TimePoint::from_unix_nanos(100)
+        ));
+        assert!(!view_timepoint_refused(
+            stated,
+            TimePoint::from_unix_nanos(99)
+        ));
     }
 
     #[test]
@@ -216,19 +228,19 @@ mod batch_tests {
             max_response_bytes: 321,
             ..Default::default()
         };
-        let timepoint = thruput_xdr::types::TimePoint::new(7);
+        let timepoint = thruput_xdr::types::TimePoint::from_unix_nanos(7);
         let query = view_batch_query(
             request.clone(),
             123,
             Duration::from_mins(1),
             limits,
-            &timepoint,
+            timepoint,
         )
         .unwrap();
         assert_eq!(query.budget_millis, 60_000);
         assert_eq!(query.max_response_bytes, 321);
         assert!(matches!(
-            view_batch_query(request, 123, Duration::ZERO, limits, &timepoint),
+            view_batch_query(request, 123, Duration::ZERO, limits, timepoint),
             Err(RpcServerError::BackendTimeout)
         ));
     }

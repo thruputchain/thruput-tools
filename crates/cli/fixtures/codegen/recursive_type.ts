@@ -49,7 +49,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         {
           name: __gh_s("depth"),
           args: [
-            { name: __gh_s("tree"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") } } },
+            { name: __gh_s("tree"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.U32 },
           effect: null,
@@ -62,10 +62,11 @@ export const spec: __gh_client_contract.ContractSpec = {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
         name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") },
+        type_params: [],
         fields: [
           { name: __gh_s("value"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
-          { name: __gh_s("left"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") } } } },
-          { name: __gh_s("right"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") } } } },
+          { name: __gh_s("left"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") }, args: [] } } } },
+          { name: __gh_s("right"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("demo"), major: __gh_s("1"), module_path: __gh_s("demo"), declared: __gh_s("Tree") }, args: [] } } } },
         ],
       },
     },

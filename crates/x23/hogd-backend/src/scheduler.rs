@@ -1,12 +1,15 @@
 //! Decode `SchedGateway` results: admission and processing outcomes, and
 //! the committed chain tip.
 
-use thruput_json_rpc_server::{RpcServerError, TipReading};
+use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::block::{ChainTip, consensus_value_hash};
 use thruput_node_rpc::{
-    DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitOutcome, consensus::ConsensusValue,
+    DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitOutcome, SchedulerErrorCode,
+    consensus::ConsensusValue,
 };
 use xdrs::XDRDiscriminant;
+
+use crate::native::transaction::scheduler_diagnostic;
 
 /// What the scheduler gateway answered when asked for the committed tip.
 #[derive(Debug)]
@@ -27,6 +30,9 @@ pub enum TipAnswer {
 pub fn submit_result(outcome: SchedGatewaySubmitOutcome) -> Result<(), RpcServerError> {
     match outcome {
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted => Ok(()),
+        SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded => Err(RpcServerError::TxUnfunded(
+            scheduler_diagnostic(SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens),
+        )),
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected => {
             Err(RpcServerError::TxRejected(
                 "scheduler rejected authentication for the signed transaction".into(),
@@ -67,7 +73,7 @@ pub fn transaction_outcome(
         Status::SchedulerTransactionNotFound => return Ok(None),
         Status::SchedulerTransactionPending => TransactionStatus::Pending,
         Status::SchedulerTransactionSucceeded => TransactionStatus::Committed {
-            height: outcome.height.clone(),
+            height: outcome.height,
         },
         Status::SchedulerTransactionRetry | Status::SchedulerTransactionDropped => {
             let source = match outcome.error_source {
@@ -110,22 +116,9 @@ pub fn chain_tip(service: &str, value: &ConsensusValue) -> Result<ChainTip, RpcS
         ))
     })?;
     Ok(ChainTip {
-        height: value.proposal_header.block_height.clone(),
+        height: value.proposal_header.block_height,
         block_hash,
     })
-}
-
-/// Build a tip reading — the chain tip plus the network config committed
-/// with it — from a scheduler db tip.
-pub fn tip_reading(service: &str, db_tip: DbTip) -> Result<TipReading, RpcServerError> {
-    let DbTip {
-        value,
-        network_config,
-        ..
-    } = db_tip;
-    let block_timepoint = value.proposal_header.block_timepoint.clone();
-    Ok(TipReading::new(chain_tip(service, &value)?, network_config)
-        .with_block_timepoint(block_timepoint))
 }
 
 /// Decode a `schedgateway_get_tip` result.
@@ -156,6 +149,7 @@ pub fn native_submit_result(
     match outcome {
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted => Ok(()),
         SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected
+        | SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded
         | SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable
         | SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError => {
             attempt.rejected();
@@ -179,6 +173,7 @@ mod tests {
         for outcome in [
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected,
+            SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable,
             SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError,
             SchedGatewaySubmitOutcome(4242),
@@ -194,6 +189,7 @@ mod tests {
                     assert!(matches!(evidence, AttemptAdmission::Unknown));
                 }
                 SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected
+                | SchedGatewaySubmitOutcome::SchedGatewaySubmitUnfunded
                 | SchedGatewaySubmitOutcome::SchedGatewaySubmitRetryable
                 | SchedGatewaySubmitOutcome::SchedGatewaySubmitInternalError => {
                     assert_eq!(result, submit_result(outcome));

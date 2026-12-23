@@ -1,7 +1,9 @@
 use super::*;
 use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::base58::Base58;
-use thruput_node_rpc::SchedulerTransactionOutcome;
+use thruput_node_rpc::{
+    SchedulerErrorCode, SchedulerTransactionErrorSource as Source, SchedulerTransactionOutcome,
+};
 use thruput_trace::{
     ContractRejectCode, ContractRejectDiagnostic, DbConflictCode, DbConflictDiagnostic,
     TxFailureCause, TxFailureDiagnostic,
@@ -53,11 +55,14 @@ fn execution_matrix_distinguishes_invocation_from_commitment() {
     ];
     for (i, result) in results.into_iter().enumerate() {
         for (j, output) in outputs().into_iter().enumerate() {
-            let decoded = receipt(hash(), 42.into(), log(result, output));
+            let decoded = receipt(hash(), BlockHeight::from_blocks(42), log(result, output));
             if i < 3 && i != j {
                 let error = decoded.unwrap_err();
                 reason(&error, Reason::InconsistentResult);
-                assert_eq!(error.observation.unwrap().block_height, 42.into());
+                assert_eq!(
+                    error.observation.unwrap().block_height,
+                    BlockHeight::from_blocks(42)
+                );
             } else {
                 let value = decoded.unwrap();
                 assert_eq!(value.gas_used, u64::MAX);
@@ -83,7 +88,7 @@ fn return_and_abort_preserve_required_empty_and_nonempty_bytes() {
     for data in [vec![], vec![1, 2, 3]] {
         let value = receipt(
             hash(),
-            0.into(),
+            BlockHeight::from_blocks(0),
             log(
                 ExecResult::ExecResultOK,
                 InvocationFrameOutput::Return {
@@ -97,7 +102,7 @@ fn return_and_abort_preserve_required_empty_and_nonempty_bytes() {
         );
         let value = receipt(
             hash(),
-            0.into(),
+            BlockHeight::from_blocks(0),
             log(
                 ExecResult::ExecResultTxRootFrameReverted,
                 InvocationFrameOutput::Abort {
@@ -112,41 +117,34 @@ fn return_and_abort_preserve_required_empty_and_nonempty_bytes() {
     }
 }
 
-fn malformed_log() -> TxEventLog {
-    let mut value = log(ExecResult::ExecResultOK, outputs()[0].clone());
-    value.events = VecM(vec![TxEmittedEvent {
-        contract_address: [8; 32].into(),
-        num_topics: 1,
-        serialized_event: BytesM(vec![0; 31]),
-    }]);
-    value
+/// A log whose identity is sound but whose execution result contradicts its
+/// root output, so the receipt payload does not decode.
+fn undecodable_log() -> TxEventLog {
+    log(ExecResult::ExecResultOK, InvocationFrameOutput::Fault)
 }
 
 #[test]
 fn identity_errors_never_attach_observation_even_with_bad_payload() {
-    let mut value = malformed_log();
+    let mut value = undecodable_log();
     value.tx_hash = [8; 32].into();
-    let error = receipt(hash(), 42.into(), value).unwrap_err();
+    let error = receipt(hash(), BlockHeight::from_blocks(42), value).unwrap_err();
     reason(&error, Reason::InconsistentResult);
     assert!(error.observation.is_none());
     for height in [-1, -2, i64::MIN] {
-        let error = receipt(hash(), height.into(), malformed_log()).unwrap_err();
+        let error =
+            receipt(hash(), BlockHeight::from_blocks(height), undecodable_log()).unwrap_err();
         reason(&error, Reason::InconsistentResult);
         assert!(error.observation.is_none());
     }
 }
 
 #[test]
-fn malformed_events_fail_the_whole_receipt_with_only_validated_identity() {
-    for num_topics in [1, 4] {
-        let mut value = malformed_log();
-        value.events.0[0].num_topics = num_topics;
-        let error = receipt(hash(), 42.into(), value).unwrap_err();
-        reason(&error, Reason::InvalidEncoding);
-        let observed = error.observation.unwrap();
-        assert_eq!(observed.transaction_hash, hash());
-        assert_eq!(observed.block_height, 42.into());
-    }
+fn an_undecodable_payload_fails_the_whole_receipt_with_only_validated_identity() {
+    let error = receipt(hash(), BlockHeight::from_blocks(42), undecodable_log()).unwrap_err();
+    reason(&error, Reason::InconsistentResult);
+    let observed = error.observation.unwrap();
+    assert_eq!(observed.transaction_hash, hash());
+    assert_eq!(observed.block_height, BlockHeight::from_blocks(42));
 }
 
 #[test]
@@ -164,7 +162,7 @@ fn valid_events_preserve_order_address_topics_and_data() {
             serialized_event: BytesM(vec![]),
         },
     ]);
-    let value = receipt(hash(), 42.into(), value).unwrap();
+    let value = receipt(hash(), BlockHeight::from_blocks(42), value).unwrap();
     assert_eq!(value.events.len(), 2);
     assert_eq!(value.events[0].address, Base58([8; 32].into()));
     assert_eq!(value.events[0].topics[0].0, [4; 32]);
@@ -178,7 +176,7 @@ fn scheduler(status: Status) -> SchedulerTransactionOutcome {
         status,
         error_source: Source::SchedulerTransactionErrorExecutor,
         error_code: i32::MIN,
-        height: 42.into(),
+        height: BlockHeight::from_blocks(42),
     }
 }
 #[test]
@@ -205,7 +203,7 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
     }
     for height in [-1, -2] {
         let value = SchedulerTransactionOutcome {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             ..scheduler(Status::SchedulerTransactionSucceeded)
         };
         reason(
@@ -227,7 +225,7 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
     // Genesis is a real block, so a commitment at height 0 is valid.
     for height in [42, 0] {
         let value = SchedulerTransactionOutcome {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             ..scheduler(Status::SchedulerTransactionSucceeded)
         };
         assert_eq!(
@@ -250,6 +248,7 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
             }]))
             .unwrap()
             .unwrap();
+            // An unnamed code keeps its raw value and has no name.
             assert_eq!(
                 serde_json::to_value(result).unwrap(),
                 serde_json::json!({"status": tag, "error": {"source": name, "code": i32::MIN}})
@@ -258,10 +257,105 @@ fn scheduler_checks_cardinality_tags_and_committed_height() {
     }
 }
 
+fn scheduler_error_json(source: Source, code: i32) -> serde_json::Value {
+    let value = SchedulerTransactionOutcome {
+        error_source: source,
+        error_code: code,
+        ..scheduler(Status::SchedulerTransactionDropped)
+    };
+    let status = scheduler_status(&VecM(vec![value])).unwrap().unwrap();
+    serde_json::to_value(status).unwrap()["error"].clone()
+}
+
+// The names are public API: each protocol code must keep its own name.
+#[test]
+fn scheduler_error_codes_map_to_their_wire_names() {
+    for (code, wire) in [
+        (SchedulerErrorCode::SchedulerErrorCapacity, "capacity"),
+        (
+            SchedulerErrorCode::SchedulerErrorNativeTokenAgeUnavailable,
+            "nativeTokenAgeUnavailable",
+        ),
+        (SchedulerErrorCode::SchedulerErrorExpired, "expired"),
+        (
+            SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens,
+            "insufficientNativeTokens",
+        ),
+    ] {
+        assert_eq!(
+            scheduler_error_json(Source::SchedulerTransactionErrorScheduler, code.0),
+            serde_json::json!({"source": "scheduler", "code": code.0, "name": wire})
+        );
+    }
+    for (code, wire) in [
+        (
+            ExecResult::ExecResultTxNonDeterministicError,
+            "nonDeterministicError",
+        ),
+        (
+            ExecResult::ExecResultTxValidationFailure,
+            "validationFailure",
+        ),
+        (
+            ExecResult::ExecResultMalformedTransaction,
+            "malformedTransaction",
+        ),
+        (ExecResult::ExecResultSystemError, "systemError"),
+        (ExecResult::ExecResultUnrecoverable, "unrecoverable"),
+    ] {
+        assert_eq!(
+            scheduler_error_json(Source::SchedulerTransactionErrorExecutor, code.0),
+            serde_json::json!({"source": "executor", "code": code.0, "name": wire})
+        );
+    }
+    // Names belong to their source: a scheduler code reported by the executor,
+    // or by auth, is not named.
+    let code = SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens.0;
+    for (source, wire) in [
+        (Source::SchedulerTransactionErrorExecutor, "executor"),
+        (Source::SchedulerTransactionErrorAuth, "auth"),
+    ] {
+        assert_eq!(
+            scheduler_error_json(source, code),
+            serde_json::json!({"source": wire, "code": code})
+        );
+    }
+}
+
+// The protocol codes are open newtypes, so a match cannot catch a new code.
+// Their Display names every known code: a new one fails here until it gets a
+// name or joins the unnamed list on purpose. The scan covers ±65,536 only, so a
+// new code outside that range is not checked; today's codes are below 1,000.
+#[test]
+fn every_protocol_code_is_named_or_deliberately_unnamed() {
+    let known = |display: String, code: i32| !display.ends_with(&format!("({code})"));
+    // Success results commit with a receipt, and gas sponsorship is unused.
+    let unnamed = [
+        ExecResult::ExecResultOK,
+        ExecResult::ExecResultTxDeterministicError,
+        ExecResult::ExecResultTxRootFrameReverted,
+        ExecResult::ExecResultFailedGasSponsorship,
+    ];
+    for code in -65_536..=65_536 {
+        if known(SchedulerErrorCode(code).to_string(), code) {
+            assert!(
+                diagnostic::scheduler_name(SchedulerErrorCode(code)).is_some(),
+                "SchedulerErrorCode {code} has no wire name"
+            );
+        }
+        let result = ExecResult(code);
+        assert_eq!(
+            diagnostic::executor_name(result).is_some(),
+            known(result.to_string(), code) && !unnamed.contains(&result),
+            "ExecResult {code} must be named, or listed as unnamed"
+        );
+    }
+}
+
 fn recent(cause: TxFailureCause, height: i64) -> TxInfoResult {
     TxInfoResult::TxInfoRecentFailure {
         recent_failure: TxFailureDiagnostic {
-            attempt_height: height.into(),
+            attempt_height: BlockHeight::from_blocks(height),
             cause,
         },
     }
@@ -433,7 +527,7 @@ fn found(events: TxEventLog, height: i64) -> TxInfoResult {
     };
     TxInfoResult::TxInfoFound {
         info: thruput_indexer::TxInfo {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             events,
             tx: ProposedTransaction {
                 signed_tx: SignedTransaction {
@@ -445,7 +539,7 @@ fn found(events: TxEventLog, height: i64) -> TxInfoResult {
                             calldata: BytesM(vec![]),
                         },
                         uniquifier: Uniquifier {
-                            block_expiry_height: 0.into(),
+                            block_expiry_height: BlockHeight::from_blocks(0),
                             nonce: 0,
                         },
                         contracts_to_deploy: VecM(vec![]),
@@ -500,7 +594,7 @@ fn retained_input_preserves_exact_hash_preimage_even_for_failed_execution() {
         panic!("expected retained input")
     };
     assert_eq!(transaction_hash, hash);
-    assert_eq!(*block_height, 42);
+    assert_eq!(block_height.as_blocks(), 42);
     assert_eq!(transaction_xdr.0, bytes);
 }
 
@@ -542,18 +636,70 @@ fn absent_retained_input_is_unavailable_not_evidence_of_nonexecution() {
 
 #[test]
 fn indexed_commitment_needs_identity_but_not_receipt_payload() {
-    let input = found(malformed_log(), 42);
+    let input = found(undecodable_log(), 42);
     assert!(
-        matches!(indexed_status(hash(),input.clone()).unwrap(),Some(out::TransactionStatus::Committed {block_height}) if block_height==42.into())
+        matches!(indexed_status(hash(),input.clone()).unwrap(),Some(out::TransactionStatus::Committed {block_height}) if block_height==BlockHeight::from_blocks(42))
     );
     let error = receipt_lookup(hash(), input).unwrap_err();
-    reason(&error, Reason::InvalidEncoding);
+    reason(&error, Reason::InconsistentResult);
     assert!(error.observation.is_some());
-    let mut value = malformed_log();
+    let mut value = undecodable_log();
     value.tx_hash = [9; 32].into();
-    for input in [found(value, 42), found(malformed_log(), -1)] {
+    for input in [found(value, 42), found(undecodable_log(), -1)] {
         let error = indexed_status(hash(), input).unwrap_err();
         reason(&error, Reason::InconsistentResult);
         assert!(error.observation.is_none());
+    }
+}
+
+#[test]
+fn combined_lookup_matches_each_single_lookup_for_the_same_record() {
+    fn same<T: std::fmt::Debug>(
+        combined: &Result<T, NativeReadError>,
+        single: &Result<T, NativeReadError>,
+    ) {
+        match (combined, single) {
+            (Ok(combined), Ok(single)) => {
+                assert_eq!(format!("{combined:?}"), format!("{single:?}"));
+            }
+            (Err(combined), Err(single)) => {
+                assert_eq!(combined.to_string(), single.to_string());
+                assert_eq!(
+                    format!("{:?}", combined.observation),
+                    format!("{:?}", single.observation)
+                );
+            }
+            _ => panic!("combined and single lookups disagree"),
+        }
+    }
+    let (retained_hash, retained, _) = retained_input();
+    let mut substituted = retained.clone();
+    let TxInfoResult::TxInfoFound { info } = &mut substituted else {
+        unreachable!()
+    };
+    info.tx.signed_tx.tx.uniquifier.nonce += 1;
+    let not_found = TxInfoResult::Default {
+        outcome: xdrs::XDRDiscriminant::from_discriminant(TxInfoOutcome::TxInfoNotFound.0),
+    };
+    let unknown = TxInfoResult::Default {
+        outcome: xdrs::XDRDiscriminant::from_discriminant(9999),
+    };
+    for (hash, record) in [
+        (retained_hash, retained),
+        // A valid receipt beside a substituted body.
+        (retained_hash, substituted),
+        // A receipt payload that fails after identity validation.
+        (hash(), found(undecodable_log(), 42)),
+        (hash(), not_found),
+        (hash(), unknown),
+        (
+            hash(),
+            recent(conflict(DbConflictCode::ReplayProtection), 43),
+        ),
+        (hash(), recent(conflict(DbConflictCode(9999)), 43)),
+    ] {
+        let combined = transaction_lookup(hash, record.clone());
+        same(&combined.receipt, &receipt_lookup(hash, record.clone()));
+        same(&combined.input, &input_lookup(hash, record));
     }
 }

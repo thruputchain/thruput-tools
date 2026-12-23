@@ -58,6 +58,7 @@ impl NativeCapabilities {
             "sendTransaction" => self.scheduler,
             "getTransactionReceipt"
             | "getTransactionInput"
+            | "getTransaction"
             | "getBlockByHeight"
             | "getEvents"
             | "getTransactionsByRootAddress"
@@ -300,6 +301,9 @@ macro_rules! dispatch {
     };
     (get_transaction_input, $s:expr, $r:expr) => {
         $s.transactions.get_transaction_input($r).await
+    };
+    (get_transaction, $s:expr, $r:expr) => {
+        $s.transactions.get_transaction($r).await
     };
     (request_airdrop, $s:expr, $r:expr) => {
         $s.funding.request_airdrop($r).await

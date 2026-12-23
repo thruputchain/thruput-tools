@@ -73,7 +73,7 @@ fn prepared() -> PreparedCall {
 fn receipt(prepared: &PreparedCall, execution: ReceiptExecution) -> TransactionReceipt {
     TransactionReceipt {
         transaction_hash: prepared.signed.tx_hash(),
-        block_height: BlockHeight::from(9_007_199_254_740_993),
+        block_height: BlockHeight::from_blocks(9_007_199_254_740_993),
         execution,
         events: vec![EmittedEvent {
             address: ContractAddress::from(XdrAddress::from([3; 32])),
@@ -167,7 +167,17 @@ async fn balance_checks_account_identity_and_capacity_without_writes() {
             Ok(json!({"address":reported,"stateBlockHeight":"42","rawBalance":raw.to_string()})),
         )])
         .await;
-        assert_eq!(fetch_balance(&client, &wallet, 1000).await.is_ok(), success);
+        assert_eq!(
+            fetch_balance(
+                &client,
+                &wallet,
+                1000,
+                crate::codec::format_contract_address
+            )
+            .await
+            .is_ok(),
+            success
+        );
         assert_eq!(
             calls.lock().unwrap().as_slice(),
             [("getBalance", json!({"address":address}))]
@@ -189,6 +199,7 @@ fn native_report_retains_root_receipt_and_decodes_single_child_return() {
                 return_data: HexBytes(root.clone()),
             },
         ),
+        crate::codec::format_contract_address,
     );
     assert!(report.execution_failure().is_none());
     let value = serde_json::to_value(CommandResult::new("call", report)).unwrap();
@@ -239,6 +250,7 @@ fn failed_execution_and_invalid_wallet_return_keep_the_entire_receipt() {
             NativeCallCommon::new(&prepared).unwrap(),
             &prepared,
             receipt(&prepared, execution.clone()),
+            crate::codec::format_contract_address,
         );
         let error = report.execution_failure().unwrap();
         let value =
@@ -422,11 +434,11 @@ fn poll_error_preserves_sticky_commitment_and_original_lookup_error() {
             commitment: Some(KnownCommitment {
                 network_hash: NetworkHash::from(network().into_inner()),
                 transaction_hash: hash,
-                block_height: 42.into(),
+                block_height: BlockHeight::from_blocks(42),
             }),
             last_status: Some(
                 thruput_json_rpc_types::responses::TransactionStatus::Committed {
-                    block_height: 42.into(),
+                    block_height: BlockHeight::from_blocks(42),
                 },
             ),
             last_lookup_error: Some(source),

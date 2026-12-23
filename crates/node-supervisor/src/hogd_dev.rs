@@ -67,9 +67,6 @@ const STDERR_TAIL_LINE_BYTES: usize = 1024;
 /// Maximum accepted runtime manifest size.
 pub const MAX_RUNTIME_MANIFEST_BYTES: usize = 1024 * 1024;
 
-/// Bootstrap-account derivation contract supported by the Rust dev tooling.
-pub const SUPPORTED_BOOTSTRAP_ACCOUNT_DERIVATION_SCHEME: &str = "thruput-bootstrap-account-v1";
-
 const BOOTSTRAP_MANIFEST_FILE_NAME: &str = "bootstrap-manifest.json";
 const PERSISTENT_PID_FILE_NAME: &str = "hog-devnode.pid";
 
@@ -185,9 +182,10 @@ pub(crate) fn validate_bootstrap_accounts(
         program: DEFAULT_HOGD_DEV_BINARY.to_owned(),
         reason,
     };
-    let manifest = readiness.runtime_manifest.as_ref().ok_or_else(|| {
-        fail("hog-devnode readiness must advertise a schema-4 runtime manifest".into())
-    })?;
+    let manifest = readiness
+        .runtime_manifest
+        .as_ref()
+        .ok_or_else(|| fail("hog-devnode readiness must advertise a runtime manifest".into()))?;
     let expected = config.to_bootstrap_manifest(network_hash.clone(), faucet_public_key);
     if manifest.bootstrap_accounts.len() != expected.bootstrap_accounts.len() + 1 {
         return Err(fail(

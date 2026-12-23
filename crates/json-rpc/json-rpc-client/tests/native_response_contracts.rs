@@ -52,6 +52,7 @@ core_results! {
     status("getTransactionStatus"): req::TransactionQuery => res::TransactionStatus,
     receipt("getTransactionReceipt"): req::TransactionQuery => res::ReceiptResult,
     input("getTransactionInput"): req::TransactionQuery => res::TransactionInputResult,
+    transaction("getTransaction"): req::TransactionQuery => res::TransactionResult,
     simulation("simulateInvocation"): req::SimulateInvocationRequest => res::SimulationResult,
     simulations("simulateInvocations"): req::SimulateInvocationsRequest => res::SimulationResults,
     storage("getStorage"): req::StorageQuery => res::StorageResult,
@@ -120,6 +121,7 @@ fn valid(method: &str) -> Value {
         "sendTransaction" => json!({"transactionHash": identifier(), "admission": "accepted"}),
         "getTransactionStatus" => json!({"status": "committed", "blockHeight": "42"}),
         "getTransactionReceipt" => receipt(),
+        "getTransaction" => json!({"receipt": receipt(), "input": valid("getTransactionInput")}),
         "simulateInvocation" => {
             let mut value = invocation();
             value["stateBlockHeight"] = json!("42");
@@ -147,7 +149,7 @@ fn valid(method: &str) -> Value {
         "getBlockByHeight" => {
             json!({"blockHash": identifier(), "protocol": 1, "networkHash": identifier(), "configHash": identifier(),
             "proposer": identifier(), "blockTimepoint": "9007199254740993", "blockHeight": "42", "txsHash": identifier(),
-            "storageHash": identifier(), "eventsHash": identifier(), "prevBlockHash": identifier(), "proposalTxsHash": identifier(), "upgrades": ["0xab"]})
+            "storageHash": identifier(), "eventsHash": identifier(), "outboundHash": identifier(), "prevBlockHash": identifier(), "proposalTxsHash": identifier(), "upgrades": ["0xab"]})
         }
         _ => panic!("unknown method {method}"),
     }
@@ -177,7 +179,7 @@ fn check(method: &str, raw: &Value, expected: Option<bool>, schema_valid: bool) 
 #[test]
 fn all_core_results_have_known_schemas_and_roundtrip_without_legacy_fields() {
     let document = spec();
-    assert_eq!(document["methods"].as_array().unwrap().len(), 21);
+    assert_eq!(document["methods"].as_array().unwrap().len(), 22);
     for (method, _, encode) in cases() {
         let value = valid(method);
         check(method, &value, Some(true), true);
@@ -192,7 +194,7 @@ fn all_core_results_have_known_schemas_and_roundtrip_without_legacy_fields() {
     for method in ["getTransactionReceipt", "getBlockByHeight"] {
         check(method, &Value::Null, Some(true), true);
     }
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.7.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.10.0");
 }
 
 #[test]
@@ -468,6 +470,60 @@ fn scheduler_diagnostics_preserve_unknown_strings_and_added_fields() {
     check("sendTransaction", &value, Some(false), false);
     value["admission"] = json!(false);
     check("sendTransaction", &value, None, false);
+}
+
+#[test]
+fn scheduler_diagnostic_names_belong_to_their_source() {
+    let status = |error: Value| json!({"status": "dropped", "error": error});
+    for (source, names) in [
+        (
+            "scheduler",
+            &[
+                "capacity",
+                "nativeTokenAgeUnavailable",
+                "expired",
+                "insufficientNativeTokens",
+            ][..],
+        ),
+        (
+            "executor",
+            &[
+                "nonDeterministicError",
+                "validationFailure",
+                "malformedTransaction",
+                "systemError",
+                "unrecoverable",
+            ][..],
+        ),
+    ] {
+        for name in names {
+            let value = status(json!({"source": source, "code": 4, "name": name}));
+            check("getTransactionStatus", &value, Some(true), true);
+            assert_eq!(roundtrip::<res::TransactionStatus>(value.clone()), value);
+        }
+        // An absent name is an unnamed code, not an older or broken server.
+        let unnamed = status(json!({"source": source, "code": 4}));
+        check("getTransactionStatus", &unnamed, Some(true), true);
+        assert_eq!(
+            roundtrip::<res::TransactionStatus>(unnamed.clone()),
+            unnamed
+        );
+        let reserved = status(json!({"source": source, "code": 4, "name": "other"}));
+        check("getTransactionStatus", &reserved, Some(false), true);
+        let future = status(json!({"source": source, "code": 4, "name": "future"}));
+        check("getTransactionStatus", &future, Some(false), false);
+        for invalid in [Value::Null, json!(4), json!({"name": "expired"})] {
+            let value = status(json!({"source": source, "code": 4, "name": invalid}));
+            check("getTransactionStatus", &value, None, false);
+        }
+    }
+    // A name from another source's vocabulary is unfamiliar, never reinterpreted.
+    let crossed =
+        status(json!({"source": "executor", "code": 4, "name": "insufficientNativeTokens"}));
+    check("getTransactionStatus", &crossed, Some(false), false);
+    // Auth has no names yet; an added field is tolerated like any other.
+    let auth = status(json!({"source": "auth", "code": 1, "name": "failed"}));
+    check("getTransactionStatus", &auth, Some(true), true);
 }
 
 #[test]

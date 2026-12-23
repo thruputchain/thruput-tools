@@ -20,7 +20,7 @@ fn generate_use_and_remove_key_updates_default_selection() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -31,7 +31,7 @@ fn generate_use_and_remove_key_updates_default_selection() {
     assert_eq!(default_key.as_deref(), Some("alice"));
 
     thruput_cli::keys::generate(
-        &Some("bob".into()),
+        Some("bob"),
         KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -77,7 +77,7 @@ fn key_entry_points_do_not_treat_quiet_or_json_as_authorization() {
     let tmp = TempDir::new().unwrap();
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -108,7 +108,7 @@ fn generate_duplicate_key_fails() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("dup".into()),
+        Some("dup"),
         KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -117,7 +117,7 @@ fn generate_duplicate_key_fails() {
     .unwrap();
 
     let result = thruput_cli::keys::generate(
-        &Some("dup".into()),
+        Some("dup"),
         KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -154,7 +154,7 @@ fn generated_key_address_matches_shared_signing_crate() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         KeyScheme::Ed25519,
         false,
         "keys.generate",

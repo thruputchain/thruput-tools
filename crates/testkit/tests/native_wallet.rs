@@ -16,8 +16,8 @@ use thruput_testkit::rpc_types::{
     base58::Base58,
     hex::HexBytes,
     responses::{
-        Admission, ReceiptExecution, SchedulerError, SchedulerErrorSource, SendTransactionResult,
-        TransactionReceipt, TransactionStatus,
+        Admission, ReceiptExecution, SchedulerError, SendTransactionResult, TransactionReceipt,
+        TransactionStatus,
     },
     transaction::TxHash,
 };
@@ -499,7 +499,7 @@ async fn committed_then_retry_and_dropped_statuses_do_not_end_receipt_wait_or_re
             let hash = submitted.tx_hash();
             let deployed = submitted.await_receipt().await?;
             assert_eq!(deployed.receipt.transaction_hash, hash);
-            assert_eq!(*deployed.receipt.block_height, 3);
+            assert_eq!(deployed.receipt.block_height.as_blocks(), 3);
             assert_eq!(
                 state.status_reads.load(std::sync::atomic::Ordering::SeqCst),
                 3
@@ -540,9 +540,9 @@ fn serve_submission(module: &mut RpcModule<Arc<State>>) {
         .unwrap();
     module
         .register_method("getTransactionStatus", |_, state, _| {
-            let error = SchedulerError {
-                source: SchedulerErrorSource::Executor,
+            let error = SchedulerError::Executor {
                 code: 7,
+                name: None,
             };
             Ok::<_, ErrorObjectOwned>(match *state.outcome.lock().unwrap() {
                 Outcome::CommittedThenStale => match state
@@ -550,7 +550,7 @@ fn serve_submission(module: &mut RpcModule<Arc<State>>) {
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
                 {
                     0 => TransactionStatus::Committed {
-                        block_height: 3.into(),
+                        block_height: thruput_xdr::types::BlockHeight::from_blocks(3),
                     },
                     1 => TransactionStatus::Retry {
                         error,
@@ -631,7 +631,7 @@ fn serve_receipts(module: &mut RpcModule<Arc<State>>) {
                 } else {
                     hash
                 },
-                block_height: 3.into(),
+                block_height: thruput_xdr::types::BlockHeight::from_blocks(3),
                 execution: ReceiptExecution::Return {
                     return_data: return_data.unwrap_or_else(|| HexBytes(vec![])),
                 },
@@ -670,7 +670,7 @@ async fn corrupt_committed_receipt_preserves_observation_through_deployment_erro
                 .as_ref()
                 .expect("matched commitment retained");
             assert_eq!(commitment.transaction_hash, hash);
-            assert_eq!(*commitment.block_height, 3);
+            assert_eq!(commitment.block_height.as_blocks(), 3);
             assert!(!ctx.is_registered("counter")?);
             Ok(())
         })])

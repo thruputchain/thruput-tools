@@ -1,7 +1,10 @@
 //! Native transaction observations, decoded before legacy projections lose data.
 
-use thruput_indexer::indexer::{TxInfoOutcome, TxInfoResult};
-use thruput_json_rpc_server::native::transaction::NativeReadError;
+use thruput_indexer::{
+    TxInfo,
+    indexer::{TxInfoOutcome, TxInfoResult},
+};
+use thruput_json_rpc_server::native::transaction::{NativeReadError, NativeTransactionRead};
 use thruput_json_rpc_types::{
     BlockHeight,
     error::native::{BackendDataInvalidReason as Reason, ReceiptObservation},
@@ -9,10 +12,7 @@ use thruput_json_rpc_types::{
     responses as out,
     transaction::TxHash,
 };
-use thruput_node_rpc::{
-    SchedulerTransactionErrorSource as Source, SchedulerTransactionOutcomeBatch,
-    SchedulerTransactionStatus as Status,
-};
+use thruput_node_rpc::{SchedulerTransactionOutcomeBatch, SchedulerTransactionStatus as Status};
 use thruput_xdr::{event::TxEventLog, exec_result::ExecResult, transaction::InvocationFrameOutput};
 use xdrs::XDRDiscriminant;
 
@@ -22,23 +22,20 @@ use crate::receipt::tx_hash_to_wire;
 mod diagnostic;
 mod input;
 mod status;
+pub(crate) use diagnostic::scheduler_diagnostic;
 pub use input::input_lookup;
 pub use status::sequence_status;
 
-fn valid_height(height: &BlockHeight) -> Result<(), NativeReadError> {
+fn valid_height(height: BlockHeight) -> Result<(), NativeReadError> {
     // Unlike a tip or state snapshot, a retained transaction must have a real
     // block identity. The pre-genesis -1 sentinel cannot describe commitment.
-    if **height < 0 {
+    if height.as_blocks() < 0 {
         return Err(invalid(Reason::InconsistentResult, "negative transaction height").into());
     }
     Ok(())
 }
 
-fn identity(
-    tx_hash: TxHash,
-    height: &BlockHeight,
-    log: &TxEventLog,
-) -> Result<(), NativeReadError> {
+fn identity(tx_hash: TxHash, height: BlockHeight, log: &TxEventLog) -> Result<(), NativeReadError> {
     if log.tx_hash != tx_hash_to_wire(tx_hash) {
         return Err(invalid(
             Reason::InconsistentResult,
@@ -111,25 +108,20 @@ fn execution(
 }
 
 /// Decode an entire committed receipt. Only validated hash/height evidence
-/// survives malformed events or inconsistent execution; no partial receipt does.
+/// survives inconsistent execution; no partial receipt does.
 pub fn receipt(
     tx_hash: TxHash,
     height: BlockHeight,
     log: TxEventLog,
 ) -> Result<out::TransactionReceipt, NativeReadError> {
-    identity(tx_hash, &height, &log)?;
+    identity(tx_hash, height, &log)?;
     let observation = ReceiptObservation {
         transaction_hash: tx_hash,
-        block_height: height.clone(),
+        block_height: height,
     };
     let decode = || {
         let execution = execution(log.exec_result, log.root_output)?;
-        let parsed = crate::event::parse_emitted_events(log.events, Some(tx_hash));
-        if parsed.dropped != 0 {
-            return Err(invalid(Reason::InvalidEncoding, "malformed receipt event").into());
-        }
-        let events = parsed
-            .events
+        let events = crate::event::parse_emitted_events(log.events)
             .into_iter()
             .map(|event| out::EmittedEvent {
                 address: event.contract_address,
@@ -159,13 +151,13 @@ pub fn indexed_status(
 ) -> Result<Option<out::TransactionStatus>, NativeReadError> {
     match result {
         TxInfoResult::TxInfoFound { info } => {
-            identity(tx_hash, &info.height, &info.events)?;
+            identity(tx_hash, info.height, &info.events)?;
             Ok(Some(out::TransactionStatus::Committed {
                 block_height: info.height,
             }))
         }
         TxInfoResult::TxInfoRecentFailure { recent_failure } => {
-            valid_height(&recent_failure.attempt_height)?;
+            valid_height(recent_failure.attempt_height)?;
             Ok(Some(out::TransactionStatus::RecentFailure {
                 attempt_block_height: recent_failure.attempt_height,
                 cause: diagnostic::cause(recent_failure.cause)?,
@@ -198,8 +190,24 @@ pub fn receipt_lookup(
     }
 }
 
-/// Validate the one requested hash's scheduler answer. Error codes remain raw
-/// numeric subsystem diagnostics; unknown status/source tags are not guessed.
+/// Project one indexer record into both halves. Each half is exactly what
+/// [`receipt_lookup`] and [`input_lookup`] return for the same record.
+pub fn transaction_lookup(tx_hash: TxHash, result: TxInfoResult) -> NativeTransactionRead {
+    match result {
+        TxInfoResult::TxInfoFound { info } => NativeTransactionRead {
+            input: input::found_input(tx_hash, &info),
+            receipt: receipt(tx_hash, info.height, info.events).map(Some),
+        },
+        // Records without a body are small; each lookup owns its own copy.
+        other => NativeTransactionRead {
+            input: input_lookup(tx_hash, other.clone()),
+            receipt: receipt_lookup(tx_hash, other),
+        },
+    }
+}
+
+/// Validate the one requested hash's scheduler answer. Error codes keep their
+/// raw numeric value beside any name; unknown status/source tags are not guessed.
 pub fn scheduler_status(
     results: &SchedulerTransactionOutcomeBatch,
 ) -> Result<Option<out::TransactionStatus>, NativeReadError> {
@@ -216,28 +224,13 @@ pub fn scheduler_status(
             recent_failure: None,
         },
         Status::SchedulerTransactionSucceeded => {
-            valid_height(&value.height)?;
+            valid_height(value.height)?;
             out::TransactionStatus::Committed {
-                block_height: value.height.clone(),
+                block_height: value.height,
             }
         }
         Status::SchedulerTransactionRetry | Status::SchedulerTransactionDropped => {
-            let source = match value.error_source {
-                Source::SchedulerTransactionErrorAuth => out::SchedulerErrorSource::Auth,
-                Source::SchedulerTransactionErrorScheduler => out::SchedulerErrorSource::Scheduler,
-                Source::SchedulerTransactionErrorExecutor => out::SchedulerErrorSource::Executor,
-                _ => {
-                    return Err(invalid(
-                        Reason::UnsupportedValue,
-                        "unsupported scheduler diagnostic source",
-                    )
-                    .into());
-                }
-            };
-            let error = out::SchedulerError {
-                source,
-                code: value.error_code,
-            };
+            let error = diagnostic::scheduler_error(value.error_source, value.error_code)?;
             if value.status == Status::SchedulerTransactionRetry {
                 out::TransactionStatus::Retry {
                     error,

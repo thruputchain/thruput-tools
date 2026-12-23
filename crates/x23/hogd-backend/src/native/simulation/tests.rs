@@ -1,6 +1,6 @@
 use super::*;
+use thruput_trace::view::TransactionViewResult;
 use thruput_view::{ViewGatewayBatchPayload, ViewGatewayHeightUnavailable, ViewGatewayPayload};
-use thruput_xdr::view::TransactionViewResult;
 use xdr_common::BytesM;
 fn request() -> input::SimulateInvocationRequest {
     input::SimulateInvocationRequest {
@@ -17,7 +17,7 @@ fn request() -> input::SimulateInvocationRequest {
             required_weight: 2,
         }),
         gas_limit: Some(123),
-        min_state_block_height: Some(42.into()),
+        min_state_block_height: Some(BlockHeight::from_blocks(42)),
     }
 }
 fn query() -> ViewGatewayBatchQuery {
@@ -33,12 +33,12 @@ fn query() -> ViewGatewayBatchQuery {
                 auth_claim: None,
                 gas_limit: None,
             }],
-            min_height: Some(42.into()),
+            min_height: Some(BlockHeight::from_blocks(42)),
         },
         1000,
         std::time::Duration::from_secs(1),
         thruput_json_rpc_server::ViewBatchConfig::default(),
-        &thruput_xdr::types::TimePoint::new(7),
+        thruput_xdr::types::TimePoint::from_unix_nanos(7),
     )
     .unwrap()
 }
@@ -47,32 +47,35 @@ fn output_value() -> InvocationFrameOutput {
         return_buffer: BytesM(vec![9]),
     }
 }
-fn event(malformed: bool) -> TxEmittedEvent {
+fn event() -> TxEmittedEvent {
     TxEmittedEvent {
         contract_address: thruput_xdr::types::ContractAddress::from([7; 32]),
         num_topics: 1,
-        serialized_event: BytesM(vec![8; if malformed { 3 } else { 33 }]),
+        serialized_event: BytesM(vec![8; 33]),
     }
 }
-fn single(height: i64, malformed: bool) -> ViewGatewayResult {
+fn single(height: i64) -> ViewGatewayResult {
     ViewGatewayResult::ViewGatewayOk {
         payload: ViewGatewayPayload {
-            height: height.into(),
+            trace: None,
+            height: BlockHeight::from_blocks(height),
             gas_consumed: 50,
             output: output_value(),
-            events: VecM(vec![event(false), event(malformed)]),
+            events: VecM(vec![event(), event()]),
         },
     }
 }
-fn batch(height: i64, count: usize, malformed: bool) -> ViewGatewayBatchResult {
+fn batch(height: i64, count: usize) -> ViewGatewayBatchResult {
     ViewGatewayBatchResult::ViewGatewayBatchOk {
         payload: ViewGatewayBatchPayload {
-            height: height.into(),
+            height: BlockHeight::from_blocks(height),
             results: VecM(vec![
                 TransactionViewResult {
+                    trace: None,
                     gas_consumed: 50,
                     output: output_value(),
-                    events: VecM(vec![event(malformed)])
+                    events: VecM(vec![event()]),
+                    outbound_messages: VecM(vec![]),
                 };
                 count
             ]),
@@ -87,10 +90,14 @@ fn invalid_reason<T: std::fmt::Debug>(result: Result<T, RpcServerError>, expecte
 #[test]
 fn native_query_preserves_address_caller_auth_and_budget() {
     let legacy = simulation_request(request()).unwrap();
-    assert_eq!(legacy.min_height, Some(42.into()));
+    assert_eq!(legacy.min_height, Some(BlockHeight::from_blocks(42)));
     assert_eq!(legacy.gas_limit, Some(123));
-    let query =
-        crate::view::view_query(legacy, 123, thruput_xdr::types::TimePoint::new(7)).unwrap();
+    let query = crate::view::view_query(
+        legacy,
+        123,
+        thruput_xdr::types::TimePoint::from_unix_nanos(7),
+    )
+    .unwrap();
     assert_eq!(query.invocation.invoked_address.as_ref(), &[3; 32]);
     assert_eq!(query.parent_address.unwrap().as_ref(), &[4; 32]);
     assert_eq!(query.invocation.entrypoint.as_ref(), &[2; 8]);
@@ -131,35 +138,27 @@ fn assumed_auth_maps_to_the_matching_view_claim() {
     }
 }
 #[test]
-fn malformed_events_fail_atomically() {
-    invalid_reason(simulation(single(42, true), None), Reason::InvalidEncoding);
-    invalid_reason(
-        simulations(&query(), batch(42, 1, true)),
-        Reason::InvalidEncoding,
-    );
-    let result = simulation(single(42, false), Some(42.into())).unwrap();
+fn events_are_returned_in_order() {
+    let result = simulation(single(42), Some(BlockHeight::from_blocks(42))).unwrap();
     assert_eq!(result.events.len(), 2);
     assert_eq!(result.gas_used, 50);
     assert_eq!(result.events[0].address.0.as_ref(), &[7; 32]);
 }
 #[test]
 fn snapshot_and_cardinality_are_validated_before_returning_results() {
-    invalid_reason(
-        simulation(single(-2, false), None),
-        Reason::InconsistentResult,
-    );
+    invalid_reason(simulation(single(-2), None), Reason::InconsistentResult);
     for count in [0, 2] {
         invalid_reason(
-            simulations(&query(), batch(42, count, false)),
+            simulations(&query(), batch(42, count)),
             Reason::InvalidCardinality,
         );
     }
     invalid_reason(
-        simulations(&query(), batch(41, 1, false)),
+        simulations(&query(), batch(41, 1)),
         Reason::InconsistentResult,
     );
     assert!(matches!(
-        simulation(single(41, false), Some(42.into())),
+        simulation(single(41), Some(BlockHeight::from_blocks(42))),
         Err(RpcServerError::ViewHeightUnavailable(_))
     ));
     for (requested, observed) in [(41, 40), (42, 42), (42, -2)] {
@@ -168,8 +167,8 @@ fn snapshot_and_cardinality_are_validated_before_returning_results() {
                 &query(),
                 ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable {
                     height_unavailable: ViewGatewayHeightUnavailable {
-                        requested: requested.into(),
-                        observed: observed.into(),
+                        requested: BlockHeight::from_blocks(requested),
+                        observed: BlockHeight::from_blocks(observed),
                     },
                 },
             ),
@@ -181,8 +180,8 @@ fn snapshot_and_cardinality_are_validated_before_returning_results() {
             &query(),
             ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable {
                 height_unavailable: ViewGatewayHeightUnavailable {
-                    requested: 42.into(),
-                    observed: 41.into()
+                    requested: BlockHeight::from_blocks(42),
+                    observed: BlockHeight::from_blocks(41)
                 }
             }
         ),
@@ -218,7 +217,8 @@ fn unknown_outcomes_are_invalid_data_and_execution_failures_are_results() {
         let response = simulation(
             ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
-                    height: 42.into(),
+                    trace: None,
+                    height: BlockHeight::from_blocks(42),
                     gas_consumed: 50,
                     output,
                     events: VecM(vec![]),
@@ -304,11 +304,11 @@ fn known_batch_failures_preserve_their_causes() {
 #[test]
 fn pregenesis_snapshots_are_unavailable_not_corrupt() {
     assert!(matches!(
-        simulation(single(-1, false), None),
+        simulation(single(-1), None),
         Err(RpcServerError::BackendUnavailable(_))
     ));
     assert!(matches!(
-        simulations(&query(), batch(-1, 1, false)),
+        simulations(&query(), batch(-1, 1)),
         Err(RpcServerError::BackendUnavailable(_))
     ));
     assert!(matches!(
@@ -316,8 +316,8 @@ fn pregenesis_snapshots_are_unavailable_not_corrupt() {
             &query(),
             ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable {
                 height_unavailable: ViewGatewayHeightUnavailable {
-                    requested: 42.into(),
-                    observed: (-1).into()
+                    requested: BlockHeight::from_blocks(42),
+                    observed: BlockHeight::from_blocks(-1)
                 }
             }
         ),

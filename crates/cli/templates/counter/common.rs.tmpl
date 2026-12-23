@@ -75,6 +75,48 @@ pub fn counter_rejects_underflow(env: &TestEnvironmentHandle, hash: &SHA256Hash)
     call(env, &address, |client| assert_eq!(client.get(), 0)).assert_success();
 }
 
+// Every transaction in a block reads the state the block started with, so none
+// sees another's change. Their increases still all land: the runtime merges
+// them when the block closes.
+pub fn counter_merges_increments_in_one_block(env: &TestEnvironmentHandle, hash: &SHA256Hash) {
+    let address = deploy(env, hash, 10);
+    // No `advance_block` between these transactions: they share a block.
+    for caller in ["alice", "bob", "carol"] {
+        env.transact(|tx| {
+            tx.call(&ContractAddress::named(caller)).run(|| {
+                let client = CounterClient::new(&address);
+                assert_eq!(client.get(), 10);
+                client.increment(5);
+            })
+        })
+        .assert_success();
+    }
+    env.advance_block();
+    call(env, &address, |client| assert_eq!(client.get(), 25)).assert_success();
+}
+
+// A block's decreases must fit the value the block started with. Each of these
+// runs against 10 and succeeds, but the block cannot take 12 from 10: the
+// runtime commits the first and leaves the second out of the block.
+pub fn counter_bounds_decrements_in_one_block(env: &TestEnvironmentHandle, hash: &SHA256Hash) {
+    let address = deploy(env, hash, 10);
+    let decrement = |caller: &str| {
+        env.transact_manual(|tx| {
+            tx.call(&ContractAddress::named(caller))
+                .run(|| CounterClient::new(&address).decrement(6))
+                .assert_success();
+            tx.try_commit_transaction()
+        })
+    };
+    assert_eq!(decrement("alice"), TryCommitResult::Ok);
+    assert!(matches!(
+        decrement("bob"),
+        TryCommitResult::TxNonDeterministicError(_)
+    ));
+    env.advance_block();
+    call(env, &address, |client| assert_eq!(client.get(), 4)).assert_success();
+}
+
 pub fn counter_emits_ping(env: &TestEnvironmentHandle, hash: &SHA256Hash) {
     let address = deploy(env, hash, 0);
     let tag = 42u64;

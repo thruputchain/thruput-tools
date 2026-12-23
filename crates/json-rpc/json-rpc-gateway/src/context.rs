@@ -181,7 +181,7 @@ pub struct GatewayContext {
     pub(crate) protocol: ProtocolCommit,
 
     /// x23 RPC client to hogd scheduler gateway.
-    /// Used for: transaction submission, lookup, and pending count.
+    /// Used for: transaction submission and lookup.
     pub scheduler: Arc<RwLock<Option<SchedulerClient>>>,
 
     /// Running plus waiting transaction-status scheduler lookups, shared across callers.
@@ -196,9 +196,9 @@ pub struct GatewayContext {
     /// Full-artifact reads consume more memory than batched state reads.
     pub(crate) artifact_read_execution: Semaphore,
 
-    /// Scheduler pool held away from request handlers until its readiness
-    /// grace period has elapsed.
-    pub(crate) scheduler_quarantine: Arc<RwLock<Option<QuarantinedScheduler>>>,
+    /// Scheduler pool held away from request handlers until a health probe
+    /// has validated its tip.
+    pub(crate) scheduler_quarantine: Arc<RwLock<Option<SchedulerClient>>>,
 
     /// x23 RPC client to hogd indexer.
     /// Used for: `get_transaction_info`, `get_events` (paginated).
@@ -216,8 +216,8 @@ pub struct GatewayContext {
     /// `dbgateway_get_items` RPC per fired batch.
     pub storage_batcher: StorageReadBatcher,
 
-    /// Request coalescer for `chainTip` and `chainConfig`. One DB configuration RPC
-    /// can satisfy many concurrent client requests.
+    /// Request coalescer for `getChainTip` and `getChainConfig`. One DB configuration
+    /// RPC can satisfy many concurrent client requests.
     pub tip_coalescer: TipCoalescer,
 
     /// x23 RPC client to hogd `ViewGateway`.
@@ -322,12 +322,7 @@ impl GatewayContext {
             config,
             metrics,
         );
-        if let Some(client) = scheduler_candidate {
-            let ready_at =
-                Instant::now() + Duration::from_millis(context.config.scheduler_reconnect_grace_ms);
-            *context.scheduler_quarantine.write().await =
-                Some(QuarantinedScheduler { client, ready_at });
-        }
+        *context.scheduler_quarantine.write().await = scheduler_candidate;
         Ok(context)
     }
 
@@ -426,14 +421,8 @@ fn tolerate_optional_startup_timeout<T>(
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct QuarantinedScheduler {
-    pub(crate) client: SchedulerClient,
-    pub(crate) ready_at: Instant,
-}
-
-/// Connect the scheduler's three pools: submission and tip, transaction
-/// lookup, and the one-connection health probe.
+/// Connect the scheduler's three pools: submission, transaction lookup, and
+/// the one-connection health probe that also reads the tip.
 pub(crate) async fn connect_optional_scheduler(
     connections: X23MultiplexConnections,
     address: &str,
@@ -827,6 +816,7 @@ mod tests {
         SchedGatewaySubmitOutcomeBatch, SchedulerTransactionOutcomeBatch,
         sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
     };
+    use thruput_trace::view::TransactionViewQuery;
     use thruput_view::ViewGatewayIntroOutcome;
     use thruput_view::{
         ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayResult,
@@ -834,7 +824,6 @@ mod tests {
     use thruput_xdr::transaction::{
         OptSignedTransactionBatch, TransactionHash, TransactionHashBatch,
     };
-    use thruput_xdr::view::TransactionViewQuery;
     use tokio::net::TcpListener;
 
     use super::*;

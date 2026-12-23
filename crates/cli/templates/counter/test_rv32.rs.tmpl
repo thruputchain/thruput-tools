@@ -38,3 +38,17 @@ fn test_counter_event_rv32() {
     let (env, hash) = setup();
     common::counter_emits_ping(&env, &hash);
 }
+
+#[test]
+#[ignore = "requires RV32 build — run via `thruput test`"]
+fn test_counter_increments_in_one_block_rv32() {
+    let (env, hash) = setup();
+    common::counter_merges_increments_in_one_block(&env, &hash);
+}
+
+#[test]
+#[ignore = "requires RV32 build — run via `thruput test`"]
+fn test_counter_decrements_in_one_block_rv32() {
+    let (env, hash) = setup();
+    common::counter_bounds_decrements_in_one_block(&env, &hash);
+}

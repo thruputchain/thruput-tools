@@ -14,7 +14,7 @@ use thruput_json_rpc_types::{
     ContractAddress,
     base58::Base58,
     bootstrap_manifest::BootstrapManifestAllocation,
-    error::native::{DecodedError, ErrorData},
+    error::native::{AttemptAdmission, DecodedError, ErrorData, codes},
     events::IterationOrder,
     hex::HexBytes,
     requests as input, responses as output,
@@ -29,7 +29,7 @@ use thruput_signing::{
     encode_signed_transaction_xdr, native_token_transfer_calldata, sign_transaction,
     transaction_hash,
 };
-use thruput_xdr::genesis_addresses::ADDRESS_NATIVE_TOKEN;
+use thruput_xdr::{genesis_addresses::ADDRESS_NATIVE_TOKEN, transaction::SignedTransaction};
 
 const AMOUNT: u128 = 50_000_000;
 const GAS: u64 = 25_000_000;
@@ -122,7 +122,7 @@ async fn exercise(
         .network_hash
         .to_network_hash();
     require(
-        network.0 == signing_network.clone().into_inner(),
+        network.0 == signing_network.into_inner(),
         "native network differs from validated manifest",
     )?;
     let recipient = random_signer()?;
@@ -135,8 +135,7 @@ async fn exercise(
         .ok_or_else(|| std::io::Error::other("authoritative execution config missing"))?
         .storage_costs;
     let expected_free_balance = i128::try_from(AMOUNT)? - i128::from(costs.balance_cost);
-    let receipt =
-        send_transfer(node, &native, sender, recipient, signing_network.clone(), 1).await?;
+    let receipt = send_transfer(node, &native, sender, recipient, signing_network, 1).await?;
     require(
         matches!(receipt.execution, output::ReceiptExecution::Return { .. }),
         "transfer execution did not return successfully",
@@ -149,6 +148,7 @@ async fn exercise(
         "transfer receipt omitted its token event",
     )?;
     require(receipt.gas_used > 0, "receipt omitted metering")?;
+    check_transaction_reads(&native, &receipt).await?;
     check_block(&native, &receipt.block_height, &network).await?;
     let funded = known(
         native
@@ -173,8 +173,7 @@ async fn exercise(
         funded,
     )
     .await?;
-    let second =
-        send_transfer(node, &native, sender, recipient, signing_network.clone(), 2).await?;
+    let second = send_transfer(node, &native, sender, recipient, signing_network, 2).await?;
     check_history(
         &native,
         Base58(account.address()),
@@ -182,16 +181,17 @@ async fn exercise(
         [&receipt, &second],
     )
     .await?;
-    check_block_continuations(node, &native, sender, recipient, signing_network.clone()).await?;
-    check_invalid_signature_rejected(&native, sender, recipient, signing_network.clone()).await?;
-    check_unfunded_deployment_conflict(node, &native, sender, signing_network.clone(), deployable)
-        .await?;
+    check_block_continuations(node, &native, sender, recipient, signing_network).await?;
+    check_invalid_signature_rejected(&native, sender, recipient, signing_network).await?;
+    check_unfunded_sender_rejected(node, &native, sender, signing_network).await?;
+    check_insufficient_native_tokens_dropped(node, &native, sender, signing_network).await?;
+    check_unfunded_deployment_conflict(node, &native, sender, signing_network, deployable).await?;
     for (atomic, salt, nonce) in [(false, 2, 3_000), (true, 3, 3_100)] {
         check_deployment_accounting(
             node,
             &native,
             sender,
-            signing_network.clone(),
+            signing_network,
             deployable,
             Deployment {
                 atomic,
@@ -248,7 +248,7 @@ async fn check_deployment_accounting(
             native,
             sender,
             Base58(account.address()),
-            signing_network.clone(),
+            signing_network,
             nonce,
         )
         .await?;
@@ -268,15 +268,7 @@ async fn check_deployment_accounting(
     let amount = i128::try_from(AMOUNT)?;
     let before = free_balance(native, Base58(account.address())).await?;
     if !deployment.atomic {
-        send_transfer(
-            node,
-            native,
-            &owner,
-            Base58(target),
-            signing_network.clone(),
-            1,
-        )
-        .await?;
+        send_transfer(node, native, &owner, Base58(target), signing_network, 1).await?;
         let after = free_balance(native, Base58(account.address())).await?;
         require(
             after == before - amount - replay_cost,
@@ -298,7 +290,7 @@ async fn check_deployment_accounting(
         amount: if deployment.atomic { AMOUNT } else { 0 },
         initializer: None,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 2,
     })?;
     let receipt = commit_transaction(node, native, &owner, signing_network, deploy).await?;
@@ -396,7 +388,7 @@ async fn check_unfunded_deployment_conflict(
         amount: 0,
         initializer: None,
         gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce: 2_000,
     })?;
     let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
@@ -443,10 +435,13 @@ async fn check_unfunded_deployment_conflict(
                 ) =>
             {
                 return require(
-                    matches!(error.source, output::SchedulerErrorSource::Executor)
-                        && error.code
-                            == thruput_xdr::exec_result::ExecResult::ExecResultTxNonDeterministicError
-                                .0,
+                    matches!(
+                        error,
+                        output::SchedulerError::Executor {
+                            name: Some(output::ExecutorErrorName::NonDeterministicError),
+                            ..
+                        }
+                    ),
                     &format!("unexpected retry error: {status:?}"),
                 );
             }
@@ -460,6 +455,112 @@ async fn check_unfunded_deployment_conflict(
     Err(format!("no target storage conflict reported; last status: {last_status:?}").into())
 }
 
+/// A sender whose free native tokens cannot cover the gas limit is dropped by
+/// the scheduler, and the status names the one error that adding funds fixes.
+/// An account with no tokens at all is refused at admission instead.
+async fn check_insufficient_native_tokens_dropped(
+    node: &NodeSupervisorHandle,
+    native: &NativeClient<HttpClient>,
+    funder: &LocalSigner,
+    signing_network: thruput_xdr::types::NetworkHash,
+) -> TestResult {
+    let poor = random_signer()?;
+    let poor_address =
+        Base58(PubkeyAccount::from_public_key_bytes(poor.verifying_key_bytes(), 0).address());
+    // Fund `poor` with AMOUNT (nonce 5), then ask for a gas limit above it.
+    send_transfer(node, native, funder, poor_address, signing_network, 5).await?;
+    let gas_limit = u64::try_from(AMOUNT)? * 4;
+    let hash = submit_transfer(native, &poor, poor_address, signing_network, 1, gas_limit).await?;
+    let producer = node.block_producer();
+    let mut last_status = None;
+    for _ in 0..20 {
+        producer.produce_block().await?;
+        let status = known(
+            native
+                .get_transaction_status(input::TransactionQuery {
+                    transaction_hash: hash,
+                })
+                .await?,
+        )?;
+        if let output::TransactionStatus::Dropped { error, .. } = &status {
+            let code =
+                thruput_node_rpc::SchedulerErrorCode::SchedulerErrorInsufficientNativeTokens.0;
+            return require(
+                matches!(
+                    error,
+                    output::SchedulerError::Scheduler {
+                        code: actual,
+                        name: Some(output::SchedulerErrorName::InsufficientNativeTokens),
+                    } if *actual == code
+                ),
+                &format!("unexpected dropped error: {status:?}"),
+            );
+        }
+        last_status = Some(status);
+    }
+    Err(format!("underfunded transfer was not dropped: {last_status:?}").into())
+}
+
+async fn submit_for_rejection(
+    native: &NativeClient<HttpClient>,
+    signed: &SignedTransaction,
+) -> TestResult<ErrorData> {
+    let Err(NativeClientError::Application { source, data }) = native
+        .send_transaction(input::SendTransactionRequest {
+            signed_transaction: HexBytes(encode_signed_transaction_xdr(signed)?),
+        })
+        .await
+    else {
+        return Err("expected a typed admission refusal".into());
+    };
+    require(
+        source.code() == codes::TRANSACTION_REJECTED,
+        &format!("unexpected admission error: {source:?}"),
+    )?;
+    let DecodedError::Known { data, .. } = *data else {
+        return Err(format!("unclassified rejection: {data:?}").into());
+    };
+    Ok(*data)
+}
+
+async fn check_unfunded_sender_rejected(
+    node: &NodeSupervisorHandle,
+    native: &NativeClient<HttpClient>,
+    funder: &LocalSigner,
+    signing_network: thruput_xdr::types::NetworkHash,
+) -> TestResult {
+    let sender = random_signer()?;
+    let recipient =
+        Base58(PubkeyAccount::from_public_key_bytes(funder.verifying_key_bytes(), 0).address());
+    let signed = signed_transfer(native, &sender, recipient, signing_network, 1, GAS).await?;
+    let expected_hash = TxHash(Base58(transaction_hash(&signed.tx)?));
+    let data = submit_for_rejection(native, &signed).await?;
+    require(
+        matches!(data, ErrorData::TransactionRejected {
+            admission: AttemptAdmission::Rejected,
+            transaction_hash: Some(hash),
+            reason: None,
+            error: Some(output::SchedulerError::Scheduler {
+                code: 4,
+                name: Some(output::SchedulerErrorName::InsufficientNativeTokens),
+            }),
+        } if hash == expected_hash),
+        &format!("unexpected unfunded refusal: {data:?}"),
+    )?;
+
+    // Cover the transfer amount plus gas and storage collateral.
+    let address =
+        Base58(PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0).address());
+    for nonce in [6, 7] {
+        send_transfer(node, native, funder, address, signing_network, nonce).await?;
+    }
+    let receipt = send_transfer(node, native, &sender, recipient, signing_network, 2).await?;
+    require(
+        matches!(receipt.execution, output::ReceiptExecution::Return { .. }),
+        "the funded sender's transfer failed",
+    )
+}
+
 /// A funded sender's transfer with a corrupted signature is refused at
 /// admission as a typed rejection, never acknowledged with a hash.
 async fn check_invalid_signature_rejected(
@@ -468,56 +569,23 @@ async fn check_invalid_signature_rejected(
     recipient: ContractAddress,
     signing_network: thruput_xdr::types::NetworkHash,
 ) -> TestResult {
-    use thruput_json_rpc_types::error::native::{
-        AttemptAdmission, Reason, TransactionRejectedReason, codes,
-    };
+    use thruput_json_rpc_types::error::native::{Reason, TransactionRejectedReason};
 
-    let account = PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0);
-    let calldata = native_token_transfer_calldata(&recipient.0, AMOUNT)?;
-    let tip = known(native.get_chain_tip(input::EmptyRequest {}).await?)?;
-    let tx = build_default_wallet_call_transaction(BuildDefaultWalletCallTransaction {
-        account: &account,
-        target_address: ADDRESS_NATIVE_TOKEN,
-        target_entrypoint: NATIVE_TOKEN_TRANSFER_ENTRYPOINT,
-        target_calldata: &calldata,
-        target_gas_limit: GAS,
-        gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
-        nonce: 1_000,
-    })?;
-    let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
-    let mut signed = sign_transaction(
-        tx,
-        sender,
-        SignTransactionParams::default(),
-        &signing_network,
-    )?;
+    let mut signed =
+        signed_transfer(native, sender, recipient, signing_network, 1_000, GAS).await?;
+    let expected_hash = TxHash(Base58(transaction_hash(&signed.tx)?));
     signed.signatures.0[0].signature = thruput_xdr::types::Signature::Ed25519 {
         ed25519: [0; 64].into(),
     };
-    let Err(NativeClientError::Application { source, data }) = native
-        .send_transaction(input::SendTransactionRequest {
-            signed_transaction: HexBytes(encode_signed_transaction_xdr(&signed)?),
-        })
-        .await
-    else {
-        return Err("an invalid signature must be refused with a typed error".into());
-    };
-    require(
-        source.code() == codes::TRANSACTION_REJECTED,
-        &format!("invalid signature returned {source:?}"),
-    )?;
-    let DecodedError::Known { data, raw } = *data else {
-        return Err(format!("unclassified rejection: {data:?}").into());
-    };
+    let data = submit_for_rejection(native, &signed).await?;
     let ErrorData::TransactionRejected {
         admission: AttemptAdmission::Rejected,
         reason,
         transaction_hash,
         ..
-    } = *data
+    } = &data
     else {
-        return Err(format!("unexpected rejection evidence: {raw}").into());
+        return Err(format!("unexpected rejection evidence: {data:?}").into());
     };
     require(
         matches!(
@@ -526,11 +594,11 @@ async fn check_invalid_signature_rejected(
                 TransactionRejectedReason::AuthenticationRejected
             ))
         ),
-        &format!("unexpected rejection reason: {raw}"),
+        &format!("unexpected rejection reason: {data:?}"),
     )?;
     require(
         transaction_hash.is_none_or(|hash| hash == expected_hash),
-        &format!("rejection names another transaction: {raw}"),
+        &format!("rejection names another transaction: {data:?}"),
     )
 }
 
@@ -542,18 +610,19 @@ async fn send_transfer(
     signing_network: thruput_xdr::types::NetworkHash,
     nonce: u64,
 ) -> TestResult<output::TransactionReceipt> {
-    let hash = submit_transfer(native, sender, recipient, signing_network.clone(), nonce).await?;
+    let hash = submit_transfer(native, sender, recipient, signing_network, nonce, GAS).await?;
     node.block_producer().produce_block().await?;
     wait_for_receipt(native, signing_network, hash).await
 }
 
-async fn submit_transfer(
+async fn signed_transfer(
     native: &NativeClient<HttpClient>,
     sender: &LocalSigner,
     recipient: ContractAddress,
     signing_network: thruput_xdr::types::NetworkHash,
     nonce: u64,
-) -> TestResult<TxHash> {
+    gas_limit: u64,
+) -> TestResult<SignedTransaction> {
     let account = PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0);
     let calldata = native_token_transfer_calldata(&recipient.0, AMOUNT)?;
     let tip = known(native.get_chain_tip(input::EmptyRequest {}).await?)?;
@@ -563,17 +632,29 @@ async fn submit_transfer(
         target_entrypoint: NATIVE_TOKEN_TRANSFER_ENTRYPOINT,
         target_calldata: &calldata,
         target_gas_limit: GAS,
-        gas_limit: GAS,
-        block_expiry_height: *tip.block_height + 100,
+        gas_limit,
+        block_expiry_height: tip.block_height.as_blocks() + 100,
         nonce,
     })?;
-    let expected_hash = TxHash(Base58(transaction_hash(&tx)?));
-    let signed = sign_transaction(
+    Ok(sign_transaction(
         tx,
         sender,
         SignTransactionParams::default(),
         &signing_network,
-    )?;
+    )?)
+}
+
+async fn submit_transfer(
+    native: &NativeClient<HttpClient>,
+    sender: &LocalSigner,
+    recipient: ContractAddress,
+    signing_network: thruput_xdr::types::NetworkHash,
+    nonce: u64,
+    gas_limit: u64,
+) -> TestResult<TxHash> {
+    let signed =
+        signed_transfer(native, sender, recipient, signing_network, nonce, gas_limit).await?;
+    let expected_hash = TxHash(Base58(transaction_hash(&signed.tx)?));
     // Exactly one send. The waiter below has only read methods available.
     let admitted = known(
         native
@@ -600,7 +681,7 @@ async fn wait_for_receipt(
 ) -> TestResult<output::TransactionReceipt> {
     let receipt = poll_receipt(
         native,
-        Base58(signing_network.clone().into_inner()),
+        Base58(signing_network.into_inner()),
         expected_hash,
         None,
         ReceiptPollConfig {
@@ -646,6 +727,7 @@ async fn check_discovery(native: &NativeClient<HttpClient>) -> TestResult {
         "getTransactionStatus",
         "getTransactionReceipt",
         "getTransactionInput",
+        "getTransaction",
         "getBlockByHeight",
         "getEvents",
         "getTransactionsByRootAddress",
@@ -684,7 +766,7 @@ async fn check_simulation(
                 caller: Some(sender),
                 assumed_auth: None,
                 gas_limit: Some(GAS),
-                min_state_block_height: Some(before.state_block_height.clone()),
+                min_state_block_height: Some(before.state_block_height),
             })
             .await?,
     )?;
@@ -712,6 +794,52 @@ async fn check_simulation(
     )
 }
 
+/// `getTransaction` returns exactly the two single-method results for one
+/// committed transaction: its receipt, and its retained input.
+async fn check_transaction_reads(
+    native: &NativeClient<HttpClient>,
+    committed: &output::TransactionReceipt,
+) -> TestResult {
+    let query = || input::TransactionQuery {
+        transaction_hash: committed.transaction_hash,
+    };
+    let combined = known(native.get_transaction(query()).await?)?;
+    let receipt = known(native.get_transaction_receipt(query()).await?)?;
+    let retained = known(native.get_transaction_input(query()).await?)?;
+    require(
+        serde_json::to_value(&combined.receipt)? == serde_json::to_value(&receipt)?,
+        &format!(
+            "getTransaction receipt differs from getTransactionReceipt: {combined:?}; {receipt:?}"
+        ),
+    )?;
+    require(
+        serde_json::to_value(&combined.input)? == serde_json::to_value(&retained)?,
+        &format!(
+            "getTransaction input differs from getTransactionInput: {combined:?}; {retained:?}"
+        ),
+    )?;
+    require(
+        receipt.as_ref().is_some_and(|receipt| {
+            serde_json::to_value(receipt).ok() == serde_json::to_value(committed).ok()
+        }),
+        "committed transaction has no matching receipt",
+    )?;
+    let output::TransactionInputResult::Available {
+        transaction_hash,
+        block_height,
+        transaction_xdr,
+    } = retained
+    else {
+        return Err(std::io::Error::other("committed transaction input is unavailable").into());
+    };
+    require(
+        transaction_hash == committed.transaction_hash
+            && block_height == committed.block_height
+            && !transaction_xdr.0.is_empty(),
+        "retained input does not describe the committed transaction",
+    )
+}
+
 async fn check_block(
     native: &NativeClient<HttpClient>,
     height: &thruput_json_rpc_types::BlockHeight,
@@ -720,7 +848,7 @@ async fn check_block(
     let block = known(
         native
             .get_block_by_height(input::BlockQuery {
-                block_height: height.clone(),
+                block_height: *height,
             })
             .await?,
     )?
@@ -735,12 +863,12 @@ async fn check_block(
             && block.block_hash == committed_tip.block_hash,
         "indexer block hash differs from the independently read DB tip",
     )?;
-    for height in [0, **height + 100] {
+    for height in [0, height.as_blocks() + 100] {
         require(
             known(
                 native
                     .get_block_by_height(input::BlockQuery {
-                        block_height: height.into(),
+                        block_height: thruput_xdr::types::BlockHeight::from_blocks(height),
                     })
                     .await?,
             )?
@@ -881,7 +1009,7 @@ async fn check_event_history(
         // transfer so this walk can be compared exactly with its two receipts.
         start: Some(input::HistoryStart::Ascending {
             anchor: input::AscendingAnchor::AtHeight {
-                block_height: receipts[0].block_height.clone(),
+                block_height: receipts[0].block_height,
             },
         }),
         cursor: None,
@@ -927,7 +1055,7 @@ async fn check_event_history(
         filters: event_query.filters,
         start: Some(input::HistoryStart::Descending {
             anchor: input::DescendingAnchor::AtHeight {
-                block_height: receipts[1].block_height.clone(),
+                block_height: receipts[1].block_height,
             },
         }),
         cursor: None,
@@ -1006,7 +1134,7 @@ async fn check_block_history(
         let block = known(
             native
                 .get_transactions_by_block(input::BlockPageRequest {
-                    block_height: receipt.block_height.clone(),
+                    block_height: receipt.block_height,
                     start: Some(input::BlockStart {
                         order: IterationOrder::Ascending,
                     }),
@@ -1037,15 +1165,13 @@ async fn check_block_continuations(
     // there is no timer or race with the instant block driver.
     let mut hashes = Vec::new();
     for nonce in [3, 4] {
-        hashes.push(
-            submit_transfer(native, sender, recipient, signing_network.clone(), nonce).await?,
-        );
+        hashes.push(submit_transfer(native, sender, recipient, signing_network, nonce, GAS).await?);
     }
     let block = node.block_producer().produce_block().await?;
     for hash in &hashes {
-        let receipt = wait_for_receipt(native, signing_network.clone(), *hash).await?;
+        let receipt = wait_for_receipt(native, signing_network, *hash).await?;
         require(
-            *receipt.block_height == block.height,
+            receipt.block_height.as_blocks() == block.height,
             "batch transactions committed in different blocks",
         )?;
     }
@@ -1056,7 +1182,7 @@ async fn check_block_continuations(
             expected.reverse();
         }
         let mut query = input::BlockPageRequest {
-            block_height: block.height.into(),
+            block_height: thruput_xdr::types::BlockHeight::from_blocks(block.height),
             start: Some(input::BlockStart { order }),
             cursor: None,
             limit: Some(1),
@@ -1081,7 +1207,8 @@ async fn check_block_continuations(
                 let mut changed = query.clone();
                 changed.start = None;
                 changed.cursor = Some(cursor.clone());
-                changed.block_height = (block.height + 1).into();
+                changed.block_height =
+                    thruput_xdr::types::BlockHeight::from_blocks(block.height + 1);
                 require_invalid_cursor(native.get_transactions_by_block(changed).await)?;
             }
             query.start = None;

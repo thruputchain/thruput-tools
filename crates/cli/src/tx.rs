@@ -8,12 +8,11 @@ use thruput_json_rpc_types::ContractAddress;
 use thruput_json_rpc_types::base58::FixedIdentifier;
 use thruput_json_rpc_types::events::{BlockAnchor, IterationOrder, PaginationCursor};
 use thruput_json_rpc_types::requests::TransactionQuery;
-use thruput_json_rpc_types::responses::{ReceiptExecution, TransactionReceipt, TransactionStatus};
+use thruput_json_rpc_types::responses::{TransactionReceipt, TransactionStatus};
 use thruput_json_rpc_types::transaction::{AddressTransactionQuery, TransactionRefPage, TxHash};
 
 use crate::account_resolution::resolve_address_target_or_default_wallet;
 use crate::checks::{Finding, FindingLevel};
-use crate::codec::format_contract_address;
 use crate::config::{ProfileOverrides, resolve_profile_with_overrides};
 use crate::pagination::{parse_cursor, parse_limit};
 use crate::result::CommandResult;
@@ -48,14 +47,9 @@ pub fn show(
         status_error,
     } = rt.block_on(fetch_transaction(&rpc_url, tx_hash))?;
     let _ = task.finish();
-    let decoded_abort = receipt
-        .as_ref()
-        .and_then(|receipt| match &receipt.execution {
-            ReceiptExecution::Abort { abort_data } => {
-                Some(crate::codec::decode_abort(&abort_data.0, None))
-            }
-            _ => None,
-        });
+    let decoded_abort = receipt.as_ref().and_then(|receipt| {
+        crate::tx_utils::decode_receipt_abort(receipt, None, print.address_formatter())
+    });
 
     if !print.is_json() && !print.is_quiet() {
         print.group(crate::print::Outcome::Information, "Transaction", |print| {
@@ -110,7 +104,7 @@ pub fn list(
     let profile = resolve_profile_with_overrides(project_start, profile_name, overrides)?;
     let rpc_url = profile.rpc_endpoint()?.to_owned();
     let (target_input, address) = resolve_address_target_or_default_wallet(&profile, target_input)?;
-    let address_hex = format_contract_address(&address);
+    let display_address = print.address(&address);
 
     let query = AddressTransactionQuery {
         address: ContractAddress::from(address),
@@ -133,7 +127,7 @@ pub fn list(
         print.group(
             crate::print::Outcome::Information,
             "Transaction history",
-            |print| print_list(&target_input, &address_hex, &page, print),
+            |print| print_list(&target_input, &display_address, &page, print),
         );
     }
     print.json(&CommandResult::with_warnings(
@@ -248,7 +242,7 @@ async fn fetch_transaction(
             Ok(status) => (status, None),
             Err(error) => (
                 TransactionStatus::Committed {
-                    block_height: receipt.block_height.clone(),
+                    block_height: receipt.block_height,
                 },
                 Some(serde_json::json!({
                     "message": error.to_string(), "evidence": error.details_json(),
@@ -292,7 +286,7 @@ fn print_show(
         );
     }
     if let Some(receipt) = receipt {
-        print.detail("receipt block height", *receipt.block_height);
+        print.detail("receipt block height", receipt.block_height.as_blocks());
         if let Ok(value) = serde_json::to_string(&receipt.execution) {
             print.detail("execution", terminal_safe(&value));
         }
@@ -307,12 +301,12 @@ fn print_list(target_input: &str, address: &str, page: &TransactionRefPage, prin
     if print.is_quiet() {
         return;
     }
-    if !target_input.eq_ignore_ascii_case(address) {
+    if print.address_text(target_input) != address {
         print.detail("target", terminal_safe(target_input));
     }
     print.detail("address", address);
-    print.detail("latest indexed block", *page.latest_block);
-    print.detail("oldest retained block", *page.oldest_block);
+    print.detail("latest indexed block", page.latest_block.as_blocks());
+    print.detail("oldest retained block", page.oldest_block.as_blocks());
     if page.refs.is_empty() {
         if page.cursor.0.is_empty() {
             print.detail("transactions", "none (end of history)");
@@ -326,7 +320,7 @@ fn print_list(target_input: &str, address: &str, page: &TransactionRefPage, prin
                 format_args!(
                     "{} at height {}",
                     format_tx_hash(&transaction.tx_hash),
-                    *transaction.height,
+                    transaction.height.as_blocks(),
                 ),
             );
         }

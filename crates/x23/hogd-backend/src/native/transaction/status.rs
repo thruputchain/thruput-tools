@@ -57,24 +57,25 @@ fn with_recent_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use responses::{FailureCause, SchedulerError, SchedulerErrorSource, TransactionStatus};
+    use responses::{FailureCause, SchedulerError, TransactionStatus};
     use serde_json::json;
     use thruput_json_rpc_server::RpcServerError;
+    use thruput_xdr::types::BlockHeight;
 
     fn unavailable(service: &str) -> NativeReadError {
         RpcServerError::BackendUnavailable(service.into()).into()
     }
 
     fn diagnostic() -> SchedulerError {
-        SchedulerError {
-            source: SchedulerErrorSource::Executor,
+        SchedulerError::Executor {
             code: 17,
+            name: None,
         }
     }
 
     fn recent_failure() -> TransactionStatus {
         TransactionStatus::RecentFailure {
-            attempt_block_height: 6.into(),
+            attempt_block_height: BlockHeight::from_blocks(6),
             cause: FailureCause::ContractRejected {
                 contract_index: 0,
                 code: responses::ContractRejectCode::TooMany,
@@ -93,7 +94,7 @@ mod tests {
             ),
             (
                 Some(TransactionStatus::Committed {
-                    block_height: 7.into(),
+                    block_height: BlockHeight::from_blocks(7),
                 }),
                 Some(json!({"status":"committed", "blockHeight":"7"})),
             ),
@@ -140,7 +141,7 @@ mod tests {
     async fn indexed_commitment_does_not_poll_scheduler() {
         let status = sequence_status(
             Ok(Some(TransactionStatus::Committed {
-                block_height: 7.into(),
+                block_height: BlockHeight::from_blocks(7),
             })),
             async { panic!("scheduler must not be polled after indexed commitment") },
         )
@@ -148,7 +149,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             status,
-            TransactionStatus::Committed { block_height } if *block_height == 7
+            TransactionStatus::Committed { block_height } if block_height.as_blocks() == 7
         ));
     }
 
@@ -166,7 +167,7 @@ mod tests {
             ),
             (
                 TransactionStatus::Committed {
-                    block_height: 7.into(),
+                    block_height: BlockHeight::from_blocks(7),
                 },
                 json!({"status":"committed", "blockHeight":"7"}),
             ),
@@ -198,7 +199,7 @@ mod tests {
             TransactionStatus::RecentFailure {
                 attempt_block_height,
                 ..
-            } if *attempt_block_height == 6
+            } if attempt_block_height.as_blocks() == 6
         ));
         let error = sequence_status(Ok(Some(recent_failure())), async {
             Err(unavailable("scheduler"))

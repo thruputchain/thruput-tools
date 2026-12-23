@@ -186,7 +186,7 @@ impl BatchProcessor for StorageReadProcessor {
                         let answer = responses
                             .next()
                             .map(|response| ItemAnswer {
-                                block_height: block_height.clone(),
+                                block_height,
                                 item: response,
                                 complete_batch,
                             })
@@ -498,7 +498,7 @@ mod tests {
 
     fn payload_at_height(height: i64, items: Vec<DbGatewayItemResult>) -> DbGatewayPayload {
         DbGatewayPayload {
-            block_height: thruput_xdr::types::BlockHeight::from(height),
+            block_height: thruput_xdr::types::BlockHeight::from_blocks(height),
             items: VecM(items),
         }
     }
@@ -548,7 +548,7 @@ mod tests {
         let result = read.await.unwrap().unwrap();
 
         assert_eq!(mock.seen(), vec![1], "exactly one batch of size 1");
-        assert_eq!(*result.state_block_height, 7);
+        assert_eq!(result.state_block_height.as_blocks(), 7);
         match result.item {
             Some(responses::StorageItem::Bytestring { bytes }) => {
                 assert_eq!(bytes.0.as_slice(), b"hi");
@@ -627,7 +627,7 @@ mod tests {
         let _ = gate.send(Ok(payload_at_height(9, vec![not_found_item()])));
         let result = read.await.unwrap().unwrap();
 
-        assert_eq!(*result.state_block_height, 9);
+        assert_eq!(result.state_block_height.as_blocks(), 9);
         assert!(result.item.is_none());
         let recorded = mock.batches();
         assert_eq!(recorded.len(), 1);
@@ -656,7 +656,7 @@ mod tests {
         let result = read.await.unwrap().unwrap();
 
         assert_eq!(result.address, address);
-        assert_eq!(*result.state_block_height, 11);
+        assert_eq!(result.state_block_height.as_blocks(), 11);
         assert!(result.configuration.is_none());
         let recorded = mock.batches();
         assert_eq!(recorded.len(), 1);
@@ -710,7 +710,7 @@ mod tests {
                         auth_data: AddressAuthData {
                             public_keys,
                             required_weight: 3,
-                            last_written_height: thruput_xdr::types::BlockHeight::from(2),
+                            last_written_height: thruput_xdr::types::BlockHeight::from_blocks(2),
                         },
                     },
                 },
@@ -718,14 +718,14 @@ mod tests {
         )));
 
         let balance = balance.await.unwrap().unwrap();
-        assert_eq!(*balance.state_block_height, 13);
+        assert_eq!(balance.state_block_height.as_blocks(), 13);
         assert!(matches!(
             balance.item,
             Some(responses::StorageItem::NonnegativeInt { value: 500 })
         ));
 
         let auth = auth.await.unwrap().unwrap();
-        assert_eq!(*auth.state_block_height, 13);
+        assert_eq!(auth.state_block_height.as_blocks(), 13);
         let auth_data = auth.configuration.expect("auth data is registered");
         assert_eq!(auth_data.required_weight, 3);
         assert_eq!(auth_data.signers.len(), 1);
@@ -791,11 +791,11 @@ mod tests {
             }
             other => panic!("r0 expected Bytestring, got {other:?}"),
         }
-        assert_eq!(*res0.state_block_height, 42);
+        assert_eq!(res0.state_block_height.as_blocks(), 42);
 
         let res1 = r1.await.unwrap().expect("r1 should be Ok(None)");
         assert!(res1.item.is_none(), "r1 expected None, got {:?}", res1.item);
-        assert_eq!(*res1.state_block_height, 42);
+        assert_eq!(res1.state_block_height.as_blocks(), 42);
 
         let err2 = r2
             .await

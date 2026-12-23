@@ -1,5 +1,8 @@
 use super::*;
-use crate::{RpcServerConfig, TipReading, native::transaction::NativeReadError};
+use crate::{
+    RpcServerConfig, TipReading,
+    native::transaction::{NativeReadError, NativeTransactionRead},
+};
 use async_trait::async_trait;
 use std::sync::{
     Arc, Mutex,
@@ -12,6 +15,7 @@ use thruput_json_rpc_types::{
     hex::HexBytes,
 };
 use thruput_xdr::network_config::{NetworkConfig, NetworkConfigV0};
+use thruput_xdr::types::BlockHeight;
 use xdr_common::VecM;
 
 #[derive(Clone, Copy, Default)]
@@ -40,6 +44,32 @@ struct Backend {
     read_error: bool,
     receipt_height: Option<i64>,
     status: Option<out::TransactionStatus>,
+    /// Input half; `None` serves `unavailable`.
+    input: Option<out::TransactionInputResult>,
+    input_error: bool,
+    /// Backend `native_transaction` lookups.
+    transaction_reads: Arc<AtomicUsize>,
+}
+impl Backend {
+    fn input_half(&self) -> Result<out::TransactionInputResult, NativeReadError> {
+        if self.input_error {
+            // Observation evidence is never part of the input contract.
+            return Err(NativeReadError {
+                error: RpcServerError::invalid_data(
+                    BackendDataInvalidReason::InconsistentResult,
+                    "body hash mismatch",
+                ),
+                observation: Some(Box::new(ReceiptObservation {
+                    transaction_hash: hash(),
+                    block_height: BlockHeight::from_blocks(42),
+                })),
+            });
+        }
+        Ok(self
+            .input
+            .clone()
+            .unwrap_or(out::TransactionInputResult::Unavailable {}))
+    }
 }
 #[async_trait]
 impl ChainPlane for Backend {
@@ -53,7 +83,7 @@ impl ChainPlane for Backend {
         }
         Ok(TipReading::new(
             ChainTip {
-                height: 42.into(),
+                height: BlockHeight::from_blocks(42),
                 block_hash: Base58([8; 32].into()),
             },
             NetworkConfig::_0 {
@@ -94,7 +124,7 @@ impl NativeTransactionReadPlane for Backend {
         _: RpcRequestContext,
         _: TxHash,
     ) -> Result<out::TransactionInputResult, NativeReadError> {
-        Ok(out::TransactionInputResult::Unavailable {})
+        self.input_half()
     }
     async fn native_receipt(
         &self,
@@ -116,7 +146,7 @@ impl NativeTransactionReadPlane for Backend {
             } else {
                 hash
             },
-            block_height: self.receipt_height.unwrap_or(42).into(),
+            block_height: BlockHeight::from_blocks(self.receipt_height.unwrap_or(42)),
             execution: out::ReceiptExecution::Return {
                 return_data: HexBytes(vec![]),
             },
@@ -133,8 +163,19 @@ impl NativeTransactionReadPlane for Backend {
             .status
             .clone()
             .unwrap_or(out::TransactionStatus::Committed {
-                block_height: 42.into(),
+                block_height: BlockHeight::from_blocks(42),
             }))
+    }
+    async fn native_transaction(
+        &self,
+        context: RpcRequestContext,
+        hash: TxHash,
+    ) -> Result<NativeTransactionRead, NativeReadError> {
+        self.transaction_reads.fetch_add(1, Ordering::SeqCst);
+        Ok(NativeTransactionRead {
+            receipt: self.native_receipt(context, hash).await,
+            input: self.input_half(),
+        })
     }
 }
 fn server(backend: Backend) -> NativeTransactionService<Backend, Backend, Backend> {
@@ -181,7 +222,7 @@ async fn invalid_encoding_and_expiry_are_not_attempted() {
     assert_eq!(data(&error)["admission"], "notAttempted");
     assert!(data(&error).get("transactionHash").is_none());
     let mut tx = crate::tx::test_fixtures::canonical_signed_transaction();
-    tx.tx.uniquifier.block_expiry_height = 42.into();
+    tx.tx.uniquifier.block_expiry_height = BlockHeight::from_blocks(42);
     let error = server
         .send_transaction(input::SendTransactionRequest {
             signed_transaction: HexBytes(xdrs::txs::encode(&tx).unwrap()),
@@ -277,7 +318,7 @@ async fn receipt_identity_failure_omits_observation_and_valid_evidence_survives(
             read_error: true,
             observation: Some(ReceiptObservation {
                 transaction_hash: observed,
-                block_height: height.into(),
+                block_height: BlockHeight::from_blocks(height),
             }),
             ..Default::default()
         })
@@ -307,7 +348,10 @@ async fn receipt_height_must_be_nonnegative() {
     .get_transaction_receipt(query())
     .await
     .unwrap();
-    assert_eq!(receipt.map(|receipt| *receipt.block_height), Some(0));
+    assert_eq!(
+        receipt.map(|receipt| receipt.block_height.as_blocks()),
+        Some(0)
+    );
     let error = server(Backend {
         receipt_height: Some(-1),
         ..Default::default()
@@ -319,13 +363,125 @@ async fn receipt_height_must_be_nonnegative() {
     assert_eq!(data(&error)["reason"], "inconsistentResult");
 }
 
+fn available(height: i64) -> out::TransactionInputResult {
+    out::TransactionInputResult::Available {
+        transaction_hash: hash(),
+        block_height: BlockHeight::from_blocks(height),
+        transaction_xdr: HexBytes(vec![1, 2, 3]),
+    }
+}
+
+#[tokio::test]
+async fn combined_read_returns_both_halves_from_one_lookup() {
+    let backend = Backend {
+        input: Some(available(42)),
+        ..Default::default()
+    };
+    let result = server(backend.clone())
+        .get_transaction(input::TransactionQuery {
+            transaction_hash: hash(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(backend.transaction_reads.load(Ordering::SeqCst), 1);
+    let value = serde_json::to_value(&result).unwrap();
+    assert_eq!(
+        value["receipt"]["transactionHash"],
+        value["input"]["transactionHash"]
+    );
+    assert_eq!(value["receipt"]["blockHeight"], "42");
+    assert_eq!(value["receipt"]["gasUsed"], "10");
+    assert_eq!(value["input"]["status"], "available");
+    assert_eq!(value["input"]["blockHeight"], "42");
+    assert_eq!(value["input"]["transactionXdr"], "0x010203");
+    assert_eq!(value.as_object().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn combined_read_keeps_each_half_contract() {
+    let query = || input::TransactionQuery {
+        transaction_hash: hash(),
+    };
+    // A receipt with unavailable input is a valid result, as on the single methods.
+    let result = server(Backend::default())
+        .get_transaction(query())
+        .await
+        .unwrap();
+    assert!(result.receipt.is_some());
+    assert!(matches!(
+        result.input,
+        out::TransactionInputResult::Unavailable {}
+    ));
+
+    // The receipt half's error wins, with its validated observation evidence.
+    let error = server(Backend {
+        read_error: true,
+        input_error: true,
+        observation: Some(ReceiptObservation {
+            transaction_hash: hash(),
+            block_height: BlockHeight::from_blocks(7),
+        }),
+        ..Default::default()
+    })
+    .get_transaction(query())
+    .await
+    .unwrap_err();
+    assert_eq!(error.code(), codes::BACKEND_DATA_INVALID);
+    assert_eq!(data(&error)["reason"], "invalidEncoding");
+    assert_eq!(data(&error)["observation"]["blockHeight"], "7");
+
+    // A valid receipt does not rescue an invalid input half, and input errors
+    // never carry observation evidence.
+    let error = server(Backend {
+        input_error: true,
+        ..Default::default()
+    })
+    .get_transaction(query())
+    .await
+    .unwrap_err();
+    assert_eq!(error.code(), codes::BACKEND_DATA_INVALID);
+    assert!(data(&error).get("observation").is_none());
+
+    // Each half's own identity, height and size checks apply.
+    let oversized = out::TransactionInputResult::Available {
+        transaction_hash: hash(),
+        block_height: BlockHeight::from_blocks(42),
+        transaction_xdr: HexBytes(vec![0; out::MAX_TRANSACTION_INPUT_BYTES + 1]),
+    };
+    for backend in [
+        Backend {
+            input: Some(available(-1)),
+            ..Default::default()
+        },
+        Backend {
+            input: Some(oversized),
+            ..Default::default()
+        },
+        Backend {
+            corrupt_receipt: true,
+            input: Some(available(42)),
+            ..Default::default()
+        },
+        // Both halves come from one record, so their heights must agree.
+        Backend {
+            input: Some(available(41)),
+            ..Default::default()
+        },
+    ] {
+        let error = server(backend).get_transaction(query()).await.unwrap_err();
+        assert_eq!(error.code(), codes::BACKEND_DATA_INVALID);
+        assert_eq!(data(&error)["reason"], "inconsistentResult");
+        assert!(data(&error).get("observation").is_none());
+    }
+}
+
 #[tokio::test]
 async fn status_heights_must_be_nonnegative() {
     let committed = |height: i64| out::TransactionStatus::Committed {
-        block_height: height.into(),
+        block_height: BlockHeight::from_blocks(height),
     };
     let failed = |height: i64| out::TransactionStatus::RecentFailure {
-        attempt_block_height: height.into(),
+        attempt_block_height: BlockHeight::from_blocks(height),
         cause: out::FailureCause::ContractRejected {
             contract_index: 0,
             code: out::ContractRejectCode::Duplicate,

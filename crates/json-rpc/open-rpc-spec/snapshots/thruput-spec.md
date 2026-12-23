@@ -2,7 +2,7 @@
 
 <!-- Generated from thruput-spec.json by tests/spec_snapshot.rs. Do not edit. -->
 
-Wire format `14.7.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
+Wire format `14.10.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
 
 This file lists all native methods. A server serves only the methods that its backends support; `getVersionInfo` lists them. For exact schemas, see [thruput-spec.json](thruput-spec.json).
 
@@ -19,6 +19,7 @@ This file lists all native methods. A server serves only the methods that its ba
 | [`getTransactionStatus`](#gettransactionstatus) | Read retained transaction observations. |
 | [`getTransactionReceipt`](#gettransactionreceipt) | Read indexed execution, or null when no receipt is available. |
 | [`getTransactionInput`](#gettransactioninput) | Read retained committed Transaction XDR. Unavailable does not prove nonexecution. |
+| [`getTransaction`](#gettransaction) | Read the receipt and retained input from one indexed lookup. Each half has its single-method meaning; if either half fails its checks, the call fails. |
 | [`simulateInvocation`](#simulateinvocation) | Simulate an invocation without committing state. |
 | [`simulateInvocations`](#simulateinvocations) | Simulate a batch against one state snapshot. |
 | [`getStorage`](#getstorage) | Read serialized storage at an address. |
@@ -174,6 +175,24 @@ Read retained committed Transaction XDR. Unavailable does not prove nonexecution
 | `transactionHash` | [`TxHash`](#txhash) | yes |  |
 
 **Result:** [`TransactionInputResult`](#transactioninputresult)
+
+| Code | [Error](#errors) | Data `kind` |
+| --- | --- | --- |
+| -32602 | `InvalidParams` | `"invalidParams"` |
+| -32050 | `BackendUnavailable` | `"backendUnavailable"` |
+| -32051 | `BackendTimeout` | `"backendTimeout"` |
+| -32053 | `Overloaded` | `"overloaded"` |
+| -32054 | `BackendDataInvalid` | `"backendDataInvalid"` |
+
+### `getTransaction`
+
+Read the receipt and retained input from one indexed lookup. Each half has its single-method meaning; if either half fails its checks, the call fails.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `transactionHash` | [`TxHash`](#txhash) | yes |  |
+
+**Result:** [`TransactionResult`](#transactionresult)
 
 | Code | [Error](#errors) | Data `kind` |
 | --- | --- | --- |
@@ -764,6 +783,7 @@ Complete committed block metadata, preserving the existing consensus fields. Ide
 | `configHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `eventsHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `networkHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+| `outboundHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `prevBlockHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `proposalTxsHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `proposer` | [`Base58_ValidatorID`](#base58_validatorid) | yes |  |
@@ -970,6 +990,12 @@ Limits and storage prices read with one tip. Does not guarantee later rules.
 | `observedTip` | [`ChainTip`](#chaintip) | yes |  |
 | `storageCosts` | [`StorageCosts`](#storagecosts) | yes |  |
 
+### `ExecutorErrorName`
+
+Executor diagnostics. Each names a protocol `ExecResult` failure.
+
+Type: `"nonDeterministicError"` | `"validationFailure"` | `"malformedTransaction"` | `"systemError"` | `"unrecoverable"` | `"other"`
+
 ### `FailureCause`
 
 Advisory failure from a recent proposal attempt.
@@ -1134,18 +1160,20 @@ Registered signers at a snapshot. Null does not imply account absence and does n
 
 ### `SchedulerError`
 
-Scheduler subsystem and its unmodified numeric diagnostic.
+Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the subsystem's unmodified numeric diagnostic. `name`, when present, names it. An absent `name` means this server has no name for the code. As in other vocabularies, a name added by a newer server is unsupported here.
 
-| Field | Type | Required | Description |
-| --- | --- | --- | --- |
-| `code` | integer | yes |  |
-| `source` | [`SchedulerErrorSource`](#schedulererrorsource) | yes |  |
+| `source` | Other fields |
+| --- | --- |
+| `"auth"` | `code`: integer |
+| `"scheduler"` | `code`: integer, `name?`: [`SchedulerErrorName`](#schedulererrorname) |
+| `"executor"` | `code`: integer, `name?`: [`ExecutorErrorName`](#executorerrorname) |
+| `"other"` | `code`: integer |
 
-### `SchedulerErrorSource`
+### `SchedulerErrorName`
 
-Source of a scheduler diagnostic; unfamiliar names remain unsupported.
+Mempool scheduler diagnostics. Each names a protocol `SchedulerErrorCode`.
 
-Type: `"auth"` | `"scheduler"` | `"executor"` | `"other"`
+Type: `"capacity"` | `"nativeTokenAgeUnavailable"` | `"expired"` | `"insufficientNativeTokens"` | `"other"`
 
 ### `SendTransactionResult`
 
@@ -1291,6 +1319,15 @@ References for root-address history or one exact block. Request context determin
 | `nextCursor` | hex string \| null | yes |  |
 | `oldestIndexedBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
 | `transactions` | [`TransactionRef`](#transactionref)[] | yes |  |
+
+### `TransactionResult`
+
+Both halves of one indexed transaction read. `receipt` means exactly what `getTransactionReceipt` returns, and `input` exactly what `getTransactionInput` returns, including the 4 MiB body limit. A result is returned only when both halves pass their own method's checks; otherwise the whole call fails.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | [`TransactionInputResult`](#transactioninputresult) | yes |  |
+| `receipt` | [`TransactionReceipt`](#transactionreceipt) \| null | yes |  |
 
 ### `TransactionStatus`
 

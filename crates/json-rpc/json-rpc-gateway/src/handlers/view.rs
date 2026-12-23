@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use thruput_hogd_backend::view as shared_view;
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError};
+use thruput_trace::view::TransactionViewQuery;
 use thruput_view::{ViewGatewayBatchOutcome, ViewGatewayBatchResult, ViewGatewayResult};
-use thruput_xdr::{types::TimePoint, view::TransactionViewQuery};
+use thruput_xdr::types::TimePoint;
 
 use crate::{config::HealthBackend, context::GatewayContext, metrics::GatewayMetrics};
 
@@ -82,7 +83,7 @@ async fn tip_after(
         .await
         .ok()?
         .block_timepoint?;
-    shared_view::view_timepoint_refused(stated, &tip).then_some(tip)
+    shared_view::view_timepoint_refused(*stated, tip).then_some(tip)
 }
 
 async fn view_result_from_client(
@@ -124,10 +125,10 @@ pub async fn native_simulate(
     gas_limit: u64,
 ) -> Result<thruput_json_rpc_types::responses::SimulationResult, RpcServerError> {
     let client = view_client(ctx, "simulateInvocation").await?;
-    let min = request.min_state_block_height.clone();
+    let min = request.min_state_block_height;
     let request = thruput_hogd_backend::native::simulation_request(request)?;
     let stated = shared_view::wall_clock_timepoint();
-    let mut query = shared_view::view_query(request, gas_limit, stated.clone())?;
+    let mut query = shared_view::view_query(request, gas_limit, stated)?;
     let deadline = view_deadline(ctx, context)?;
     let mut result = view_result_from_client(&client, &ctx.metrics, &query, deadline).await?;
     if matches!(result, ViewGatewayResult::ViewGatewayInvalidInput { .. })
@@ -153,8 +154,7 @@ pub async fn native_simulate_batch(
     let stated = shared_view::wall_clock_timepoint();
     let deadline = view_deadline(ctx, context)?;
     let remaining = || deadline.saturating_duration_since(Instant::now());
-    let mut query =
-        shared_view::view_batch_query(request, gas_limit, remaining(), limits, &stated)?;
+    let mut query = shared_view::view_batch_query(request, gas_limit, remaining(), limits, stated)?;
     let mut result = batch_result(&client, &ctx.metrics, &query, deadline).await?;
     if matches!(
         result,
@@ -162,7 +162,7 @@ pub async fn native_simulate_batch(
             if outcome == ViewGatewayBatchOutcome::ViewGatewayBatchInvalidRequest
     ) && let Some(tip) = tip_after(ctx, context, &stated).await
     {
-        shared_view::restate_view_batch(&mut query, &tip, remaining())?;
+        shared_view::restate_view_batch(&mut query, tip, remaining())?;
         result = batch_result(&client, &ctx.metrics, &query, deadline).await?;
     }
     thruput_hogd_backend::native::simulations(&query, result)
@@ -171,6 +171,7 @@ pub async fn native_simulate_batch(
 #[cfg(test)]
 mod tests {
     use std::net::SocketAddr;
+    use thruput_xdr::types::BlockHeight;
 
     use rpc_driver::{FixedSerialPool, ProgramError, RpcServer, ServiceMap};
     use thruput_json_rpc_types::ContractAddress;
@@ -217,7 +218,12 @@ mod tests {
                 });
             }
             if let FakeViewGatewayMode::RefuseBefore(tip) = self.mode {
-                if query.calls.0.iter().any(|call| *call.block_timepoint < tip) {
+                if query
+                    .calls
+                    .0
+                    .iter()
+                    .any(|call| call.block_timepoint.as_unix_nanos() < tip)
+                {
                     return Ok(ViewGatewayBatchResult::Default {
                         outcome: ViewGatewayBatchOutcome::ViewGatewayBatchInvalidRequest,
                     });
@@ -227,16 +233,20 @@ mod tests {
                         .calls
                         .0
                         .iter()
-                        .map(|call| thruput_xdr::view::TransactionViewResult {
+                        .map(|call| thruput_trace::view::TransactionViewResult {
+                            trace: None,
                             output: InvocationFrameOutput::Return {
-                                return_buffer: BytesM(call.block_timepoint.to_be_bytes().to_vec()),
+                                return_buffer: BytesM(
+                                    call.block_timepoint.as_unix_nanos().to_be_bytes().to_vec(),
+                                ),
                             },
                             gas_consumed: call.invocation.gas_limit,
                             events: VecM(vec![]),
+                            outbound_messages: VecM(vec![]),
                         });
                 return Ok(ViewGatewayBatchResult::ViewGatewayBatchOk {
                     payload: ViewGatewayBatchPayload {
-                        height: 42.into(),
+                        height: BlockHeight::from_blocks(42),
                         results: VecM(results.collect()),
                     },
                 });
@@ -249,11 +259,11 @@ mod tests {
             }
             assert!(query.budget_millis > 30_000);
             assert_eq!(query.max_response_bytes, 256);
-            if let Some(requested) = query.min_height.filter(|height| **height > 42) {
+            if let Some(requested) = query.min_height.filter(|height| height.as_blocks() > 42) {
                 return Ok(ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable {
                     height_unavailable: ViewGatewayHeightUnavailable {
                         requested,
-                        observed: 42.into(),
+                        observed: BlockHeight::from_blocks(42),
                     },
                 });
             }
@@ -264,18 +274,20 @@ mod tests {
             assert_ne!(query.calls.0[0].auth_claim, query.calls.0[1].auth_claim);
             Ok(ViewGatewayBatchResult::ViewGatewayBatchOk {
                 payload: ViewGatewayBatchPayload {
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                     results: VecM(
                         query
                             .calls
                             .0
                             .into_iter()
-                            .map(|call| thruput_xdr::view::TransactionViewResult {
+                            .map(|call| thruput_trace::view::TransactionViewResult {
+                                trace: None,
                                 output: InvocationFrameOutput::Return {
                                     return_buffer: BytesM(call.invocation.calldata.0),
                                 },
                                 gas_consumed: call.invocation.gas_limit,
                                 events: VecM(vec![]),
+                                outbound_messages: VecM(vec![]),
                             })
                             .collect(),
                     ),
@@ -298,18 +310,19 @@ mod tests {
             }
             let mut return_buffer = vec![1, 2, 3];
             if let FakeViewGatewayMode::RefuseBefore(tip) = self.mode {
-                if *query.block_timepoint < tip {
+                if query.block_timepoint.as_unix_nanos() < tip {
                     return Ok(ViewGatewayResult::ViewGatewayInvalidInput {
                         error_code: thruput_xdr::syscall_error::SyscallErrorCode(7),
                     });
                 }
-                return_buffer = query.block_timepoint.to_be_bytes().to_vec();
+                return_buffer = query.block_timepoint.as_unix_nanos().to_be_bytes().to_vec();
             }
 
             Ok(ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     gas_consumed: query.invocation.gas_limit,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                     output: InvocationFrameOutput::Return {
                         return_buffer: BytesM(return_buffer),
                     },
@@ -430,7 +443,7 @@ mod tests {
                         assumed_auth: None,
                         gas_limit: Some(123),
                     }],
-                    min_state_block_height: Some(43.into()),
+                    min_state_block_height: Some(BlockHeight::from_blocks(43)),
                 },
                 1_000,
                 ViewBatchConfig {
@@ -470,8 +483,8 @@ mod tests {
             .await
             .expect("bug: fake ViewGateway should connect");
         let client = ViewGateway_ViewGateway1_Client::new(std::sync::Arc::new(socket));
-        let query =
-            shared_view::view_query(request(None), 123, TimePoint::new(7)).expect("query maps");
+        let query = shared_view::view_query(request(None), 123, TimePoint::from_unix_nanos(7))
+            .expect("query maps");
         let metrics = GatewayMetrics::for_tests();
 
         let result = view_result_from_client(
@@ -525,7 +538,7 @@ mod tests {
             _deadline: Instant,
         ) -> Result<thruput_json_rpc_server::TipReading, RpcServerError> {
             let tip = thruput_json_rpc_types::block::ChainTip {
-                height: thruput_json_rpc_types::BlockHeight::new(42),
+                height: thruput_json_rpc_types::BlockHeight::from_blocks(42),
                 block_hash: thruput_json_rpc_types::base58::Base58([0; 32].into()),
             };
             let config = thruput_xdr::network_config::NetworkConfig::_0 {
@@ -534,7 +547,7 @@ mod tests {
                 },
             };
             Ok(thruput_json_rpc_server::TipReading::new(tip, config)
-                .with_block_timepoint(TimePoint::new(self.0)))
+                .with_block_timepoint(TimePoint::from_unix_nanos(self.0)))
         }
     }
 
@@ -653,7 +666,7 @@ mod tests {
                 caller: None,
                 assumed_auth: None,
                 gas_limit: Some(100),
-                min_state_block_height: Some(42.into()),
+                min_state_block_height: Some(BlockHeight::from_blocks(42)),
             };
             // Only the slow gateway gets a short deadline; a tight one would also
             // cut off a healthy reply on a loaded machine.
@@ -667,7 +680,7 @@ mod tests {
                 assert!(matches!(result, Err(RpcServerError::BackendTimeout)));
             } else {
                 let result = result.unwrap();
-                assert_eq!(*result.state_block_height, 42);
+                assert_eq!(result.state_block_height.as_blocks(), 42);
                 assert_eq!(result.gas_used, 100);
                 assert!(matches!(
                     result.output,
@@ -686,7 +699,7 @@ mod tests {
         let backend = native_view_backend(addr).await;
         for floor in [42, 43] {
             let request = input::SimulateInvocationsRequest {
-                min_state_block_height: Some(floor.into()),
+                min_state_block_height: Some(BlockHeight::from_blocks(floor)),
                 invocations: [3, 4]
                     .into_iter()
                     .map(|weight| input::Invocation {
@@ -718,7 +731,7 @@ mod tests {
             if floor == 42 {
                 let result = result.unwrap();
                 assert_eq!(result.results.len(), 2);
-                assert_eq!(*result.state_block_height, 42);
+                assert_eq!(result.state_block_height.as_blocks(), 42);
                 for (index, item) in result.results.iter().enumerate() {
                     assert_eq!(item.gas_used, 300 + 100 * u64::try_from(index).unwrap());
                     assert!(matches!(

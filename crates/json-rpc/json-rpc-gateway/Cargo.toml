@@ -36,12 +36,12 @@ thruput-xdr = { workspace = true }
 thruput-indexer = { workspace = true }
 thruput-node-rpc = { workspace = true }
 thruput-db-gateway = { workspace = true }
+thruput-trace = { workspace = true }
 thruput-view = { workspace = true }
 thruput-scp = { workspace = true }
 rpc_driver = { workspace = true }
 xdr-common = { workspace = true }
 async-trait = { workspace = true }
-bytes = { workspace = true }
 jsonrpsee = { workspace = true }
 axum = { workspace = true }
 opentelemetry = { workspace = true }
@@ -66,7 +66,6 @@ reqwest = { workspace = true, features = ["json"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-thruput-trace = { workspace = true }
 hex = { workspace = true }
 sha2 = { workspace = true }
 tempfile = { workspace = true }

@@ -1,5 +1,5 @@
 use super::{
-    NativeReadError, Reason, TxHash, TxInfoResult, identity, indexed_status, invalid, out,
+    NativeReadError, Reason, TxHash, TxInfo, TxInfoResult, identity, indexed_status, invalid, out,
     tx_hash_to_wire,
 };
 use sha2::{Digest, Sha256};
@@ -14,7 +14,16 @@ pub fn input_lookup(
         indexed_status(hash, result)?;
         return Ok(out::TransactionInputResult::Unavailable {});
     };
-    identity(hash, &info.height, &info.events)?;
+    found_input(hash, &info)
+}
+
+/// Project a found record's body without consuming it, so the same record can
+/// also yield its receipt.
+pub(super) fn found_input(
+    hash: TxHash,
+    info: &TxInfo,
+) -> Result<out::TransactionInputResult, NativeReadError> {
+    identity(hash, info.height, &info.events)?;
     let bytes = xdrs::txs::encode(&info.tx.signed_tx.tx).map_err(|_| {
         invalid(
             Reason::InvalidEncoding,

@@ -103,7 +103,6 @@ async fn install_rejects_a_missing_genesis_contract() {
 
 #[test]
 fn cancelled_lock_wait_does_not_block_runtime_shutdown() {
-    use fs2::FileExt;
     use std::fs::OpenOptions;
     use std::time::Duration;
 
@@ -118,7 +117,7 @@ fn cancelled_lock_wait_does_not_block_runtime_shutdown() {
         .write(true)
         .open(&lock_path)
         .unwrap();
-    FileExt::lock_exclusive(&lock).unwrap();
+    lock.lock().unwrap();
     let installer = Installer::new(cache.path());
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
@@ -138,7 +137,7 @@ fn cancelled_lock_wait_does_not_block_runtime_shutdown() {
     });
     let shutdown = done_rx.recv_timeout(Duration::from_secs(3));
     // Release the fixture lock even on failure so a regressed worker can finish.
-    FileExt::unlock(&lock).unwrap();
+    lock.unlock().unwrap();
     worker.join().unwrap();
     assert!(
         shutdown.is_ok(),
@@ -795,7 +794,6 @@ async fn leases_share_a_bundle_and_prevent_cleanup_until_last_user_stops() {
 
 #[tokio::test]
 async fn waiting_installer_reuses_a_bundle_even_when_a_node_takes_a_lease() {
-    use fs2::FileExt;
     use std::fs::OpenOptions;
     use std::time::Duration;
 
@@ -823,7 +821,7 @@ async fn waiting_installer_reuses_a_bundle_even_when_a_node_takes_a_lease() {
         .write(true)
         .open(locks.join("0.1.13-x86_64-unknown-linux-gnu.lock"))
         .unwrap();
-    FileExt::lock_shared(&lock).unwrap();
+    lock.lock_shared().unwrap();
     let install = installer.install(&catalog, "0.1.13", target, &source);
     tokio::pin!(install);
     // Poll through the missing-cache check into exclusive lock contention.
@@ -843,7 +841,7 @@ async fn waiting_installer_reuses_a_bundle_even_when_a_node_takes_a_lease() {
         .unwrap();
     assert!(!result.installed_now());
     assert_eq!(source.calls.load(Ordering::SeqCst), 1);
-    FileExt::unlock(&lock).unwrap();
+    lock.unlock().unwrap();
 }
 
 #[tokio::test]

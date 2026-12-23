@@ -131,7 +131,7 @@ impl HogdDevViewBackend {
     ) -> Option<(TimePoint, NextBlockTime)> {
         let tip = tip_parent(scheduler?).await.ok()?;
         let next = clock.next_block_time_after(tip, SystemTime::now());
-        Some((TimePoint::new(tip.timepoint), next))
+        Some((TimePoint::from_unix_nanos(tip.timepoint), next))
     }
 
     /// The time to rerun a view stated at `stated`, and the tip it builds
@@ -161,7 +161,7 @@ impl HogdDevViewBackend {
             };
         };
         let explained = match stale {
-            StaleView::Refused => shared_view::view_timepoint_refused(stated, &tip),
+            StaleView::Refused => shared_view::view_timepoint_refused(*stated, tip),
             StaleView::NewerSnapshot => next.timepoint != *stated,
         };
         Ok(explained.then_some(next))

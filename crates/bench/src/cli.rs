@@ -27,11 +27,11 @@ pub(super) struct Cli {
     #[arg(long, default_value = "http://127.0.0.1:9545")]
     pub(super) url: String,
 
-    /// Public runtime manifest for transaction benchmarks; hosted schema-3 retains its explicit adapter.
+    /// Public runtime manifest for transaction benchmarks; hosted manifests retain their explicit adapter.
     #[arg(long)]
     pub(super) runtime_manifest: Option<std::path::PathBuf>,
 
-    /// Explicit public deterministic fixture seed for local schema-4 accounts.
+    /// Explicit public deterministic fixture seed for local-manifest accounts.
     /// These keys are for disposable test chains only. They must match public initial allocations.
     #[arg(long, requires = "runtime_manifest")]
     pub(super) account_seed: Option<String>,

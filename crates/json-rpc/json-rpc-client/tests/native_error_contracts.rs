@@ -147,7 +147,7 @@ fn all_kinds_codes_and_declared_methods_have_consistent_schemas() {
     assert_eq!(err::ERROR_INFOS.len(), 12);
     let unique: std::collections::BTreeSet<_> = err::ERROR_INFOS.iter().map(|v| v.code).collect();
     assert_eq!(unique.len(), 12);
-    assert_eq!(err::METHODS.len(), 30);
+    assert_eq!(err::METHODS.len(), 31);
     for method in err::METHODS {
         let codes = err::method_error_codes(method).unwrap();
         assert_eq!(
@@ -181,7 +181,7 @@ fn all_kinds_codes_and_declared_methods_have_consistent_schemas() {
     }
     assert!(err::method_error_codes("futureMethod").is_none());
     assert!(err::method_data_schema("getBalance", -32031).is_none());
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.7.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.10.0");
 }
 
 #[test]
@@ -358,6 +358,8 @@ fn submission_evidence_is_required_only_for_submission_errors() {
     );
     let observed = json!({"kind": "backendDataInvalid", "reason": "inconsistentResult", "observation": {"transactionHash": HASH, "blockHeight": "42"}});
     agrees("getTransactionReceipt", -32054, observed.clone(), true);
+    agrees("getTransaction", -32054, observed.clone(), true);
+    agrees("getTransactionInput", -32054, observed.clone(), false);
     agrees("getBalance", -32054, observed.clone(), false);
     let mut submit = observed;
     submit["admission"] = json!("unknown");
@@ -651,9 +653,19 @@ fn evidence_objects_validate_known_fields_even_with_future_refinements() {
     let future = json!({"kind": "transactionRejected", "admission": "rejected", "reason": "futureReason", "error": {"source": "futureSubsystem", "code": 1}});
     known("sendTransaction", -32001, future.clone());
     assert!(!validator("sendTransaction", -32001).is_valid(&future));
-    let mut malformed = future;
-    malformed["error"].as_object_mut().unwrap().remove("code");
-    unclassified("sendTransaction", envelope(-32001, malformed));
+    // `source` is a tag: an unfamiliar source keeps its whole payload, but a
+    // known source still requires its fields.
+    let mut opaque = future.clone();
+    opaque["error"].as_object_mut().unwrap().remove("code");
+    known("sendTransaction", -32001, opaque);
+    for source in ["auth", "scheduler", "executor"] {
+        let mut malformed = future.clone();
+        malformed["error"] = json!({"source": source});
+        unclassified("sendTransaction", envelope(-32001, malformed));
+    }
+    let named = json!({"kind": "transactionRejected", "admission": "rejected", "error": {"source": "scheduler", "code": 4, "name": "insufficientNativeTokens"}});
+    known("sendTransaction", -32001, named.clone());
+    agrees("sendTransaction", -32001, named, true);
     for data in [json!([]), json!(["backendTimeout", "unknown"])] {
         agrees("sendTransaction", -32051, data, false);
     }

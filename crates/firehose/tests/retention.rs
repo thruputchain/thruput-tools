@@ -65,7 +65,7 @@ fn recovery_discards_leftovers_in_both_prune_crash_windows() {
         let first: thruput_indexer::EventIndexerPulledBlock = xdrs::txs::decode(&bytes).unwrap();
         let floor = IndexerInitializedProgress {
             origin: first.origin,
-            contiguous_height: 3.into(),
+            contiguous_height: thruput_xdr::types::BlockHeight::from_blocks(3),
             last_consensus_hash: first.block.payload.consensus_value.prev_hash,
         };
         // Model a durable floor publication followed by zero or one unlink.
@@ -152,9 +152,8 @@ fn measure_restart_watermark() {
         .payload
         .consensus_value
         .proposal_header
-        .block_height
-        .clone();
-    block.origin.first_prev_hash = block.block.payload.consensus_value.prev_hash.clone();
+        .block_height;
+    block.origin.first_prev_hash = block.block.payload.consensus_value.prev_hash;
     let mut store = Store::open(dir.path()).unwrap();
     store.adopt(&block.origin).unwrap();
     for _ in 0..10_000 {
@@ -183,8 +182,8 @@ fn warm_checkpoint_verifies_new_tail_and_preserves_floor_epoch_origin() {
     let mut store = archive(dir.path(), 3);
     let mut fourth = next(&next(&next(&fixture())));
     fourth.origin.epoch_sequence += 1;
-    fourth.origin.first_height = 4.into();
-    fourth.origin.first_prev_hash = fourth.block.payload.consensus_value.prev_hash.clone();
+    fourth.origin.first_height = thruput_xdr::types::BlockHeight::from_blocks(4);
+    fourth.origin.first_prev_hash = fourth.block.payload.consensus_value.prev_hash;
     store.append(&fourth).unwrap();
     store.prune(budget(1)).unwrap();
     let cursor = store.cursor(false);
@@ -212,7 +211,7 @@ fn checkpoint_ignores_caught_up_epoch_without_a_record() {
     let expected = store.cursor(false);
     let mut new_origin = fixture().origin;
     new_origin.epoch_sequence += 1;
-    new_origin.first_height = 2.into();
+    new_origin.first_height = thruput_xdr::types::BlockHeight::from_blocks(2);
     new_origin.first_prev_hash = fixture().block.identity.consensus_hash;
     store.adopt(&new_origin).unwrap();
     store.clean_shutdown().unwrap();

@@ -11,7 +11,6 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use fs2::FileExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -326,7 +325,7 @@ fn manage(action: Action, dir: Option<&Path>, port: u16) -> Result<ServiceReport
         .read(true)
         .write(true)
         .open(cache.join("control.lock"))?;
-    lock.lock_exclusive()?;
+    lock.lock()?;
     let state_path = cache.join("state.json");
     let state = match read_state(&state_path)? {
         Some(state) if running(&state)? => Some(state),

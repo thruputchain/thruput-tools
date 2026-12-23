@@ -42,7 +42,7 @@ fn prepared() -> PreparedView {
 
 fn simulation(output: InvocationOutput) -> SimulationResult {
     SimulationResult {
-        state_block_height: BlockHeight::from(9_007_199_254_740_993),
+        state_block_height: BlockHeight::from_blocks(9_007_199_254_740_993),
         output,
         events: vec![EmittedEvent {
             address: prepared().request.contract,
@@ -60,6 +60,7 @@ fn report_preserves_native_simulation_fields_and_wide_integers() {
         simulation(InvocationOutput::Return {
             return_data: HexBytes(vec![7]),
         }),
+        crate::codec::format_contract_address,
     );
     let value = serde_json::to_value(CommandResult::new("view", report)).unwrap();
     assert_eq!(value["ok"], true);
@@ -92,7 +93,11 @@ fn abort_and_fault_are_command_failures_with_native_evidence() {
         InvocationOutput::Fault {},
     ] {
         let error = execution_failure(&output).unwrap();
-        let report = NativeViewReport::new(&prepared(), simulation(output.clone()));
+        let report = NativeViewReport::new(
+            &prepared(),
+            simulation(output.clone()),
+            crate::codec::format_contract_address,
+        );
         let value =
             serde_json::to_value(CommandResult::failure_with_error("view", report, error)).unwrap();
         assert_eq!(value["ok"], false);
@@ -298,6 +303,7 @@ fn native_report_decodes_return_with_resolved_metadata() {
         simulation(InvocationOutput::Return {
             return_data: HexBytes(xdrs::cxs::encode(&7_u64).unwrap()),
         }),
+        crate::codec::format_contract_address,
     );
     assert_eq!(report.return_value, Some(json!("7")));
 }

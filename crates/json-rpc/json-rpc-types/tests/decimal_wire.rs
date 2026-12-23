@@ -18,7 +18,7 @@ fn protocol_heights_roundtrip_at_precision_and_signed_boundaries() {
         let text = height.to_string();
         let tip = json!({"height": text, "blockHash": thruput_encoding::encode(&[0x00; 32])});
         let decoded: ChainTip = serde_json::from_str(&tip.to_string()).unwrap();
-        assert_eq!(*decoded.height, height);
+        assert_eq!(decoded.height.as_blocks(), height);
         assert_eq!(serde_json::to_value(decoded).unwrap(), tip);
 
         let anchor = json!({"kind": "atHeight", "height": text});

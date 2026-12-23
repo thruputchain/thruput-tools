@@ -148,7 +148,12 @@ fn finish_setup(
             } else {
                 "Setup Complete"
             },
-            &summary_items(project_start, usable_default_key_for_init(report), project)?,
+            &summary_items(
+                project_start,
+                usable_default_key_for_init(report),
+                project,
+                ui.print,
+            )?,
             next_steps,
         )?;
     } else {
@@ -224,7 +229,8 @@ fn handle_key_step(
     if let Some(key) = usable_default_key_for_init(report) {
         ui.success(format_args!(
             "Default key: `{}` ({})",
-            key.name, key.address
+            key.name,
+            ui.print.address_text(&key.address)
         ));
         ui.finish_step(InitStep::SigningKey, StepState::Done);
         return Ok(false);
@@ -238,7 +244,7 @@ fn handle_key_step(
     {
         // The enclosing init result owns JSON output, not the nested command.
         crate::keys::generate(
-            &None,
+            None,
             crate::keys::KeyScheme::Ed25519,
             false,
             "keys.generate",
@@ -433,6 +439,7 @@ fn summary_items(
     project_start: &Path,
     usable_default_key: Option<&crate::checks::KeySummary>,
     project_context: Option<&ProjectContext>,
+    print: &Print,
 ) -> Result<Vec<(String, String)>, CliError> {
     let profile_name = crate::config::active_profile_name(project_start, None)?;
     let mut items = vec![
@@ -447,7 +454,10 @@ fn summary_items(
     ];
 
     if let Some(key) = usable_default_key {
-        items.push(("Key".to_string(), format!("{} ({})", key.name, key.address)));
+        items.push((
+            "Key".to_string(),
+            format!("{} ({})", key.name, print.address_text(&key.address)),
+        ));
     } else if let Some(key_name) = crate::config::load_default_key()? {
         items.push(("Key".to_string(), key_name));
     }

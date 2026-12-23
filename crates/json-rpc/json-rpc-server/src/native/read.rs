@@ -77,8 +77,7 @@ pub trait NativeStatePlane: Send + Sync + 'static {
     ) -> Result<out::RegisteredAuthResult, RpcServerError>;
 }
 
-/// Strict simulation answers. A legacy view adapter can discard malformed
-/// events and therefore cannot implement this trait by renaming its JSON.
+/// Strict simulation answers.
 #[async_trait]
 pub trait NativeSimulationPlane: Send + Sync + 'static {
     async fn simulate(
@@ -166,20 +165,20 @@ pub(super) fn rpc_error(error: &RpcServerError) -> ErrorObjectOwned {
             },
         ),
         RpcServerError::ViewHeightUnavailable(value)
-            if *value.observed == -1 && *value.requested >= 0 =>
+            if value.observed.as_blocks() == -1 && value.requested.as_blocks() >= 0 =>
         {
             return rpc_error(&RpcServerError::BackendUnavailable(
                 "no committed snapshot".into(),
             ));
         }
         RpcServerError::ViewHeightUnavailable(value)
-            if *value.observed >= 0 && value.observed < value.requested =>
+            if value.observed.as_blocks() >= 0 && value.observed < value.requested =>
         {
             (
                 codes::STATE_HEIGHT_UNAVAILABLE,
                 ErrorData::StateHeightUnavailable {
-                    requested_state_block_height: value.requested.clone(),
-                    observed_state_block_height: value.observed.clone(),
+                    requested_state_block_height: value.requested,
+                    observed_state_block_height: value.observed,
                 },
             )
         }

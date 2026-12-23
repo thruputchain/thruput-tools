@@ -70,7 +70,7 @@ impl Store {
             .read(true)
             .write(true)
             .open(directory.join("LOCK"))?;
-        fs2::FileExt::try_lock_exclusive(&lock)?;
+        lock.try_lock().map_err(std::io::Error::from)?;
         let mut store = Self {
             directory: directory.to_owned(),
             _lock: lock,
@@ -97,11 +97,15 @@ impl Store {
             let progress: IndexerInitializedProgress = decode(&bytes)?;
             store.bytes += bytes.len() as u64;
             store.allocated_bytes += allocated_bytes(&floor_path)?;
-            if *progress.contiguous_height < 0 || *progress.origin.first_height < 0 {
+            if progress.contiguous_height.as_blocks() < 0
+                || progress.origin.first_height.as_blocks() < 0
+            {
                 return Err(invalid("invalid archive floor"));
             }
             store.floor = Some(
-                (*progress.contiguous_height)
+                progress
+                    .contiguous_height
+                    .as_blocks()
                     .checked_add(1)
                     .ok_or_else(|| invalid("archive floor overflow"))?,
             );
@@ -152,7 +156,7 @@ impl Store {
             }
             if watermark
                 .as_ref()
-                .is_none_or(|p| block_height(&pulled) > *p.contiguous_height)
+                .is_none_or(|p| block_height(&pulled) > p.contiguous_height.as_blocks())
             {
                 verify(&pulled)?;
                 store.verified_blocks += 1;
@@ -161,7 +165,7 @@ impl Store {
             store.advance(&pulled);
             if watermark
                 .as_ref()
-                .is_some_and(|p| *p.contiguous_height == store.height())
+                .is_some_and(|p| p.contiguous_height.as_blocks() == store.height())
             {
                 if store.progress.as_ref() != watermark.as_ref() {
                     return Err(invalid("watermark progress mismatch"));
@@ -245,8 +249,8 @@ impl Store {
         let height = block_height(&first);
         let floor = IndexerInitializedProgress {
             origin: first.origin.clone(),
-            contiguous_height: (height - 1).into(),
-            last_consensus_hash: first.block.payload.consensus_value.prev_hash.clone(),
+            contiguous_height: thruput_xdr::types::BlockHeight::from_blocks(height - 1),
+            last_consensus_hash: first.block.payload.consensus_value.prev_hash,
         };
         let floor_path = self.directory.join("floor.xdr");
         let (old_bytes, old_allocated) = if floor_path.exists() {
@@ -291,7 +295,9 @@ impl Store {
 
     /// Highest contiguous height, or -1 before adopting an origin.
     pub fn height(&self) -> i64 {
-        self.progress.as_ref().map_or(-1, |p| *p.contiguous_height)
+        self.progress
+            .as_ref()
+            .map_or(-1, |p| p.contiguous_height.as_blocks())
     }
 
     fn publish(&self, path: &Path, bytes: &[u8]) -> Result<(), Error> {
@@ -317,7 +323,7 @@ impl Store {
     }
 
     fn adopt_memory(&mut self, origin: IndexerOutboxOrigin) -> Result<(), Error> {
-        if *origin.first_height < 0 {
+        if origin.first_height.as_blocks() < 0 {
             return Err(invalid("negative epoch first height"));
         }
         if let Some(previous) = &self.progress {
@@ -325,15 +331,15 @@ impl Store {
                 return Ok(());
             }
             if origin.epoch_sequence <= previous.origin.epoch_sequence
-                || previous.contiguous_height.checked_add(1) != Some(origin.first_height.clone())
+                || previous.contiguous_height.checked_add(1) != Some(origin.first_height)
                 || origin.first_prev_hash != previous.last_consensus_hash
             {
                 return Err(invalid("epoch does not continue stored cursor"));
             }
         }
         self.progress = Some(IndexerInitializedProgress {
-            contiguous_height: (*origin.first_height - 1).into(),
-            last_consensus_hash: origin.first_prev_hash.clone(),
+            contiguous_height: origin.first_height - 1,
+            last_consensus_hash: origin.first_prev_hash,
             origin,
         });
         Ok(())
@@ -367,12 +373,11 @@ impl Store {
     ) -> Result<(), Error> {
         let value = &pulled.block.payload.consensus_value;
         let origin = &pulled.origin;
-        if *origin.first_height < 0 {
+        if origin.first_height.as_blocks() < 0 {
             return Err(invalid("negative epoch first height"));
         }
         if let Some(previous) = progress {
-            if previous.contiguous_height.checked_add(1)
-                != Some(value.proposal_header.block_height.clone())
+            if previous.contiguous_height.checked_add(1) != Some(value.proposal_header.block_height)
                 || value.prev_hash != previous.last_consensus_hash
             {
                 return Err(invalid("block gap or previous hash mismatch"));
@@ -404,9 +409,8 @@ impl Store {
                 .payload
                 .consensus_value
                 .proposal_header
-                .block_height
-                .clone(),
-            last_consensus_hash: pulled.block.identity.consensus_hash.clone(),
+                .block_height,
+            last_consensus_hash: pulled.block.identity.consensus_hash,
         }
     }
 
@@ -426,12 +430,14 @@ impl Store {
         if self.progress.is_some() || self.blocks != 0 {
             return Err(invalid("tip bootstrap requires an empty archive"));
         }
-        if *progress.origin.first_height < 0
-            || *progress.contiguous_height < *progress.origin.first_height
+        if progress.origin.first_height.as_blocks() < 0
+            || progress.contiguous_height < progress.origin.first_height
         {
             return Err(invalid("invalid bootstrap tip"));
         }
-        let floor = (*progress.contiguous_height)
+        let floor = progress
+            .contiguous_height
+            .as_blocks()
             .checked_add(1)
             .ok_or_else(|| invalid("archive floor overflow"))?;
         let bytes = encode(&progress)?;

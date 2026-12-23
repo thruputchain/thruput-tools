@@ -21,6 +21,9 @@ struct Cli {
 #[allow(clippy::struct_excessive_bools)]
 #[command(next_help_heading = "Global options")]
 struct GlobalArgs {
+    /// Display account and contract addresses in this format (human output only)
+    #[arg(long, global = true, value_enum)]
+    address_format: Option<crate::config::AddressFormat>,
     /// Suppress status messages
     #[arg(long, short, global = true)]
     quiet: bool,
@@ -233,6 +236,11 @@ enum Command {
     Test(TestArgs),
     /// Deploy a contract
     Deploy(DeployArgs),
+    /// Search offline for a vanity wallet or contract address
+    Vanity {
+        #[command(subcommand)]
+        command: VanityCommand,
+    },
     /// Submit a transaction that calls a deployed contract method
     #[command(long_about = "Submit a signed transaction that calls a deployed \
                       contract method. Named methods use local or built \
@@ -333,6 +341,7 @@ impl Command {
             Self::Build(..) => "build",
             Self::Test(..) => "test",
             Self::Deploy(..) => "deploy",
+            Self::Vanity { command } => command.command_name(),
             Self::Call(..) => "call",
             Self::Transfer(..) => "transfer",
             Self::Airdrop(..) => "airdrop",
@@ -379,6 +388,7 @@ impl Command {
             Self::Build(args) => args.run(ctx),
             Self::Test(args) => args.run(ctx),
             Self::Deploy(args) => args.run(ctx),
+            Self::Vanity { command } => command.run(ctx),
             Self::Call(args) => args.run(ctx),
             Self::Transfer(args) => args.run(ctx),
             Self::Airdrop(args) => args.run(ctx),
@@ -807,8 +817,54 @@ impl TestArgs {
     }
 }
 
+#[derive(Subcommand)]
+enum VanityCommand {
+    /// Search account nonces for an existing Ed25519 key
+    Wallet {
+        /// Existing Ed25519 key name
+        #[arg(long)]
+        key: String,
+        #[command(flatten)]
+        search: crate::vanity::SearchOptions,
+    },
+    /// Search deployment nonces for an exact contract artifact
+    Contract {
+        /// Deploying wallet address (Base58 or Z `StrKey`)
+        #[arg(long)]
+        deployer: String,
+        /// Path to the compiled .rv32a artifact
+        #[arg(long)]
+        artifact: PathBuf,
+        #[command(flatten)]
+        search: crate::vanity::SearchOptions,
+    },
+}
+
+impl VanityCommand {
+    fn command_name(&self) -> &'static str {
+        match self {
+            Self::Wallet { .. } => crate::vanity::WALLET_COMMAND,
+            Self::Contract { .. } => crate::vanity::CONTRACT_COMMAND,
+        }
+    }
+
+    fn run(self, ctx: &Ctx) -> Result<(), CliError> {
+        match self {
+            Self::Wallet { key, search } => crate::vanity::wallet(key, &search, &ctx.print),
+            Self::Contract {
+                deployer,
+                artifact,
+                search,
+            } => crate::vanity::contract(&deployer, &artifact, &search, &ctx.print),
+        }
+    }
+}
+
 #[derive(Args)]
 struct DeployArgs {
+    /// Deploy at the address from a vanity contract match JSON file
+    #[arg(long, value_name = "MATCH_JSON", conflicts_with = "estimate")]
+    vanity: Option<PathBuf>,
     /// Inspect deployment storage funding without signing or submitting
     #[arg(long, conflicts_with_all = ["dry_run", "fund"])]
     estimate: bool,
@@ -864,6 +920,7 @@ impl DeployArgs {
             self.artifact.as_deref(),
             &crate::deploy::DeploymentOptions {
                 estimate: self.estimate,
+                vanity: self.vanity.as_deref(),
                 fund: self.fund.as_deref(),
                 init_method: self.init.as_deref(),
                 init_args: &self.init_arg,
@@ -1159,7 +1216,7 @@ struct NodeArgs {
     #[arg(long, value_name = "FILE", conflicts_with_all = ["key", "initial_account_tokens"])]
     bootstrap_accounts: Option<PathBuf>,
     /// Explicit hog-devnode binary path
-    #[arg(long = "hog-devnode-binary", value_name = "THRUPUT_DEVNODE_BINARY")]
+    #[arg(long = "hog-devnode-binary", value_name = "PATH_TO_DEVNODE_BINARY")]
     hogd_dev_binary: Option<std::path::PathBuf>,
     /// Contract artifact directory passed to hog-devnode; may be repeated
     #[arg(long = "contract-artifacts-dir", value_name = "DIR")]
@@ -1362,7 +1419,7 @@ impl KeysCommand {
         let (cmd, print) = (ctx.cmd_name, &ctx.print);
         match self {
             Self::Generate { name, scheme, fund } => {
-                crate::keys::generate(&name, scheme, fund, cmd, print)
+                crate::keys::generate(name.as_deref(), scheme, fund, cmd, print)
             }
             Self::Import { name } => crate::keys::import(&name, cmd, print),
             Self::Ls => crate::keys::list(cmd, print),
@@ -1445,21 +1502,23 @@ enum ConfigCommand {
         #[arg(long)]
         project: bool,
     },
-    /// Set one typed field in a profile layer
+    /// Set a profile field or the global address format
     #[command(
-        long_about = "Set network, rpc-url, network-hash, or default-key on an existing \
-                      profile in one config layer. The profile must already exist in that layer. \
-                      Inside a project, pass --global or --project; outside a project, omitted \
-                      scope means global."
+        long_about = "Set address-format to base58 or strkey globally without --profile. \
+                      Or set network, rpc-url, network-hash, default-key, or default-wallet on \
+                      an existing profile in one config layer. The profile must already exist \
+                      in that layer. Inside a project, pass --global or --project; outside a \
+                      project, omitted scope means global."
     )]
     Set {
-        /// Field to set: network, rpc-url, network-hash, or default-key
+        /// Field to set: address-format, network, rpc-url, network-hash, default-key, or
+        /// default-wallet
         field: String,
         /// New field value
         value: String,
-        /// Profile to update
+        /// Profile to update (required except for address-format)
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Update the global config layer
         #[arg(long)]
         global: bool,
@@ -1467,18 +1526,19 @@ enum ConfigCommand {
         #[arg(long)]
         project: bool,
     },
-    /// Remove one typed field from a profile layer
-    #[command(
-        long_about = "Remove network, rpc-url, network-hash, or default-key from one config \
-                      layer. Missing fields and missing target-layer profiles are no-ops. Removing \
-                      a project override may reveal the inherited global value."
-    )]
+    /// Remove a profile field or reset the global address format
+    #[command(long_about = "Reset address-format to base58 without --profile. \
+                      Or remove network, rpc-url, network-hash, default-key, or default-wallet \
+                      from one config layer. Missing fields and missing target-layer profiles \
+                      are no-ops. Removing a project override may reveal the inherited global \
+                      value.")]
     Unset {
-        /// Field to remove: network, rpc-url, network-hash, or default-key
+        /// Field to remove: address-format, network, rpc-url, network-hash, default-key, or
+        /// default-wallet
         field: String,
-        /// Profile to update
+        /// Profile to update (required except for address-format)
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Update the global config layer
         #[arg(long)]
         global: bool,
@@ -1570,15 +1630,30 @@ impl ConfigCommand {
                 profile,
                 global,
                 project,
-            } => {
-                crate::config_cmd::set(&cwd, &profile, &field, &value, global, project, cmd, print)
-            }
+            } => crate::config_cmd::set(
+                &cwd,
+                profile.as_deref(),
+                &field,
+                &value,
+                global,
+                project,
+                cmd,
+                print,
+            ),
             Self::Unset {
                 field,
                 profile,
                 global,
                 project,
-            } => crate::config_cmd::unset(&cwd, &profile, &field, global, project, cmd, print),
+            } => crate::config_cmd::unset(
+                &cwd,
+                profile.as_deref(),
+                &field,
+                global,
+                project,
+                cmd,
+                print,
+            ),
             Self::Use {
                 profile,
                 global,
@@ -1659,6 +1734,9 @@ enum WalletCommand {
         /// Existing key name that should own the new wallet
         #[arg(long)]
         key: Option<String>,
+        /// Use a vanity wallet match JSON file
+        #[arg(long, value_name = "MATCH_JSON", requires = "name")]
+        vanity: Option<PathBuf>,
         /// Saved wallet name; defaults to the resolved key name
         #[arg(long)]
         name: Option<String>,
@@ -1707,6 +1785,7 @@ impl WalletCommand {
             }
             Self::Create {
                 key,
+                vanity,
                 name,
                 dry_run,
                 prefund,
@@ -1715,6 +1794,7 @@ impl WalletCommand {
                 target_args,
             } => crate::wallet::create(
                 key.as_deref(),
+                vanity.as_deref(),
                 name.as_deref(),
                 dry_run,
                 prefund.as_deref(),
@@ -2129,10 +2209,13 @@ fn parse_cli(bundle_identity: &thruput_bundle_identity::BundleIdentity) -> Cli {
 
 /// Parses the command line, runs the command and exits the process on failure.
 pub fn main() {
+    // Before any HTTPS client exists, so each one offers post-quantum key exchange.
+    thruput_json_rpc_client::install_crypto_provider();
     let bundle_identity = crate::bundle_identity();
     let cli = parse_cli(&bundle_identity);
     let ctx = Ctx {
         print: Print::new(cli.global.quiet, cli.global.json)
+            .with_address_format(cli.global.address_format)
             .with_no_ui(cli.global.no_ui)
             .with_non_interactive(cli.global.non_interactive)
             .with_command_trace(cli.global.show_cargo_commands),
@@ -2445,7 +2528,7 @@ mod tests {
                     global: false,
                     ..
                 }
-            } if profile == "devnet"
+            } if profile.as_deref() == Some("devnet")
         ));
 
         let unset = Cli::parse_from([

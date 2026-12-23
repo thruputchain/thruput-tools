@@ -336,9 +336,9 @@ target/debug/examples/drive_blocks <scheduler-coord> <archive> 5 250
 target/debug/examples/capture_origin <event-indexer> <archive> <out-dir> <target-height>
 ```
 
-For local schema-4 nodes, the example owns account zero derived from
+For local nodes, the example owns account zero derived from
 `thruput-firehose:traffic-fixture-v1`. Supply that fixture's public allocation
-before starting the node; the manifest cannot supply a signer. Hosted schema-3
+before starting the node; the manifest cannot supply a signer. Hosted
 manifests retain the separate bootstrap adapter when the seed argument is omitted.
 
 

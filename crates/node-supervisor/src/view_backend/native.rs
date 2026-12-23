@@ -5,11 +5,11 @@ use super::{
 use thruput_hogd_backend::native as decode;
 use thruput_json_rpc_server::{ViewBatchConfig, native::read::NativeSimulationPlane};
 use thruput_json_rpc_types::{requests as input, responses as out};
+use thruput_trace::view::TransactionViewQuery;
 use thruput_view::{
     ViewGateway_ViewGateway1_Client, ViewGatewayBatchOutcome, ViewGatewayBatchQuery,
     ViewGatewayBatchResult, ViewGatewayResult,
 };
-use thruput_xdr::view::TransactionViewQuery;
 
 #[async_trait]
 impl NativeSimulationPlane for HogdDevViewBackend {
@@ -29,11 +29,11 @@ impl NativeSimulationPlane for HogdDevViewBackend {
         else {
             return Err(RpcServerError::NotImplemented("simulateInvocation".into()));
         };
-        let min_height = request.min_state_block_height.clone();
+        let min_height = request.min_state_block_height;
         let request = decode::simulation_request(request)?;
         let result = within_request_deadline(context.capped(*request_timeout), async {
             let (stated, parent_height) = Self::view_time(clock, scheduler.as_ref()).await;
-            let mut query = shared_view::view_query(request, gas_limit, stated.clone())?;
+            let mut query = shared_view::view_query(request, gas_limit, stated)?;
             let result = view(client, &query).await?;
             let refused = matches!(result, ViewGatewayResult::ViewGatewayInvalidInput { .. });
             let Some(stale) = stale_view(refused, snapshot_height(&result), parent_height) else {
@@ -74,7 +74,7 @@ impl NativeSimulationPlane for HogdDevViewBackend {
         let (query, result) = within_request_deadline(context, async {
             let (stated, parent_height) = Self::view_time(clock, scheduler.as_ref()).await;
             let mut query =
-                shared_view::view_batch_query(request, gas_limit, remaining()?, limits, &stated)?;
+                shared_view::view_batch_query(request, gas_limit, remaining()?, limits, stated)?;
             let result = view_batch(client, &query).await?;
             let refused = matches!(
                 result,
@@ -89,7 +89,7 @@ impl NativeSimulationPlane for HogdDevViewBackend {
             else {
                 return Ok((query, result));
             };
-            shared_view::restate_view_batch(&mut query, &rerun.timepoint, remaining()?)?;
+            shared_view::restate_view_batch(&mut query, rerun.timepoint, remaining()?)?;
             let result = view_batch(client, &query).await?;
             check_rerun(batch_snapshot_height(&result), rerun.parent_height)?;
             Ok((query, result))
@@ -121,14 +121,14 @@ async fn view_batch(
 
 fn snapshot_height(result: &ViewGatewayResult) -> Option<i64> {
     match result {
-        ViewGatewayResult::ViewGatewayOk { payload } => Some(*payload.height),
+        ViewGatewayResult::ViewGatewayOk { payload } => Some(payload.height.as_blocks()),
         _ => None,
     }
 }
 
 fn batch_snapshot_height(result: &ViewGatewayBatchResult) -> Option<i64> {
     match result {
-        ViewGatewayBatchResult::ViewGatewayBatchOk { payload } => Some(*payload.height),
+        ViewGatewayBatchResult::ViewGatewayBatchOk { payload } => Some(payload.height.as_blocks()),
         _ => None,
     }
 }

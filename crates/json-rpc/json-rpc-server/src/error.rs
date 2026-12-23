@@ -18,7 +18,7 @@ pub enum RpcServerError {
     /// The selected committed snapshot did not meet the freshness floor.
     /// The read service retries it for a short while when the floor is
     /// committed.
-    #[error("view height unavailable: requested {}, observed {}", *.0.requested, *.0.observed)]
+    #[error("view height unavailable: requested {}, observed {}", .0.requested.as_blocks(), .0.observed.as_blocks())]
     ViewHeightUnavailable(thruput_json_rpc_types::view::ViewHeightUnavailable),
     /// Transaction was malformed.
     #[error("invalid transaction: {0}")]
@@ -33,6 +33,10 @@ pub enum RpcServerError {
     /// Transaction was well-formed but rejected by the backend.
     #[error("transaction rejected: {0}")]
     TxRejected(String),
+
+    /// The scheduler confirmed that the sender has no native tokens.
+    #[error("transaction rejected: fund the sender with native tokens to pay for gas")]
+    TxUnfunded(thruput_json_rpc_types::responses::SchedulerError),
 
     /// Invalid method parameter value.
     #[error("invalid params: {0}")]
@@ -76,6 +80,11 @@ pub enum RpcServerError {
 }
 
 impl RpcServerError {
+    /// Whether the backend refused the transaction rather than failing to answer.
+    pub fn is_tx_rejection(&self) -> bool {
+        matches!(self, Self::TxRejected(_) | Self::TxUnfunded(_))
+    }
+
     /// Preserve a decoder failure without changing the legacy wire error.
     pub fn invalid_data(
         reason: thruput_json_rpc_types::error::native::BackendDataInvalidReason,
@@ -93,7 +102,7 @@ impl RpcServerError {
             Self::LocalFundingUnresolved { .. } => codes::LOCAL_FUNDING_UNRESOLVED,
             Self::ViewHeightUnavailable(_) => codes::VIEW_HEIGHT_UNAVAILABLE,
             Self::TxInvalid(_) | Self::TxInvalidDetailed(_) => codes::TX_INVALID,
-            Self::TxRejected(_) => codes::TX_REJECTED,
+            Self::TxRejected(_) | Self::TxUnfunded(_) => codes::TX_REJECTED,
             Self::InvalidParam(_) => codes::INVALID_PARAMS,
             Self::BackendUnavailable(_)
             | Self::BackendDataInvalid { .. }
