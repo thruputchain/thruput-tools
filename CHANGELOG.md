@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Protocol 0.85.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.85.0. Run the gateway with a
+matching hogd build (`hogp/be906baf61f221c`).
+
+The CLI defaults to hog-devnode 0.1.38-rc.5. A saved rc.4 selection causes a
+protocol mismatch at startup. Run `thruput toolchain use 0.1.38-rc.5` to
+replace an older selection. Update or remove any binary override, which
+takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.5. Use the same SDK version
+in existing projects that share XDR types with the new client or testkit.
+
+If you import view types through `thruput_client::xdr::view` or
+`thruput_testkit::xdr::view`, add `thruput-trace = "=0.85.0"` and import
+them from `thruput_trace::view`. When constructing a `TransactionViewResult`
+without a trace, set `trace: None`. Public JSON-RPC responses are unchanged.
+
 ## 0.50.0-rc.2
 
 New `counter-app` projects pin `@thruputchain/client` 0.33.0 and

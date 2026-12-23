@@ -25,19 +25,23 @@ fn value() -> ConsensusValue {
     }
 }
 
+fn found(value: ConsensusValue) -> BlockLookupResult {
+    BlockLookupResult::BlockFound {
+        block: thruput_indexer::IndexedBlock {
+            value,
+            transaction_count: 7,
+        },
+    }
+}
+
 #[test]
 fn canonical_metadata_retains_all_committed_fields() {
     let mut value = value();
     value.upgrades = xdr_common::VecM(vec![xdr_common::BytesM(vec![0x12, 0xab])]);
     let expected = block::BlockInfo::try_from(value.clone()).unwrap();
-    let response = block_lookup(
-        BlockHeight::from_blocks(99),
-        BlockLookupResult::BlockFound {
-            value: value.clone(),
-        },
-    )
-    .unwrap()
-    .unwrap();
+    let response = block_lookup(BlockHeight::from_blocks(99), found(value.clone()))
+        .unwrap()
+        .unwrap();
     assert_eq!(response.block_hash, expected.block_hash);
     assert_eq!(response.network_hash, expected.network_hash);
     assert_eq!(response.config_hash, expected.config_hash);
@@ -92,10 +96,7 @@ fn only_authoritative_misses_are_null() {
     ));
     for height in [-1, 0, 98] {
         assert!(matches!(
-            block_lookup(
-                BlockHeight::from_blocks(height),
-                BlockLookupResult::BlockFound { value: value() }
-            ),
+            block_lookup(BlockHeight::from_blocks(height), found(value())),
             Err(RpcServerError::BackendDataInvalid {
                 reason: BackendDataInvalidReason::InconsistentResult,
                 ..
@@ -109,10 +110,7 @@ fn matched_genesis_metadata_is_invalid_even_when_the_height_agrees() {
     let mut value = value();
     value.proposal_header.block_height = BlockHeight::from_blocks(0);
     assert!(matches!(
-        block_lookup(
-            BlockHeight::from_blocks(0),
-            BlockLookupResult::BlockFound { value }
-        ),
+        block_lookup(BlockHeight::from_blocks(0), found(value)),
         Err(RpcServerError::BackendDataInvalid {
             reason: BackendDataInvalidReason::InconsistentResult,
             ..
@@ -134,10 +132,7 @@ fn unencodable_committed_metadata_is_an_encoding_error() {
     // An upgrade above the 128-byte XDR limit cannot be re-encoded for hashing.
     value.upgrades = xdr_common::VecM(vec![xdr_common::BytesM(vec![0; 129])]);
     assert!(matches!(
-        block_lookup(
-            BlockHeight::from_blocks(99),
-            BlockLookupResult::BlockFound { value }
-        ),
+        block_lookup(BlockHeight::from_blocks(99), found(value)),
         Err(RpcServerError::BackendDataInvalid {
             reason: BackendDataInvalidReason::InvalidEncoding,
             ..

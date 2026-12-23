@@ -12,7 +12,8 @@ pub fn block_lookup(
     result: BlockLookupResult,
 ) -> Result<out::BlockResult, RpcServerError> {
     match result {
-        BlockLookupResult::BlockFound { value } => {
+        BlockLookupResult::BlockFound { block } => {
+            let value = block.value;
             if height <= BlockHeight::from_blocks(0) || value.proposal_header.block_height != height
             {
                 return Err(invalid(
