@@ -1351,6 +1351,7 @@ impl NativeBlockPlane for Backend {
             prev_block_hash: hash.into(),
             proposal_txs_hash: hash.into(),
             upgrades: vec![],
+            transaction_count: 0,
         }))
     }
 }

@@ -497,6 +497,10 @@
           "storageHash": {
             "$ref": "#/components/schemas/Base58_SHA256Hash"
           },
+          "transactionCount": {
+            "$ref": "#/components/schemas/DecimalU64",
+            "description": "Number of transactions committed at this height."
+          },
           "txsHash": {
             "$ref": "#/components/schemas/Base58_SHA256Hash"
           },
@@ -522,7 +526,8 @@
           "outboundHash",
           "prevBlockHash",
           "proposalTxsHash",
-          "upgrades"
+          "upgrades",
+          "transactionCount"
         ],
         "type": "object"
       },

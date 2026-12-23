@@ -150,6 +150,7 @@ async fn exercise(
     require(receipt.gas_used > 0, "receipt omitted metering")?;
     check_transaction_reads(&native, &receipt).await?;
     check_block(&native, &receipt.block_height, &network).await?;
+    check_transaction_count(&native, receipt.block_height, 1).await?;
     let funded = known(
         native
             .get_balance(input::AddressQuery { address: recipient })
@@ -1320,5 +1321,52 @@ async fn check_block_continuations(
             query.cursor = page.next_cursor;
         }
     }
-    Ok(())
+    check_transaction_count(
+        native,
+        thruput_xdr::types::BlockHeight::from_blocks(block.height),
+        hashes.len(),
+    )
+    .await
+}
+
+/// `transactionCount` is the number of refs a complete exact-block walk
+/// returns, and that is the number of transactions committed at the height.
+async fn check_transaction_count(
+    native: &NativeClient<HttpClient>,
+    height: thruput_xdr::types::BlockHeight,
+    committed: usize,
+) -> TestResult {
+    let block = known(
+        native
+            .get_block_by_height(input::BlockQuery {
+                block_height: height,
+            })
+            .await?,
+    )?
+    .ok_or_else(|| std::io::Error::other("committed block is missing"))?;
+    let mut walked = 0;
+    let mut query = input::BlockPageRequest {
+        block_height: height,
+        start: Some(input::BlockStart {
+            order: IterationOrder::Ascending,
+        }),
+        cursor: None,
+        limit: Some(1),
+    };
+    loop {
+        let page = known(native.get_transactions_by_block(query.clone()).await?)?;
+        walked += page.transactions.len();
+        let Some(cursor) = page.next_cursor else {
+            break;
+        };
+        query.start = None;
+        query.cursor = Some(cursor);
+    }
+    require(
+        block.transaction_count == u64::try_from(walked)? && walked == committed,
+        &format!(
+            "transactionCount {} differs from the {walked} refs walked ({committed} committed) at {height:?}",
+            block.transaction_count
+        ),
+    )
 }

@@ -533,8 +533,15 @@ fn get_block_by_height_fields_reproduce_the_consensus_hash() {
     use thruput_json_rpc_types::responses;
 
     let info = BlockInfo::try_from(test_consensus_value()).unwrap();
-    let wire = serde_json::to_vec(&responses::BlockInfo::from(info)).unwrap();
+    let wire = serde_json::to_vec(&responses::BlockInfo::new(info, 3)).unwrap();
     let block: responses::BlockInfo = serde_json::from_slice(&wire).unwrap();
+    // The count comes from the indexer, not the consensus value, so the hash
+    // below is reproduced without it.
+    assert_eq!(block.transaction_count, 3);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&wire).unwrap()["transactionCount"],
+        "3"
+    );
     let value = ConsensusValue {
         protocol: block.protocol,
         ext: ExtensionPoint::_0,

@@ -181,7 +181,7 @@ fn result(name: &str) -> Value {
             "configHash": ADDRESS, "proposer": ADDRESS, "blockTimepoint": "0",
             "blockHeight": "812", "txsHash": ADDRESS, "storageHash": ADDRESS,
             "eventsHash": ADDRESS, "outboundHash": ADDRESS, "prevBlockHash": ADDRESS, "proposalTxsHash": ADDRESS,
-            "upgrades": []
+            "upgrades": [], "transactionCount": "0"
         }),
         "faucet_requestAirdrop" => {
             json!({"attemptStatus": "pending", "recipient": ADDRESS, "rawAmount": "1", "retryAfterSeconds": "1"})

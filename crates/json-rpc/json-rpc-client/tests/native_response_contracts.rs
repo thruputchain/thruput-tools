@@ -149,7 +149,7 @@ fn valid(method: &str) -> Value {
         "getBlockByHeight" => {
             json!({"blockHash": identifier(), "protocol": 1, "networkHash": identifier(), "configHash": identifier(),
             "proposer": identifier(), "blockTimepoint": "9007199254740993", "blockHeight": "42", "txsHash": identifier(),
-            "storageHash": identifier(), "eventsHash": identifier(), "outboundHash": identifier(), "prevBlockHash": identifier(), "proposalTxsHash": identifier(), "upgrades": ["0xab"]})
+            "storageHash": identifier(), "eventsHash": identifier(), "outboundHash": identifier(), "prevBlockHash": identifier(), "proposalTxsHash": identifier(), "upgrades": ["0xab"], "transactionCount": "9007199254740993"})
         }
         _ => panic!("unknown method {method}"),
     }
@@ -382,6 +382,7 @@ fn height_amount_and_integer_domains_are_lossless() {
         ("getTransactionReceipt", "/gasUsed"),
         ("simulateInvocation", "/gasUsed"),
         ("getBlockByHeight", "/blockTimepoint"),
+        ("getBlockByHeight", "/transactionCount"),
         ("getChainConfig", "/execution/storageCosts/balanceCost"),
     ] {
         let mut value = valid(method);

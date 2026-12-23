@@ -108,7 +108,7 @@ pub fn response(method: &str) -> Value {
             json!({"transactions": [{"transactionHash": address(), "blockHeight": "812"}], "nextCursor": null, "oldestIndexedBlockHeight": "0", "latestIndexedBlockHeight": "9007199254740993"})
         }
         "getBlockByHeight" => {
-            json!({"blockHash": address(), "protocol": 4, "networkHash": address(), "configHash": address(), "proposer": address(), "blockTimepoint": "1700000000000000000", "blockHeight": "812", "txsHash": address(), "storageHash": address(), "eventsHash": address(), "outboundHash": address(), "prevBlockHash": address(), "proposalTxsHash": address(), "upgrades": ["0x0102"]})
+            json!({"blockHash": address(), "protocol": 4, "networkHash": address(), "configHash": address(), "proposer": address(), "blockTimepoint": "1700000000000000000", "blockHeight": "812", "txsHash": address(), "storageHash": address(), "eventsHash": address(), "outboundHash": address(), "prevBlockHash": address(), "proposalTxsHash": address(), "upgrades": ["0x0102"], "transactionCount": "3"})
         }
         "faucet_requestAirdrop" => {
             json!({"attemptStatus": "pending", "recipient": address(), "rawAmount": "1", "transactionHash": address(), "retryAfterSeconds": "1"})
