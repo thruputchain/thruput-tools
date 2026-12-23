@@ -21,6 +21,12 @@ unchanged.
 
 Both additions are wire format 14.11.0.
 
+### TypeScript bindings
+
+`thruput codegen ts` exposes the standard Token, Nft and InterfaceDiscovery
+interfaces without the `Thruput` prefix when the short names are available.
+Method descriptors and entrypoint IDs still use the full wire names.
+
 ## 0.50.0-rc.3
 
 ### Protocol 0.85.0 and Rust SDK

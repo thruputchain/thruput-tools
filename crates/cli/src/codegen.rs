@@ -116,10 +116,61 @@ fn ts_id_path(id: &ContractSpecId) -> Result<TsIdPath, CliError> {
     Ok(path)
 }
 
-/// Where an interface's types and methods land in the generated TypeScript:
-/// its name, then its major, as in `ERC20.v0_1`. Name and major are what its
-/// entrypoints hash, so two interfaces never share them.
-fn ts_interface_path(iface: &ContractSpecInterface) -> Result<[String; 2], CliError> {
+/// Shorten standard interfaces only in TypeScript. Keep the wire name if
+/// the short name would shadow a contract's own interface or crate.
+fn public_interface_name<'a>(spec: &ContractSpec, name: &'a str) -> Result<&'a str, CliError> {
+    let Some(short) = name.strip_prefix("Thruput") else {
+        return Ok(name);
+    };
+    if !matches!(
+        short,
+        "Token"
+            | "TokenMetadata"
+            | "TokenMint"
+            | "TokenBurn"
+            | "TokenAllowanceExpiry"
+            | "TokenBalanceCleanup"
+            | "TokenAdmin"
+            | "TokenAuthorization"
+            | "TokenClawback"
+            | "TokenPausable"
+            | "TokenPermit"
+            | "Nft"
+            | "NftMetadata"
+            | "NftReceiver"
+            | "InterfaceDiscovery"
+    ) {
+        return Ok(name);
+    }
+    let has_union =
+        !spec.events.is_empty()
+            && spec.interfaces.iter().next().is_some_and(|iface| {
+                spec_string_text(&iface.name).is_ok_and(|first| first == name)
+            });
+    let conflicts =
+        |root: &str| root == short || (has_union && root.strip_suffix("Event") == Some(short));
+    for iface in spec.interfaces.iter() {
+        if conflicts(spec_string_text(&iface.name)?) {
+            return Ok(name);
+        }
+    }
+    for def in spec.type_defs.iter() {
+        if conflicts(spec_string_text(&type_def_id(def)?.crate_name)?) {
+            return Ok(name);
+        }
+    }
+    for event in spec.events.iter() {
+        if conflicts(spec_string_text(&event.name.crate_name)?) {
+            return Ok(name);
+        }
+    }
+    Ok(short)
+}
+
+fn ts_interface_path(
+    spec: &ContractSpec,
+    iface: &ContractSpecInterface,
+) -> Result<[String; 2], CliError> {
     let name = spec_string_text(&iface.name)?;
     let vers = spec_string_text(&iface.vers)?;
     if name.contains('$') {
@@ -128,7 +179,7 @@ fn ts_interface_path(iface: &ContractSpecInterface) -> Result<[String; 2], CliEr
              for the names it escapes. Rename it."
         )));
     }
-    let root = escape_ts_root(name);
+    let root = escape_ts_root(public_interface_name(spec, name)?);
     validate_ts_identifier(&root, &format!("interface \"{name}\""))?;
     let major = try_major_version_from_string(vers).ok_or_else(|| {
         CliError::TsBindingsFailed(format!(
@@ -683,7 +734,7 @@ struct InterfaceGroup<'a> {
 fn interface_groups(spec: &ContractSpec) -> Result<Vec<InterfaceGroup<'_>>, CliError> {
     let mut groups: Vec<InterfaceGroup> = Vec::new();
     for (index, iface) in spec.interfaces.iter().enumerate() {
-        let [root, major] = ts_interface_path(iface)?;
+        let [root, major] = ts_interface_path(spec, iface)?;
         let version = (major, index, iface);
         match groups.iter_mut().find(|group| group.root == root) {
             Some(group) => group.versions.push(version),
@@ -1623,7 +1674,8 @@ fn event_union_name(spec: &ContractSpec) -> Result<String, CliError> {
     let first_iface = spec.interfaces.iter().next().ok_or_else(|| {
         CliError::TsBindingsFailed("contract spec with events has no interfaces".into())
     })?;
-    Ok(format!("{}Event", spec_string_text(&first_iface.name)?))
+    let name = public_interface_name(spec, spec_string_text(&first_iface.name)?)?;
+    Ok(format!("{name}Event"))
 }
 
 /// Emit the per-contract event union and combined decoder.
@@ -1794,7 +1846,7 @@ fn validate_spec(spec: &ContractSpec, public_method_names: &[Vec<String>]) -> Re
     for (iface_index, iface) in spec.interfaces.iter().enumerate() {
         let iface_name = spec_string_text(&iface.name)?;
         let iface_vers = spec_string_text(&iface.vers)?;
-        let path = ts_interface_path(iface)?;
+        let path = ts_interface_path(spec, iface)?;
         if !interface_versions.keys().any(|[root, _]| *root == path[0]) {
             reserve_ts_value_name(
                 &mut top_level_values,
@@ -3833,6 +3885,61 @@ export type Result =
             type_defs: vec![].try_into().unwrap(),
             events: vec![].try_into().unwrap(),
         }
+    }
+
+    #[test]
+    fn standard_names_are_short_only_in_typescript() {
+        let spec = spec_with_interfaces(vec![
+            interface("ERC20", "0.1.0", "transfer"),
+            interface("ThruputToken", "0.1.0", "transfer"),
+            interface("ThruputTokenBalanceCleanup", "0.1.0", "delete_balance"),
+            interface("ThruputNft", "0.1.0", "owner_of"),
+            interface("ThruputInterfaceDiscovery", "0.1.0", "supports_interface"),
+            interface("ThruputCustom", "0.1.0", "get"),
+        ]);
+        let output = generate_ts_bindings(&spec, "mixed.spec.xdr").unwrap();
+        for expected in [
+            "entrypoint: __gh_entrypoints.ERC20.v0_1.transfer,",
+            "entrypoint: __gh_entrypoints.Token.v0_1.transfer,",
+            "interfaceName: \"ThruputToken\"",
+            "fromHex(\"63285b3523f9dc3f\")",
+            "fromHex(\"0d6f079f53749760\")",
+            "export const TokenBalanceCleanup =",
+            "export const Nft =",
+            "export const InterfaceDiscovery =",
+            "export const ThruputCustom =",
+        ] {
+            assert!(output.contains(expected), "missing {expected}:\n{output}");
+        }
+    }
+
+    #[test]
+    fn short_names_do_not_capture_interfaces_or_crates() {
+        let mut spec = spec_with_interfaces(vec![
+            interface("ThruputToken", "0.1.0", "transfer"),
+            interface("Token", "1.0.0", "transfer"),
+            interface("ThruputNft", "0.1.0", "owner_of"),
+        ]);
+        spec.type_defs
+            .0
+            .push(struct_at(spec_id_at("Nft", "", "Item")));
+        let output = generate_ts_bindings(&spec, "mixed.spec.xdr").unwrap();
+        assert!(output.contains("export const ThruputToken ="));
+        assert!(output.contains("export const Token ="));
+        assert!(output.contains("export const ThruputNft ="));
+    }
+
+    #[test]
+    fn event_union_uses_the_available_interface_name() {
+        let mut spec =
+            counter_spec_with_interface_name("ThruputToken", counter_spec_methods(), true);
+        let output = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
+        assert!(output.contains("export type TokenEvent ="));
+        spec.interfaces
+            .0
+            .push(interface("TokenEvent", "1.0.0", "get"));
+        let output = generate_ts_bindings(&spec, "token.spec.xdr").unwrap();
+        assert!(output.contains("export type ThruputTokenEvent ="));
     }
 
     #[test]
