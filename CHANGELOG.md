@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Protocol 0.85.0 and Rust SDK
+
+New contract projects pin Rust SDK 0.68.0-rc.5. The gateway, faucet and CLI
+use protocol 0.85.0. The managed hog-devnode 0.1.38-rc.4 uses an older
+protocol and needs an upgrade before you can run this CLI against it.
+
+If you import view types through `thruput_client::xdr::view` or
+`thruput_testkit::xdr::view`, add `thruput-trace = "=0.85.0"` and import
+them from `thruput_trace::view`. The public JSON-RPC responses are unchanged.
+
 ## 0.50.0-rc.2
 
 New `counter-app` projects pin `@thruputchain/client` 0.33.0 and

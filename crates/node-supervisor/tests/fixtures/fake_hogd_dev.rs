@@ -1131,7 +1131,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
     async fn schedulercoord_validate_block(
         &self,
         _onto: BlockID,
-        _proposal: Proposal,
+        _input: thruput_node_rpc::SchedulerValidationInput,
     ) -> Result<SchedulerValidationResult, ProgramError> {
         Err(ProgramError::msg("not implemented in fake hogd-dev"))
     }
@@ -1236,10 +1236,10 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
         Ok(DbSchedResult::DbSchedResultOK)
     }
 
-    async fn schedulercoord_commit_genesis_ceremony(
+    async fn schedulercoord_discard_block(
         &self,
-        _request: thruput_node_rpc::GenesisCeremonyRequest,
-    ) -> Result<thruput_node_rpc::GenesisCeremonyResult, ProgramError> {
+        _block_id: thruput_node_rpc::BlockID,
+    ) -> Result<(), ProgramError> {
         Err(ProgramError::msg("not implemented in fake hogd-dev"))
     }
 

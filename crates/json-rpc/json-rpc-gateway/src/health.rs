@@ -1502,6 +1502,7 @@ mod tests {
         SchedulerTransactionOutcomeBatch,
         sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
     };
+    use thruput_trace::view::TransactionViewQuery;
     use thruput_view::ViewGatewayIntroOutcome;
     use thruput_view::{
         ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayPayload,
@@ -1524,7 +1525,6 @@ mod tests {
             TxsHash,
         },
         validator::ValidatorID,
-        view::TransactionViewQuery,
     };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -2046,6 +2046,7 @@ mod tests {
         ) -> Result<ViewGatewayResult, ProgramError> {
             Ok(ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     gas_consumed: 0,
                     height: BlockHeight::from_blocks(42),
                     output: InvocationFrameOutput::Return {

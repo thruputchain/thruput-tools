@@ -7,13 +7,13 @@
 
 use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::view::ViewRequest;
+use thruput_trace::view::TransactionViewQuery;
 use thruput_xdr::{
     auth_claim::{AuthClaim, AuthClaim_source_address_claim},
     contract::ContractEntrypointID,
     invoke_flag::InvokeFlag,
     transaction::Invocation,
     types::TimePoint,
-    view::TransactionViewQuery,
 };
 use xdr_common::{BytesM, VecM};
 

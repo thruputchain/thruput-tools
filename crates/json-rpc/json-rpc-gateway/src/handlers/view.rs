@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 
 use thruput_hogd_backend::view as shared_view;
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError};
+use thruput_trace::view::TransactionViewQuery;
 use thruput_view::{ViewGatewayBatchOutcome, ViewGatewayBatchResult, ViewGatewayResult};
-use thruput_xdr::{types::TimePoint, view::TransactionViewQuery};
+use thruput_xdr::types::TimePoint;
 
 use crate::{config::HealthBackend, context::GatewayContext, metrics::GatewayMetrics};
 
@@ -232,7 +233,8 @@ mod tests {
                         .calls
                         .0
                         .iter()
-                        .map(|call| thruput_xdr::view::TransactionViewResult {
+                        .map(|call| thruput_trace::view::TransactionViewResult {
+                            trace: None,
                             output: InvocationFrameOutput::Return {
                                 return_buffer: BytesM(
                                     call.block_timepoint.as_unix_nanos().to_be_bytes().to_vec(),
@@ -278,7 +280,8 @@ mod tests {
                             .calls
                             .0
                             .into_iter()
-                            .map(|call| thruput_xdr::view::TransactionViewResult {
+                            .map(|call| thruput_trace::view::TransactionViewResult {
+                                trace: None,
                                 output: InvocationFrameOutput::Return {
                                     return_buffer: BytesM(call.invocation.calldata.0),
                                 },
@@ -317,6 +320,7 @@ mod tests {
 
             Ok(ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     gas_consumed: query.invocation.gas_limit,
                     height: BlockHeight::from_blocks(42),
                     output: InvocationFrameOutput::Return {
