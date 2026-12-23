@@ -70,6 +70,8 @@ macro_rules! response_object {
                 #[derive(Deserialize, JsonSchema)]
                 #[serde(rename_all = "camelCase")]
                 struct Fields { $($(#[$attr])* $field: $ty),* }
+                // An object without fields reads nothing from `fields`.
+                #[allow(unused_variables)]
                 let fields: Fields = crate::requests::fields::map_object(d)?;
                 Ok(Self { $($field: fields.$field),* })
             }
@@ -156,6 +158,7 @@ macro_rules! scalar_data {
 }
 scalar_data!(
     String,
+    bool,
     u32,
     i32,
     u64,
@@ -168,6 +171,11 @@ scalar_data!(
     crate::hex::Topic,
     crate::transaction::TxHash
 );
+impl<T> ResponseData for crate::decimal::Decimal<T> {
+    fn is_supported(&self) -> bool {
+        true
+    }
+}
 impl<T> ResponseData for crate::base58::Base58<T> {
     fn is_supported(&self) -> bool {
         true
@@ -191,6 +199,7 @@ mod funding;
 mod history;
 mod simulation;
 mod state;
+mod trace;
 mod transaction;
 pub use block_control::*;
 pub use discovery::*;
@@ -198,4 +207,5 @@ pub use funding::*;
 pub use history::*;
 pub use simulation::*;
 pub use state::*;
+pub use trace::*;
 pub use transaction::*;

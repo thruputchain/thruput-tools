@@ -2,12 +2,24 @@
 
 ## Unreleased
 
+### Simulation call trees on the local node
+
+On a local development node, `simulateInvocation` results and each
+`simulateInvocations` result include `trace`: every invocation frame in call
+order, with its system calls and their inputs and outputs, gas, storage
+writes, status and the frames it called. Production nodes never return a
+trace. A response's traces share a 4 MiB JSON budget, in input order; once a
+trace does not fit, it and any later ones are omitted, and only the node log
+says so.
+
 ### Block transaction count
 
 `getBlockByHeight` results include `transactionCount`, a decimal string: the
 number of transactions committed at that height, as the indexer reports it.
 It is not part of the consensus value, so `blockHash` verification is
-unchanged. Wire format 14.11.0.
+unchanged.
+
+Both additions are wire format 14.11.0.
 
 ## 0.50.0-rc.3
 

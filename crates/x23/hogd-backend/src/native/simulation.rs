@@ -128,7 +128,80 @@ fn events<const MAX: u32>(value: VecM<TxEmittedEvent, MAX>) -> Vec<out::EmittedE
         .collect()
 }
 
-/// Decode one invocation atomically.
+/// Largest JSON a response's traces may take together, in bytes. The public
+/// servers cap a whole JSON-RPC response at 10 MiB; this leaves room for the
+/// return data and events. A batch shares one budget across its calls.
+pub const MAX_TRACE_JSON_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Project a development node's trace and charge its JSON size to `budget`.
+/// A trace that does not fit what is left, or nests deeper than
+/// `MAX_TRACE_DEPTH`, is dropped with a warning and the budget closes. The
+/// warning is the only sign: the result looks like one from a node that never
+/// traces, and stays usable.
+fn trace(
+    value: &thruput_trace::InvocationFrameTrace,
+    budget: &mut u64,
+) -> Result<Option<out::SimulationTrace>, RpcServerError> {
+    if *budget == 0 {
+        // An earlier trace closed the budget; skip copying this one.
+        return Ok(None);
+    }
+    let trace = match out::SimulationTrace::try_from(value) {
+        Ok(trace) => trace,
+        Err(out::TraceProjectionError::TooDeep) => {
+            tracing::warn!(
+                limit = out::MAX_TRACE_DEPTH,
+                "simulation trace omitted: frames nest too deep"
+            );
+            *budget = 0;
+            return Ok(None);
+        }
+        Err(error) => return Err(invalid(Reason::UnsupportedValue, &error.to_string())),
+    };
+    let mut size = JsonSize {
+        written: 0,
+        limit: *budget,
+    };
+    // The counter fails the write once past the limit; these types otherwise
+    // serialize infallibly.
+    if serde_json::to_writer(&mut size, &trace).is_err() {
+        tracing::warn!(
+            bytes_at_least = size.written,
+            remaining = *budget,
+            limit = MAX_TRACE_JSON_BYTES,
+            frames = trace.frames.len(),
+            "simulation trace omitted: too large"
+        );
+        // Later traces in a batch are dropped too, so what is kept is always
+        // a prefix of the calls that sent one.
+        *budget = 0;
+        return Ok(None);
+    }
+    *budget -= size.written;
+    Ok(Some(trace))
+}
+
+/// Counts bytes written, failing once past `limit`.
+struct JsonSize {
+    written: u64,
+    limit: u64,
+}
+
+impl std::io::Write for JsonSize {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.written = self.written.saturating_add(buf.len() as u64);
+        if self.written > self.limit {
+            return Err(std::io::Error::other("trace exceeds its budget"));
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Decode one invocation atomically. A trace is kept only when the backend
+/// sent one, which only a local development node does.
 pub fn simulation(
     result: ViewGatewayResult,
     min_height: Option<BlockHeight>,
@@ -146,11 +219,19 @@ pub fn simulation(
                     },
                 ));
             }
+            let mut budget = MAX_TRACE_JSON_BYTES;
+            let trace = payload
+                .trace
+                .as_ref()
+                .map(|value| trace(value, &mut budget))
+                .transpose()?
+                .flatten();
             Ok(out::SimulationResult {
                 state_block_height: payload.height,
                 output,
                 events,
                 gas_used: payload.gas_consumed,
+                trace,
             })
         }
         ViewGatewayResult::ViewGatewayInvalidInput { error_code } => Err(
@@ -169,6 +250,7 @@ pub fn simulation(
 }
 
 /// Validate the whole shared-snapshot answer before returning any invocation.
+/// Each call keeps the trace a development node sent, within one budget.
 pub fn simulations(
     query: &ViewGatewayBatchQuery,
     result: ViewGatewayBatchResult,
@@ -193,6 +275,8 @@ pub fn simulations(
                     "batch success is below its requested snapshot floor",
                 ));
             }
+            // Traces are kept in input order until the shared budget runs out.
+            let mut budget = MAX_TRACE_JSON_BYTES;
             let results = payload
                 .results
                 .0
@@ -202,6 +286,12 @@ pub fn simulations(
                         output: output(value.output)?,
                         events: events(value.events),
                         gas_used: value.gas_consumed,
+                        trace: value
+                            .trace
+                            .as_ref()
+                            .map(|value| trace(value, &mut budget))
+                            .transpose()?
+                            .flatten(),
                     })
                 })
                 .collect::<Result<_, RpcServerError>>()?;

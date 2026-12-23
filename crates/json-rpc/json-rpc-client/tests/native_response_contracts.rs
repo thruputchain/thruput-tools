@@ -198,6 +198,68 @@ fn all_core_results_have_known_schemas_and_roundtrip_without_legacy_fields() {
 }
 
 #[test]
+fn a_development_node_trace_follows_the_published_schema() {
+    let key = format!("0x{}", "ab".repeat(32));
+    let syscall = |call: Value| json!({"gasRemainingAtStart": "90", "gasRemainingAtEnd": "80", "hostErrorCode": 0, "returnCode": 0, "call": call});
+    let frame = |parent: Value, depth: u32, syscalls: Value, status: Value| {
+        json!({
+            "parent": parent, "depth": depth, "address": identifier(), "entrypoint": "0x0102030405060708",
+            "calldata": "0x", "gasLimit": "100", "status": status, "syscalls": syscalls,
+            "storageWrites": [], "commitConflicts": [],
+        })
+    };
+    let root = frame(
+        Value::Null,
+        0,
+        json!([
+            syscall(json!({"syscall": "invoke", "inputs": {
+                "address": identifier(), "calldata": "0x", "ownedAuthTokenIds": "0x",
+                "entrypointId": "18446744073709551615", "gasLimit": "50", "flags": 0, "reserved": 0,
+            }, "outputs": {"childFrame": 1}})),
+            syscall(json!({"syscall": "u128MulDivRem", "inputs": {
+                "a": "340282366920938463463374607431768211455", "b": "1", "divisor": "1",
+            }, "outputs": null})),
+            syscall(json!({"syscall": "other", "number": 60000})),
+        ]),
+        json!({"result": "return", "returnData": "0x"}),
+    );
+    let mut child = frame(
+        json!(0),
+        1,
+        json!([]),
+        json!({"result": "abort", "abortData": "0x01"}),
+    );
+    child["storageWrites"] = json!([{
+        "address": identifier(), "key": {"kind": "contractData", "key": key}, "flags": 0,
+        "delta": {"kind": "nonnegativeIntSetAdd", "setValue": "-1", "addValue": "2"},
+    }]);
+    let mut traced = valid("simulateInvocation");
+    traced["trace"] = json!({"frames": [root, child]});
+    check("simulateInvocation", &traced, Some(true), true);
+    let (_, _, encode) = cases()
+        .into_iter()
+        .find(|row| row.0 == "simulateInvocation")
+        .unwrap();
+    assert_eq!(encode(traced.clone()), traced);
+
+    let mut batch = valid("simulateInvocations");
+    batch["results"][0]["trace"] = traced["trace"].clone();
+    batch["results"].as_array_mut().unwrap().push(invocation());
+    check("simulateInvocations", &batch, Some(true), true);
+
+    let mut wide = traced.clone();
+    wide["trace"]["frames"][0]["syscalls"][0]["hostErrorCode"] = json!(2_147_483_648_u64);
+    check("simulateInvocation", &wide, None, false);
+    let mut short = traced.clone();
+    short["trace"]["frames"][0]["entrypoint"] = json!("0x01");
+    check("simulateInvocation", &short, None, false);
+
+    let mut future = traced;
+    future["trace"]["frames"][0]["syscalls"][2]["call"] = json!({"syscall": "future"});
+    check("simulateInvocation", &future, Some(false), false);
+}
+
+#[test]
 fn scheduler_status_keeps_an_optional_independent_attempt_diagnostic() {
     let diagnostic = json!({"attemptBlockHeight":"6", "cause": {
         "kind":"dbConflict", "conflict": {
