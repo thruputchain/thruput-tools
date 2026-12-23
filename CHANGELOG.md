@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Block transaction count
+
+`getBlockByHeight` results include `transactionCount`, a decimal string: the
+number of transactions committed at that height, as the indexer reports it.
+It is not part of the consensus value, so `blockHash` verification is
+unchanged. Wire format 14.11.0.
+
 ## 0.50.0-rc.3
 
 ### Protocol 0.85.0 and Rust SDK

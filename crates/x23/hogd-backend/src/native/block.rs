@@ -13,7 +13,10 @@ pub fn block_lookup(
 ) -> Result<out::BlockResult, RpcServerError> {
     match result {
         BlockLookupResult::BlockFound { block } => {
-            let value = block.value;
+            let thruput_indexer::IndexedBlock {
+                value,
+                transaction_count,
+            } = block;
             if height <= BlockHeight::from_blocks(0) || value.proposal_header.block_height != height
             {
                 return Err(invalid(
@@ -33,7 +36,7 @@ pub fn block_lookup(
                 };
                 invalid(reason, "invalid committed block projection")
             })?;
-            Ok(Some(block.into()))
+            Ok(Some(out::BlockInfo::new(block, transaction_count)))
         }
         BlockLookupResult::Default { outcome }
             if outcome.discriminant() == BlockLookupOutcome::BlockNotFound.0 =>
