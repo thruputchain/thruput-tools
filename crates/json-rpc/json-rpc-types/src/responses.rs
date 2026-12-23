@@ -70,6 +70,8 @@ macro_rules! response_object {
                 #[derive(Deserialize, JsonSchema)]
                 #[serde(rename_all = "camelCase")]
                 struct Fields { $($(#[$attr])* $field: $ty),* }
+                // An object without fields reads nothing from `fields`.
+                #[allow(unused_variables)]
                 let fields: Fields = crate::requests::fields::map_object(d)?;
                 Ok(Self { $($field: fields.$field),* })
             }

@@ -134,15 +134,30 @@ fn events<const MAX: u32>(value: VecM<TxEmittedEvent, MAX>) -> Vec<out::EmittedE
 pub const MAX_TRACE_JSON_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Project a development node's trace and charge its JSON size to `budget`.
-/// A trace that does not fit what is left is dropped with a warning and the
-/// budget closes. The warning is the only sign: the result looks like one from
-/// a node that never traces, and stays usable.
+/// A trace that does not fit what is left, or nests deeper than
+/// `MAX_TRACE_DEPTH`, is dropped with a warning and the budget closes. The
+/// warning is the only sign: the result looks like one from a node that never
+/// traces, and stays usable.
 fn trace(
     value: &thruput_trace::InvocationFrameTrace,
     budget: &mut u64,
 ) -> Result<Option<out::SimulationTrace>, RpcServerError> {
-    let trace = out::SimulationTrace::try_from(value)
-        .map_err(|error| invalid(Reason::UnsupportedValue, &error.to_string()))?;
+    if *budget == 0 {
+        // An earlier trace closed the budget; skip copying this one.
+        return Ok(None);
+    }
+    let trace = match out::SimulationTrace::try_from(value) {
+        Ok(trace) => trace,
+        Err(out::TraceProjectionError::TooDeep) => {
+            tracing::warn!(
+                limit = out::MAX_TRACE_DEPTH,
+                "simulation trace omitted: frames nest too deep"
+            );
+            *budget = 0;
+            return Ok(None);
+        }
+        Err(error) => return Err(invalid(Reason::UnsupportedValue, &error.to_string())),
+    };
     let mut size = JsonSize {
         written: 0,
         limit: *budget,

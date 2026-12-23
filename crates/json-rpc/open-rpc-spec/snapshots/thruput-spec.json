@@ -560,6 +560,7 @@
         "properties": {
           "length": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -588,6 +589,8 @@
             "type": "string"
           },
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -642,28 +645,41 @@
           },
           "keyIndex": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "keyScheme": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "keyWeight": {
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
+            "anyOf": [
+              {
+                "format": "uint32",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
         "required": [
           "keyIndex",
-          "keyBytes"
+          "keyScheme",
+          "keyBytes",
+          "keyWeight"
         ],
         "type": "object"
       },
@@ -817,6 +833,7 @@
         "properties": {
           "tokenId": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -830,6 +847,7 @@
         "properties": {
           "authPayloadWrittenLen": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -842,11 +860,13 @@
           },
           "unwrappedTokenIdCount": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "unwrappedTokenIdStart": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -1392,11 +1412,13 @@
         "properties": {
           "authTokenCount": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "len": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -1411,6 +1433,7 @@
         "properties": {
           "authTokenCount": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -1517,11 +1540,13 @@
           },
           "returnedAuthTokenCount": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "returnedAuthTokenStart": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -1547,7 +1572,8 @@
       "GetTransactionStatisticsInputs": {
         "properties": {
           "statistic": {
-            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           }
         },
@@ -1785,6 +1811,7 @@
           },
           "flags": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -1797,6 +1824,7 @@
           },
           "reserved": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -1815,15 +1843,23 @@
       "InvokeOutputs": {
         "properties": {
           "childFrame": {
-            "description": "Index of the frame this call created, or null if none was traced.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
+            "anyOf": [
+              {
+                "format": "uint32",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Index of the frame this call created, or null if none was traced."
           }
         },
+        "required": [
+          "childFrame"
+        ],
         "type": "object"
       },
       "IterationOrder": {
@@ -1838,6 +1874,7 @@
         "properties": {
           "len": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -1854,6 +1891,8 @@
             "type": "string"
           },
           "topic0": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": [
               "string",
@@ -1861,6 +1900,8 @@
             ]
           },
           "topic1": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": [
               "string",
@@ -1868,6 +1909,8 @@
             ]
           },
           "topic2": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": [
               "string",
@@ -1905,6 +1948,7 @@
         "properties": {
           "tokenId": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -1936,6 +1980,8 @@
             "type": "boolean"
           },
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -1973,6 +2019,8 @@
             "$ref": "#/components/schemas/DecimalI128"
           },
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
@@ -1996,6 +2044,8 @@
       "OutboundQueueInsertInputs": {
         "properties": {
           "messageId": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -2097,6 +2147,8 @@
       "QueueEntryInputs": {
         "properties": {
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
@@ -2266,6 +2318,8 @@
       "RetrocausalQueueConsumeInputs": {
         "properties": {
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
@@ -2310,6 +2364,8 @@
       "Ristretto255MsmOutputs": {
         "properties": {
           "point": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -2474,11 +2530,13 @@
         "properties": {
           "dstIndex": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "srcIndex": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -2493,6 +2551,7 @@
         "properties": {
           "index": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -2533,6 +2592,7 @@
           },
           "index": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -2716,10 +2776,13 @@
         "properties": {
           "flags": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -2734,6 +2797,7 @@
         "properties": {
           "flags": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }
@@ -2873,6 +2937,8 @@
         "description": "A contract-data storage key.",
         "properties": {
           "key": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -2922,6 +2988,7 @@
           "flags": {
             "description": "Storage delta flag bits.",
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
@@ -4113,6 +4180,7 @@
             "properties": {
               "number": {
                 "format": "uint32",
+                "maximum": 4294967295,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -4144,22 +4212,29 @@
           },
           "hostErrorCode": {
             "description": "Host function error code. 0 means control returned to the contract;\nany other value ended the frame.",
-            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "returnCode": {
-            "description": "Code returned to the contract when `hostErrorCode` is 0, else null.",
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
+            "anyOf": [
+              {
+                "maximum": 2147483647,
+                "minimum": -2147483648,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Code returned to the contract when `hostErrorCode` is 0, else null."
           }
         },
         "required": [
           "gasRemainingAtStart",
           "gasRemainingAtEnd",
           "hostErrorCode",
+          "returnCode",
           "call"
         ],
         "type": "object"
@@ -4207,6 +4282,7 @@
             "properties": {
               "allowedKeys": {
                 "format": "uint32",
+                "maximum": 4294967295,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -4216,6 +4292,7 @@
               },
               "requiredWeight": {
                 "format": "uint32",
+                "maximum": 4294967295,
                 "minimum": 0,
                 "type": "integer"
               }
@@ -4287,11 +4364,14 @@
           "depth": {
             "description": "Number of calling frames above this one; 0 for the simulated invocation.",
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           },
           "entrypoint": {
             "description": "8-byte entrypoint identifier.",
+            "maxLength": 18,
+            "minLength": 18,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
@@ -4299,13 +4379,18 @@
             "$ref": "#/components/schemas/DecimalU64"
           },
           "parent": {
-            "description": "Index of the calling frame, or null for the simulated invocation.",
-            "format": "uint32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
+            "anyOf": [
+              {
+                "format": "uint32",
+                "maximum": 4294967295,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Index of the calling frame, or null for the simulated invocation."
           },
           "status": {
             "$ref": "#/components/schemas/InvocationOutput",
@@ -4327,6 +4412,7 @@
           }
         },
         "required": [
+          "parent",
           "depth",
           "address",
           "entrypoint",
@@ -4447,11 +4533,13 @@
               },
               "contractSize": {
                 "format": "uint32",
+                "maximum": 4294967295,
                 "minimum": 0,
                 "type": "integer"
               },
               "contractType": {
-                "format": "int32",
+                "maximum": 2147483647,
+                "minimum": -2147483648,
                 "type": "integer"
               },
               "kind": {
@@ -4517,6 +4605,8 @@
           {
             "properties": {
               "key": {
+                "maxLength": 66,
+                "minLength": 66,
                 "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
                 "type": "string"
               },
@@ -4959,14 +5049,20 @@
       "U256MulDivRemInputs": {
         "properties": {
           "a": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
           "b": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
           "divisor": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -4981,14 +5077,20 @@
       "U256MulDivRemOutputs": {
         "properties": {
           "quotientHi": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
           "quotientLo": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           },
           "remainder": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -5004,6 +5106,8 @@
         "description": "A 256-bit unsigned integer as 32 little-endian bytes.",
         "properties": {
           "value": {
+            "maxLength": 66,
+            "minLength": 66,
             "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
             "type": "string"
           }
@@ -5035,7 +5139,8 @@
             "type": "string"
           },
           "scheme": {
-            "format": "int32",
+            "maximum": 2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "signature": {
@@ -5090,6 +5195,7 @@
         "properties": {
           "requiredWeight": {
             "format": "uint32",
+            "maximum": 4294967295,
             "minimum": 0,
             "type": "integer"
           }

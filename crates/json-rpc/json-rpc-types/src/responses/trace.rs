@@ -19,7 +19,7 @@ use thruput_xdr::{
 use super::{
     ConflictCode, ConflictDiagnostic, Deserialize, Deserializer, InvocationOutput, JsonSchema,
     ResponseData, Serialize, UnknownVariant, Value,
-    fields::{height_schema, hex_schema, read_height, read_hex},
+    fields::{height_schema, hex_schema, i32_schema, read_height, read_hex, u32_schema},
 };
 use crate::{
     BlockHeight, ContractAddress, PublicKeyHash, SHA256Hash,
@@ -65,6 +65,65 @@ impl ResponseData for TraceHex {
     }
 }
 
+/// Exactly `N` bytes as a `0x`-prefixed lowercase hex string: entrypoints,
+/// storage keys, topics and other fixed-width values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FixedHex<const N: usize>(pub [u8; N]);
+
+impl<const N: usize> Serialize for FixedHex<N> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&HexDisplay(&self.0))
+    }
+}
+
+impl<'de, const N: usize> Deserialize<'de> for FixedHex<N> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let bytes = read_hex(deserializer)?;
+        <[u8; N]>::try_from(bytes.0)
+            .map(Self)
+            .map_err(|bytes| serde::de::Error::invalid_length(bytes.len(), &"a fixed byte width"))
+    }
+}
+
+impl<const N: usize> JsonSchema for FixedHex<N> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        format!("FixedHex{N}").into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let mut schema = hex_schema(generator);
+        let length = 2 + 2 * N;
+        schema.insert("minLength".into(), length.into());
+        schema.insert("maxLength".into(), length.into());
+        schema
+    }
+}
+
+impl<const N: usize> ResponseData for FixedHex<N> {
+    fn is_supported(&self) -> bool {
+        true
+    }
+}
+
+fn optional_u32_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"anyOf": [u32_schema(generator), {"type": "null"}]})
+}
+
+fn optional_i32_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({"anyOf": [i32_schema(generator), {"type": "null"}]})
+}
+
+/// Deepest frame nesting a trace may have, counted in invocations below the
+/// simulated one. Projection recurses once per level, as the XDR decoder
+/// before it already has, so this bounds stack use. A chain caps nesting with
+/// `kConfigParamMaxCrossInvokeDepth`, which the protocol leaves unbounded;
+/// hog-devnode states 16, and this allows four times that.
+pub const MAX_TRACE_DEPTH: u32 = 64;
+
 /// Why a backend trace cannot be projected.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -75,6 +134,9 @@ pub enum TraceProjectionError {
     /// The frame count does not fit a 32-bit index.
     #[error("trace has too many frames")]
     TooManyFrames,
+    /// Frames nest deeper than [`MAX_TRACE_DEPTH`].
+    #[error("trace frames nest deeper than {MAX_TRACE_DEPTH}")]
+    TooDeep,
 }
 
 response_object! {
@@ -92,12 +154,12 @@ response_object! {
 /// One contract invocation and everything it did.
 TraceFrame {
     /// Index of the calling frame, or null for the simulated invocation.
-    parent: Option<u32>,
+    #[schemars(schema_with = "optional_u32_schema")] parent: Option<u32>,
     /// Number of calling frames above this one; 0 for the simulated invocation.
-    depth: u32,
+    #[schemars(schema_with = "u32_schema")] depth: u32,
     address: ContractAddress,
     /// 8-byte entrypoint identifier.
-    entrypoint: TraceHex,
+    entrypoint: FixedHex<8>,
     calldata: TraceHex,
     gas_limit: Decimal<u64>,
     /// How the frame ended.
@@ -119,21 +181,16 @@ SyscallTrace {
     gas_remaining_at_end: Decimal<u64>,
     /// Host function error code. 0 means control returned to the contract;
     /// any other value ended the frame.
-    host_error_code: i32,
+    #[schemars(schema_with = "i32_schema")] host_error_code: i32,
     /// Code returned to the contract when `hostErrorCode` is 0, else null.
-    return_code: Option<i32>,
+    #[schemars(schema_with = "optional_i32_schema")] return_code: Option<i32>,
     call: SyscallCall,
 }
 }
 
+response_object! {
 /// A system call input or output without fields.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct NoFields {}
-
-impl ResponseData for NoFields {
-    fn is_supported(&self) -> bool {
-        true
-    }
+NoFields {}
 }
 
 macro_rules! trace_objects {
@@ -146,8 +203,8 @@ trace_objects! {
     Sha256Inputs { input: TraceHex }
     Sha256Outputs { hash: SHA256Hash }
     GetMsgSenderOutputs { sender: ContractAddress }
-    GetCalldataLenOutputs { len: u32, auth_token_count: u32 }
-    GetCalldataOutputs { calldata: TraceHex, auth_token_count: u32 }
+    GetCalldataLenOutputs { #[schemars(schema_with = "u32_schema")] len: u32, #[schemars(schema_with = "u32_schema")] auth_token_count: u32 }
+    GetCalldataOutputs { calldata: TraceHex, #[schemars(schema_with = "u32_schema")] auth_token_count: u32 }
     ConsoleLogInputs { buffer: TraceHex }
     /// The `invoke` request. The child frame records the invocation it made.
     InvokeInputs {
@@ -156,18 +213,18 @@ trace_objects! {
         owned_auth_token_ids: TraceHex,
         entrypoint_id: Decimal<u64>,
         gas_limit: Decimal<u64>,
-        flags: u32,
-        reserved: u32,
+        #[schemars(schema_with = "u32_schema")] flags: u32,
+        #[schemars(schema_with = "u32_schema")] reserved: u32,
     }
     InvokeOutputs {
         /// Index of the frame this call created, or null if none was traced.
-        child_frame: Option<u32>,
+        #[schemars(schema_with = "optional_u32_schema")] child_frame: Option<u32>,
     }
     ReturnInputs { buffer: TraceHex, revert_frame: bool }
     GetReturnedBufferOutputs {
         buffer: TraceHex,
-        returned_auth_token_start: u32,
-        returned_auth_token_count: u32,
+        #[schemars(schema_with = "u32_schema")] returned_auth_token_start: u32,
+        #[schemars(schema_with = "u32_schema")] returned_auth_token_count: u32,
     }
     GetDeployAddressInputs {
         caller_address: Option<ContractAddress>,
@@ -179,79 +236,79 @@ trace_objects! {
     DeployContractOutputs { deployed_address: ContractAddress }
     GetSourceTransactionHashOutputs { source_transaction_hash: SHA256Hash }
     VerifySignatureInputs {
-        scheme: i32,
+        #[schemars(schema_with = "i32_schema")] scheme: i32,
         signature: TraceHex,
         public_key: TraceHex,
         message: TraceHex,
     }
     /// A contract-data storage key.
-    StorageKeyInputs { key: TraceHex }
-    BytestringGetLenOutputs { length: u32 }
+    StorageKeyInputs { key: FixedHex<32> }
+    BytestringGetLenOutputs { #[schemars(schema_with = "u32_schema")] length: u32 }
     BytestringOutputs { bytestring: TraceHex }
-    BytestringSetInputs { key: TraceHex, bytestring: TraceHex }
-    NonnegativeIntGetInputs { key: TraceHex, force_load: bool }
+    BytestringSetInputs { key: FixedHex<32>, bytestring: TraceHex }
+    NonnegativeIntGetInputs { key: FixedHex<32>, force_load: bool }
     NonnegativeIntGetOutputs { current_set: Option<Decimal<i128>>, current_add: Decimal<i128> }
     NonnegativeIntSetAddInputs {
-        key: TraceHex,
+        key: FixedHex<32>,
         set_value: Option<Decimal<i128>>,
         add_value: Decimal<i128>,
     }
     AddressOutputs { address: ContractAddress }
-    QueueEntryInputs { key: TraceHex, queue_entry: TraceHex }
-    RetrocausalQueueConsumeInputs { key: TraceHex, peek: bool }
+    QueueEntryInputs { key: FixedHex<32>, queue_entry: TraceHex }
+    RetrocausalQueueConsumeInputs { key: FixedHex<32>, peek: bool }
     QueueEntryOutputs { queue_entry: TraceHex }
-    GetTransactionStatisticsInputs { statistic: i32 }
+    GetTransactionStatisticsInputs { #[schemars(schema_with = "i32_schema")] statistic: i32 }
     GetTransactionStatisticsOutputs { result: Decimal<u64> }
     #[expect(clippy::struct_field_names, reason = "the protocol's syscall argument names")]
     ChangePublicKeyRegistrationInputs {
-        key_index: u32,
-        key_scheme: Option<i32>,
+        #[schemars(schema_with = "u32_schema")] key_index: u32,
+        #[schemars(schema_with = "optional_i32_schema")] key_scheme: Option<i32>,
         key_bytes: TraceHex,
-        key_weight: Option<u32>,
+        #[schemars(schema_with = "optional_u32_schema")] key_weight: Option<u32>,
     }
     LogEventInputs {
-        topic0: Option<TraceHex>,
-        topic1: Option<TraceHex>,
-        topic2: Option<TraceHex>,
+        topic0: Option<FixedHex<32>>,
+        topic1: Option<FixedHex<32>>,
+        topic2: Option<FixedHex<32>>,
         data: TraceHex,
     }
     GetAuthClaimOutputs { auth_claim: TraceAuthClaim }
-    Sha256UpdateInputs { index: u32, buffer: TraceHex, reset: bool }
-    Sha256IndexInputs { index: u32 }
-    WriteAddressRequiredWeightInputs { required_weight: u32 }
+    Sha256UpdateInputs { #[schemars(schema_with = "u32_schema")] index: u32, buffer: TraceHex, reset: bool }
+    Sha256IndexInputs { #[schemars(schema_with = "u32_schema")] index: u32 }
+    WriteAddressRequiredWeightInputs { #[schemars(schema_with = "u32_schema")] required_weight: u32 }
     GetBlockHeightOutputs {
         #[serde(serialize_with = "crate::decimal::serialize", deserialize_with = "read_height")]
         #[schemars(schema_with = "height_schema")]
         result: BlockHeight,
     }
-    LengthOutputs { len: u32 }
+    LengthOutputs { #[schemars(schema_with = "u32_schema")] len: u32 }
     MintAuthTokenInputs {
         #[serde(serialize_with = "crate::decimal::serialize", deserialize_with = "read_height")]
         #[schemars(schema_with = "height_schema")]
         expiry_height: BlockHeight,
         serialized_auth_token: TraceHex,
     }
-    MintAuthTokenOutputs { token_id: u32 }
-    ConsumeAuthTokenInputs { token_id: u32 }
+    MintAuthTokenOutputs { #[schemars(schema_with = "u32_schema")] token_id: u32 }
+    ConsumeAuthTokenInputs { #[schemars(schema_with = "u32_schema")] token_id: u32 }
     ConsumeAuthTokenOutputs {
         payload: TraceHex,
         token_minter: ContractAddress,
-        auth_payload_written_len: u32,
-        unwrapped_token_id_start: u32,
-        unwrapped_token_id_count: u32,
+        #[schemars(schema_with = "u32_schema")] auth_payload_written_len: u32,
+        #[schemars(schema_with = "u32_schema")] unwrapped_token_id_start: u32,
+        #[schemars(schema_with = "u32_schema")] unwrapped_token_id_count: u32,
     }
-    Sha256CopyInputs { src_index: u32, dst_index: u32 }
+    Sha256CopyInputs { #[schemars(schema_with = "u32_schema")] src_index: u32, #[schemars(schema_with = "u32_schema")] dst_index: u32 }
     GetNetworkHashOutputs { network_hash: SHA256Hash }
     GetBlockTimepointOutputs { block_timepoint: Decimal<crate::TimePoint> }
-    StorageFlagsInputs { key: TraceHex, flags: u32 }
-    StorageFlagsOutputs { flags: u32 }
+    StorageFlagsInputs { key: FixedHex<32>, #[schemars(schema_with = "u32_schema")] flags: u32 }
+    StorageFlagsOutputs { #[schemars(schema_with = "u32_schema")] flags: u32 }
     Ristretto255MsmInputs { terms: TraceHex }
-    Ristretto255MsmOutputs { point: TraceHex }
+    Ristretto255MsmOutputs { point: FixedHex<32> }
     /// A 256-bit unsigned integer as 32 little-endian bytes.
-    U256SqrtInputs { value: TraceHex }
+    U256SqrtInputs { value: FixedHex<32> }
     U256SqrtOutputs { root: Decimal<u128> }
-    U256MulDivRemInputs { a: TraceHex, b: TraceHex, divisor: TraceHex }
-    U256MulDivRemOutputs { quotient_lo: TraceHex, quotient_hi: TraceHex, remainder: TraceHex }
+    U256MulDivRemInputs { a: FixedHex<32>, b: FixedHex<32>, divisor: FixedHex<32> }
+    U256MulDivRemOutputs { quotient_lo: FixedHex<32>, quotient_hi: FixedHex<32>, remainder: FixedHex<32> }
     U128MulDivRemInputs { a: Decimal<u128>, b: Decimal<u128>, divisor: Decimal<u128> }
     U128MulDivRemOutputs {
         quotient_lo: Decimal<u128>,
@@ -260,7 +317,7 @@ trace_objects! {
     }
     GetContractHashInputs { address: Option<ContractAddress> }
     GetContractHashOutputs { contract_hash: SHA256Hash }
-    OutboundQueueInsertInputs { message_id: TraceHex }
+    OutboundQueueInsertInputs { message_id: FixedHex<32> }
 }
 
 response_enum! {
@@ -315,7 +372,7 @@ SyscallCall, "syscall" {
     U128MulDivRem("u128MulDivRem", true) { inputs: U128MulDivRemInputs, outputs: Option<U128MulDivRemOutputs> },
     GetContractHash("getContractHash", true) { inputs: GetContractHashInputs, outputs: Option<GetContractHashOutputs> },
     OutboundQueueInsert("outboundQueueInsert", true) { inputs: OutboundQueueInsertInputs, outputs: Option<NoFields> },
-    Other("other", true) { number: u32 },
+    Other("other", true) { #[schemars(schema_with = "u32_schema")] number: u32 },
 }
 }
 
@@ -323,7 +380,7 @@ response_enum! {
 /// The authorization claim a contract read. `other` carries a claim kind this
 /// release cannot describe as XDR `AuthClaim` bytes.
 TraceAuthClaim, "kind" {
-    SourceAddress("sourceAddress", true) { allowed_keys: u32, required_weight: u32 },
+    SourceAddress("sourceAddress", true) { #[schemars(schema_with = "u32_schema")] allowed_keys: u32, #[schemars(schema_with = "u32_schema")] required_weight: u32 },
     PubkeySignature("pubkeySignature", true) {
         pubkey_hash: PublicKeyHash,
         account_nonce: Decimal<u64>,
@@ -338,7 +395,7 @@ StorageWrite {
     address: ContractAddress,
     key: TraceStorageKey,
     /// Storage delta flag bits.
-    flags: u32,
+    #[schemars(schema_with = "u32_schema")] flags: u32,
     delta: TraceStorageDelta,
 }
 }
@@ -347,7 +404,7 @@ response_enum! {
 /// The storage slot a write targets. `other` carries a key kind this release
 /// cannot describe as XDR `StorageKey` bytes.
 TraceStorageKey, "kind" {
-    ContractData("contractData", true) { key: TraceHex },
+    ContractData("contractData", true) { key: FixedHex<32> },
     FreeNativeTokenBalance("freeNativeTokenBalance", true) {},
     AuthData("authData", true) {},
     Metadata("metadata", true) {},
@@ -374,8 +431,8 @@ TraceStorageDelta, "kind" {
     AuthDataChange("authDataChange", true) { xdr: TraceHex },
     DeployContract("deployContract", true) {
         contract_hash: SHA256Hash,
-        contract_size: u32,
-        contract_type: i32,
+        #[schemars(schema_with = "u32_schema")] contract_size: u32,
+        #[schemars(schema_with = "i32_schema")] contract_type: i32,
     },
     ConsumeUniquifier("consumeUniquifier", true) {
         #[serde(serialize_with = "crate::decimal::serialize", deserialize_with = "read_height")]
@@ -404,13 +461,16 @@ fn push_frame(
     depth: u32,
     frames: &mut Vec<TraceFrame>,
 ) -> Result<u32, TraceProjectionError> {
+    if depth > MAX_TRACE_DEPTH {
+        return Err(TraceProjectionError::TooDeep);
+    }
     let index = u32::try_from(frames.len()).map_err(|_| TraceProjectionError::TooManyFrames)?;
     let invocation = &frame.invocation;
     frames.push(TraceFrame {
         parent,
         depth,
         address: Base58(invocation.invoked_address),
-        entrypoint: hex(invocation.entrypoint),
+        entrypoint: fixed(invocation.entrypoint),
         calldata: bytes(&invocation.calldata),
         gas_limit: Decimal(invocation.gas_limit),
         status: status(&frame.status)?,
@@ -495,8 +555,13 @@ fn syscall_trace(
     })
 }
 
-fn hex(value: impl AsRef<[u8]>) -> TraceHex {
-    TraceHex(value.as_ref().to_vec())
+fn fixed<const N: usize>(value: impl AsRef<[u8]>) -> FixedHex<N> {
+    FixedHex(
+        value
+            .as_ref()
+            .try_into()
+            .expect("bug: generated fixed-width XDR value has its declared width"),
+    )
 }
 
 fn bytes<const MAX: u32>(value: &xdr_common::BytesM<MAX>) -> TraceHex {
@@ -667,13 +732,13 @@ fn call(
         } => traced!(
             t,
             BytestringGetLen,
-            |i| StorageKeyInputs { key: hex(i.key) },
+            |i| StorageKeyInputs { key: fixed(i.key) },
             |o| BytestringGetLenOutputs { length: o.length }
         ),
         Body::kBytestringGet { bytestring_get: t } => traced!(
             t,
             BytestringGet,
-            |i| StorageKeyInputs { key: hex(i.key) },
+            |i| StorageKeyInputs { key: fixed(i.key) },
             |o| BytestringOutputs {
                 bytestring: bytes(&o.bytestring),
             }
@@ -682,7 +747,7 @@ fn call(
             t,
             BytestringSet,
             |i| BytestringSetInputs {
-                key: hex(i.key),
+                key: fixed(i.key),
                 bytestring: bytes(&i.bytestring),
             },
             |_o| NoFields {}
@@ -693,7 +758,7 @@ fn call(
             t,
             NonnegativeIntGet,
             |i| NonnegativeIntGetInputs {
-                key: hex(i.key),
+                key: fixed(i.key),
                 force_load: i.force_load,
             },
             |o| NonnegativeIntGetOutputs {
@@ -707,7 +772,7 @@ fn call(
             t,
             NonnegativeIntSetAdd,
             |i| NonnegativeIntSetAddInputs {
-                key: hex(i.key),
+                key: fixed(i.key),
                 set_value: i.set_value.as_ref().map(i128_value),
                 add_value: i128_value(&i.add_value),
             },
@@ -716,7 +781,7 @@ fn call(
         Body::kDeleteObject { delete_object: t } => traced!(
             t,
             DeleteObject,
-            |i| StorageKeyInputs { key: hex(i.key) },
+            |i| StorageKeyInputs { key: fixed(i.key) },
             |_o| NoFields {}
         ),
         Body::kGetCurrentAddress {
@@ -730,7 +795,7 @@ fn call(
             t,
             RetrocausalQueueInsert,
             |i| QueueEntryInputs {
-                key: hex(i.key),
+                key: fixed(i.key),
                 queue_entry: bytes(&i.queue_entry),
             },
             |_o| NoFields {}
@@ -741,7 +806,7 @@ fn call(
             t,
             RetrocausalQueueConsume,
             |i| RetrocausalQueueConsumeInputs {
-                key: hex(i.key),
+                key: fixed(i.key),
                 peek: i.peek,
             },
             |o| QueueEntryOutputs {
@@ -777,9 +842,9 @@ fn call(
             t,
             LogEvent,
             |i| LogEventInputs {
-                topic0: i.topic0.as_ref().map(hex),
-                topic1: i.topic1.as_ref().map(hex),
-                topic2: i.topic2.as_ref().map(hex),
+                topic0: i.topic0.as_ref().map(fixed),
+                topic1: i.topic1.as_ref().map(fixed),
+                topic2: i.topic2.as_ref().map(fixed),
                 data: bytes(&i.data),
             },
             |_o| NoFields {}
@@ -827,7 +892,7 @@ fn call(
         } => traced!(
             t,
             RetrocausalQueuePeekLen,
-            |i| StorageKeyInputs { key: hex(i.key) },
+            |i| StorageKeyInputs { key: fixed(i.key) },
             |o| LengthOutputs { len: o.len }
         ),
         Body::kMintAuthToken { mint_auth_token: t } => traced!(
@@ -886,7 +951,7 @@ fn call(
             t,
             SetStorageFlags,
             |i| StorageFlagsInputs {
-                key: hex(i.key),
+                key: fixed(i.key),
                 flags: i.flags,
             },
             |_o| NoFields {}
@@ -896,7 +961,7 @@ fn call(
         } => traced!(
             t,
             GetStorageFlags,
-            |i| StorageKeyInputs { key: hex(i.key) },
+            |i| StorageKeyInputs { key: fixed(i.key) },
             |o| StorageFlagsOutputs { flags: o.flags }
         ),
         Body::kClearStorageFlags {
@@ -904,7 +969,7 @@ fn call(
         } => traced!(
             t,
             ClearStorageFlags,
-            |i| StorageKeyInputs { key: hex(i.key) },
+            |i| StorageKeyInputs { key: fixed(i.key) },
             |_o| NoFields {}
         ),
         Body::kRistretto255Msm {
@@ -916,14 +981,14 @@ fn call(
                 terms: bytes(&i.terms),
             },
             |o| Ristretto255MsmOutputs {
-                point: hex(o.point)
+                point: fixed(o.point)
             }
         ),
         Body::kU256Sqrt { u256_sqrt: t } => traced!(
             t,
             U256Sqrt,
             |i| U256SqrtInputs {
-                value: hex(i.value)
+                value: fixed(i.value)
             },
             |o| U256SqrtOutputs {
                 root: u128_value(&o.root),
@@ -935,14 +1000,14 @@ fn call(
             t,
             U256MulDivRem,
             |i| U256MulDivRemInputs {
-                a: hex(i.a),
-                b: hex(i.b),
-                divisor: hex(i.divisor),
+                a: fixed(i.a),
+                b: fixed(i.b),
+                divisor: fixed(i.divisor),
             },
             |o| U256MulDivRemOutputs {
-                quotient_lo: hex(o.quotient_lo),
-                quotient_hi: hex(o.quotient_hi),
-                remainder: hex(o.remainder),
+                quotient_lo: fixed(o.quotient_lo),
+                quotient_hi: fixed(o.quotient_hi),
+                remainder: fixed(o.remainder),
             }
         ),
         Body::kU128MulDivRem {
@@ -979,7 +1044,7 @@ fn call(
             t,
             OutboundQueueInsert,
             |i| OutboundQueueInsertInputs {
-                message_id: hex(i.message_id),
+                message_id: fixed(i.message_id),
             },
             |_o| NoFields {}
         ),
@@ -1017,7 +1082,7 @@ fn storage_write(value: &FlaggedStorageDelta) -> StorageWrite {
 fn storage_key(value: &StorageKey) -> TraceStorageKey {
     match value {
         StorageKey::ContractData { contract_data_key } => TraceStorageKey::ContractData {
-            key: hex(contract_data_key),
+            key: fixed(contract_data_key),
         },
         StorageKey::FreeNativeTokenBalance => TraceStorageKey::FreeNativeTokenBalance {},
         StorageKey::AuthData => TraceStorageKey::AuthData {},

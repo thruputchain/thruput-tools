@@ -860,8 +860,8 @@ Committed tip identity, also used for configuration observation provenance.
 | --- | --- | --- | --- |
 | `keyBytes` | hex string | yes |  |
 | `keyIndex` | integer (uint32) | yes |  |
-| `keyScheme` | integer (int32) \| null | no |  |
-| `keyWeight` | integer (uint32) \| null | no |  |
+| `keyScheme` | integer \| null | yes |  |
+| `keyWeight` | integer (uint32) \| null | yes |  |
 
 ### `ConfigLimits`
 
@@ -1190,7 +1190,7 @@ Retained local funding submission or reconciliation evidence. Inspect its receip
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `statistic` | integer (int32) | yes |  |
+| `statistic` | integer | yes |  |
 
 ### `GetTransactionStatisticsOutputs`
 
@@ -1278,7 +1278,7 @@ The `invoke` request. The child frame records the invocation it made.
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `childFrame` | integer (uint32) \| null | no | Index of the frame this call created, or null if none was traced. |
+| `childFrame` | integer (uint32) \| null | yes | Index of the frame this call created, or null if none was traced. |
 
 ### `IterationOrder`
 
@@ -1708,8 +1708,8 @@ One system call with its gas and outcome.
 | `call` | [`SyscallCall`](#syscallcall) | yes |  |
 | `gasRemainingAtEnd` | [`DecimalU64`](#decimalu64) | yes |  |
 | `gasRemainingAtStart` | [`DecimalU64`](#decimalu64) | yes |  |
-| `hostErrorCode` | integer (int32) | yes | Host function error code. 0 means control returned to the contract; any other value ended the frame. |
-| `returnCode` | integer (int32) \| null | no | Code returned to the contract when `hostErrorCode` is 0, else null. |
+| `hostErrorCode` | integer | yes | Host function error code. 0 means control returned to the contract; any other value ended the frame. |
+| `returnCode` | integer \| null | yes | Code returned to the contract when `hostErrorCode` is 0, else null. |
 
 ### `TopicFilter`
 
@@ -1745,7 +1745,7 @@ One contract invocation and everything it did.
 | `depth` | integer (uint32) | yes | Number of calling frames above this one; 0 for the simulated invocation. |
 | `entrypoint` | hex string | yes | 8-byte entrypoint identifier. |
 | `gasLimit` | [`DecimalU64`](#decimalu64) | yes |  |
-| `parent` | integer (uint32) \| null | no | Index of the calling frame, or null for the simulated invocation. |
+| `parent` | integer (uint32) \| null | yes | Index of the calling frame, or null for the simulated invocation. |
 | `status` | [`InvocationOutput`](#invocationoutput) | yes | How the frame ended. |
 | `storageWrites` | [`StorageWrite`](#storagewrite)[] | yes | Storage writes the frame held when it ended. A frame that faults or aborts still reports them, but they are not applied to its caller. |
 | `syscalls` | [`SyscallTrace`](#syscalltrace)[] | yes | System calls in the order the frame made them. |
@@ -1762,7 +1762,7 @@ The change a storage write makes. `retrocausalQueue` and `authDataChange` carry 
 | `"delete"` | none |
 | `"retrocausalQueue"` | `xdr`: hex string |
 | `"authDataChange"` | `xdr`: hex string |
-| `"deployContract"` | `contractHash`: [`Base58_SHA256Hash`](#base58_sha256hash), `contractSize`: integer (uint32), `contractType`: integer (int32) |
+| `"deployContract"` | `contractHash`: [`Base58_SHA256Hash`](#base58_sha256hash), `contractSize`: integer (uint32), `contractType`: integer |
 | `"consumeUniquifier"` | `expiryHeight`: decimal string, `nonce`: [`DecimalU64`](#decimalu64) |
 | `"other"` | `xdr`: hex string |
 
@@ -1904,7 +1904,7 @@ A 256-bit unsigned integer as 32 little-endian bytes.
 | --- | --- | --- | --- |
 | `message` | hex string | yes |  |
 | `publicKey` | hex string | yes |  |
-| `scheme` | integer (int32) | yes |  |
+| `scheme` | integer | yes |  |
 | `signature` | hex string | yes |  |
 
 ### `VersionInfo`

@@ -432,3 +432,39 @@ fn a_batch_shares_one_trace_budget_in_input_order() {
         "the third trace does not fit what is left, and the budget closes"
     );
 }
+#[test]
+fn a_trace_nested_past_the_cap_is_dropped_and_the_result_kept() {
+    let mut deep = frame(vec![1]);
+    for _ in 0..=thruput_json_rpc_types::responses::MAX_TRACE_DEPTH {
+        let mut parent = frame(vec![1]);
+        parent.system_calls.0.push(thruput_trace::SyscallTrace {
+            gas_remaining_at_start: 10,
+            gas_remaining_at_end: 5,
+            body: thruput_trace::SyscallTraceBody::kInvoke {
+                invoke: thruput_trace::SyscallInvokeTrace {
+                    inputs: thruput_trace::SyscallInvokeInputs {
+                        address: thruput_xdr::types::ContractAddress::from([3; 32]),
+                        calldata: BytesM(vec![]),
+                        owned_auth_token_ids_list: BytesM(vec![]),
+                        inputs: thruput_xdr::invoke_args::CopyableInvokeInputs {
+                            entrypoint_id: 1,
+                            gas_limit: 5,
+                            flags: 0,
+                            reserved: 0,
+                        },
+                    },
+                    outputs: Some(thruput_trace::SyscallInvokeOutputs {
+                        child_trace: Some(deep),
+                    }),
+                },
+            },
+            status: thruput_trace::HostFunctionStatusXdr::NoneOrRecoverable {
+                syscall_return_code: thruput_xdr::syscall_error::SyscallErrorCode(0),
+            },
+        });
+        deep = parent;
+    }
+    let result = simulation(traced(deep), None).unwrap();
+    assert!(result.trace.is_none());
+    assert_eq!(result.gas_used, 50);
+}

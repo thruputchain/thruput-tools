@@ -247,6 +247,13 @@ fn a_development_node_trace_follows_the_published_schema() {
     batch["results"].as_array_mut().unwrap().push(invocation());
     check("simulateInvocations", &batch, Some(true), true);
 
+    let mut wide = traced.clone();
+    wide["trace"]["frames"][0]["syscalls"][0]["hostErrorCode"] = json!(2_147_483_648_u64);
+    check("simulateInvocation", &wide, None, false);
+    let mut short = traced.clone();
+    short["trace"]["frames"][0]["entrypoint"] = json!("0x01");
+    check("simulateInvocation", &short, None, false);
+
     let mut future = traced;
     future["trace"]["frames"][0]["syscalls"][2]["call"] = json!({"syscall": "future"});
     check("simulateInvocation", &future, Some(false), false);

@@ -1,6 +1,7 @@
 use serde_json::json;
 use thruput_json_rpc_types::responses::{
-    DecodedResponse, SimulationResult, SimulationTrace, SyscallCall,
+    DecodedResponse, MAX_TRACE_DEPTH, SimulationResult, SimulationTrace, SyscallCall,
+    TraceProjectionError,
 };
 use thruput_trace::{
     DbConflictCode, DbConflictDiagnostic, DbConflictResult, HostFunctionStatusXdr,
@@ -302,4 +303,52 @@ fn simulation_result_round_trips_with_and_without_trace() {
         Some(4)
     );
     assert_eq!(serde_json::to_value(&decoded).unwrap(), traced);
+}
+
+/// A chain of frames, each invoking the next, `depth` invocations deep.
+fn chain(depth: u32) -> InvocationFrameTrace {
+    let mut frame = leaf(1, InvocationFrameOutput::Fault);
+    for _ in 0..depth {
+        let mut parent = leaf(1, InvocationFrameOutput::Fault);
+        parent.system_calls.0.push(invoke(Some(frame)));
+        frame = parent;
+    }
+    frame
+}
+
+#[test]
+fn frames_nest_at_most_the_depth_cap() {
+    let deepest = SimulationTrace::try_from(&chain(MAX_TRACE_DEPTH)).expect("at the cap");
+    assert_eq!(
+        deepest.frames.last().map(|frame| frame.depth),
+        Some(MAX_TRACE_DEPTH)
+    );
+    assert_eq!(
+        SimulationTrace::try_from(&chain(MAX_TRACE_DEPTH + 1)).unwrap_err(),
+        TraceProjectionError::TooDeep,
+        "one level past the cap is refused, not recursed into"
+    );
+}
+
+#[test]
+fn readers_enforce_object_shapes_and_fixed_widths() {
+    let valid = serde_json::to_value(SimulationTrace::try_from(&nested()).unwrap()).unwrap();
+    let read = |value: &serde_json::Value| serde_json::from_value::<SimulationTrace>(value.clone());
+    assert!(read(&valid).is_ok());
+
+    let mut array_inputs = valid.clone();
+    array_inputs["frames"][0]["syscalls"][0]["call"]["inputs"] = json!([]);
+    assert!(read(&array_inputs).is_err(), "inputs must be an object");
+
+    let mut short = valid.clone();
+    short["frames"][0]["entrypoint"] = json!("0x01");
+    assert!(read(&short).is_err(), "entrypoint must hold eight bytes");
+
+    let mut short_key = valid.clone();
+    short_key["frames"][0]["storageWrites"][0]["key"]["key"] = json!("0xbb");
+    assert!(read(&short_key).is_err(), "storage keys must hold 32 bytes");
+
+    let mut wide = valid;
+    wide["frames"][0]["syscalls"][0]["hostErrorCode"] = json!(2_147_483_648_u64);
+    assert!(read(&wide).is_err(), "host error codes are 32-bit");
 }
