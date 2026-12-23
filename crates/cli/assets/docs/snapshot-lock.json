@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "sourceRevision": "2f1715e9f3c3effe1821328189bbce9f15de9211",
+  "sourceRevision": "d42aff41c942e17da2ee1eb938188626e370ece8",
   "sourceDirty": false,
   "agentGuideCliVersion": "0.19.0",
   "archive": "snapshot.tar.gz",
-  "archiveBytes": 6101440,
-  "sha256": "44bc35edf943cbbad324e8add87e8a3ce8cb3ddf360292ff894ba8203296ee7c",
-  "sourceArchiveSha256": "efd4805eb8616980c47c6eac1854aa1f91dd39468b0e251131c5d080456cc783"
+  "archiveBytes": 6064636,
+  "sha256": "9b9b5825ca0e791370efdb1ee4b01508f3122e53adf89a92d82d986d07aa2e7f",
+  "sourceArchiveSha256": "5e4e46c8f37a209f39c1379f484bbccd249088a4ab92ec9fa821ba52a3df0cbd"
 }
