@@ -1750,6 +1750,17 @@
           },
           "output": {
             "$ref": "#/components/schemas/InvocationOutput"
+          },
+          "trace": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimulationTrace"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Call tree of this invocation. Only a local development node returns\nit; it is absent otherwise."
           }
         },
         "required": [
@@ -5092,7 +5103,7 @@
   },
   "info": {
     "title": "Thruput JSON-RPC",
-    "version": "14.10.0"
+    "version": "14.11.0"
   },
   "methods": [
     {

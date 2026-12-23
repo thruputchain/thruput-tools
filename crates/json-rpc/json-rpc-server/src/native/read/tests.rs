@@ -206,6 +206,7 @@ impl NativeSimulationPlane for Backend {
                     output: out::InvocationOutput::Fault {},
                     events: vec![],
                     gas_used: 5,
+                    trace: None,
                 })
                 .collect(),
         })

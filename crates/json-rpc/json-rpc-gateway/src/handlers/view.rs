@@ -734,6 +734,7 @@ mod tests {
                 assert_eq!(result.results.len(), 2);
                 assert_eq!(result.state_block_height.as_blocks(), 42);
                 for (index, item) in result.results.iter().enumerate() {
+                    assert!(item.trace.is_none(), "a production node sends no trace");
                     assert_eq!(item.gas_used, 300 + 100 * u64::try_from(index).unwrap());
                     assert!(matches!(
                         &item.output,

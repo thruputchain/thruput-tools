@@ -368,3 +368,67 @@ fn a_trace_over_the_json_budget_is_dropped_and_the_result_kept() {
     let fits = simulation(traced(frame(vec![0; half - 1024])), None).unwrap();
     assert!(fits.trace.is_some());
 }
+fn query_for(count: usize) -> ViewGatewayBatchQuery {
+    let mut query = query();
+    query.calls.0 = vec![query.calls.0[0].clone(); count];
+    query
+}
+fn traced_batch(
+    traces: Vec<Option<thruput_trace::InvocationFrameTrace>>,
+) -> ViewGatewayBatchResult {
+    let ViewGatewayBatchResult::ViewGatewayBatchOk { mut payload } = batch(42, traces.len()) else {
+        unreachable!("batch is a success");
+    };
+    for (result, trace) in payload.results.0.iter_mut().zip(traces) {
+        result.trace = trace;
+    }
+    ViewGatewayBatchResult::ViewGatewayBatchOk { payload }
+}
+#[test]
+fn each_batch_result_keeps_the_trace_its_call_sent() {
+    let result = simulations(
+        &query_for(3),
+        traced_batch(vec![Some(frame(vec![1])), None, Some(frame(vec![3]))]),
+    )
+    .unwrap();
+    let calldata: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| {
+            item.trace
+                .as_ref()
+                .map(|trace| trace.frames[0].calldata.0.clone())
+        })
+        .collect();
+    assert_eq!(calldata, [Some(vec![1]), None, Some(vec![3])]);
+    let json = serde_json::to_value(&result).unwrap();
+    assert!(
+        json["results"][1].get("trace").is_none(),
+        "absent, not null"
+    );
+}
+#[test]
+fn a_batch_shares_one_trace_budget_in_input_order() {
+    // Each trace's hex calldata takes a little over a third of the budget.
+    let third = usize::try_from(super::MAX_TRACE_JSON_BYTES / 6).unwrap() + 1024;
+    let result = simulations(
+        &query_for(4),
+        traced_batch(vec![
+            Some(frame(vec![0; third])),
+            Some(frame(vec![0; third])),
+            Some(frame(vec![0; third])),
+            Some(frame(vec![7])),
+        ]),
+    )
+    .unwrap();
+    let kept: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| item.trace.is_some())
+        .collect();
+    assert_eq!(
+        kept,
+        [true, true, false, false],
+        "the third trace does not fit what is left, and the budget closes"
+    );
+}

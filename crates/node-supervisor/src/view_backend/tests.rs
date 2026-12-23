@@ -85,8 +85,10 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                         .calls
                         .0
                         .into_iter()
-                        .map(|call| thruput_trace::view::TransactionViewResult {
-                            trace: None,
+                        .enumerate()
+                        // A development node traces each call; trace the first only.
+                        .map(|(index, call)| thruput_trace::view::TransactionViewResult {
+                            trace: (index == 0).then(|| traced_call(&call.invocation)),
                             output: InvocationFrameOutput::Return {
                                 return_buffer: BytesM(call.invocation.calldata.0),
                             },
@@ -142,14 +144,17 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                     return_buffer: BytesM(return_buffer),
                 },
                 events: VecM(vec![]),
-                trace: (self.mode == FakeViewGatewayMode::Traced).then(|| traced_call(&query)),
+                trace: (self.mode == FakeViewGatewayMode::Traced)
+                    .then(|| traced_call(&query.invocation)),
             },
         })
     }
 }
 
 /// A trace in which the viewed contract invokes one child that aborts.
-fn traced_call(query: &TransactionViewQuery) -> thruput_trace::InvocationFrameTrace {
+fn traced_call(
+    invocation: &thruput_xdr::transaction::Invocation,
+) -> thruput_trace::InvocationFrameTrace {
     use thruput_trace::{
         DbConflictResult, HostFunctionStatusXdr, InvocationFrameTrace, SyscallInvokeInputs,
         SyscallInvokeOutputs, SyscallInvokeTrace, SyscallTrace, SyscallTraceBody,
@@ -163,7 +168,7 @@ fn traced_call(query: &TransactionViewQuery) -> thruput_trace::InvocationFrameTr
     };
     let child = thruput_xdr::transaction::Invocation {
         invoked_address: thruput_xdr::types::ContractAddress::from([9; 32]),
-        ..query.invocation.clone()
+        ..invocation.clone()
     };
     let invoke = SyscallTrace {
         gas_remaining_at_start: 90,
@@ -197,7 +202,7 @@ fn traced_call(query: &TransactionViewQuery) -> thruput_trace::InvocationFrameTr
         },
     };
     frame(
-        query.invocation.clone(),
+        invocation.clone(),
         vec![invoke],
         InvocationFrameOutput::Return {
             return_buffer: BytesM(vec![1, 2, 3]),
@@ -566,6 +571,12 @@ async fn native_local_batch_preserves_order_and_freshness_evidence() {
             let result = result.unwrap();
             assert_eq!(result.results.len(), 2);
             assert_eq!(result.state_block_height.as_blocks(), 42);
+            let traced: Vec<_> = result
+                .results
+                .iter()
+                .map(|item| item.trace.as_ref().map(|trace| trace.frames.len()))
+                .collect();
+            assert_eq!(traced, [Some(2), None], "each call keeps its own trace");
             for (index, item) in result.results.iter().enumerate() {
                 assert_eq!(item.gas_used, 300 + 100 * u64::try_from(index).unwrap());
                 assert!(

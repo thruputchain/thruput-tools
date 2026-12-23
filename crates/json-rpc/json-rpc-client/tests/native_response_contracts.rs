@@ -242,6 +242,11 @@ fn a_development_node_trace_follows_the_published_schema() {
         .unwrap();
     assert_eq!(encode(traced.clone()), traced);
 
+    let mut batch = valid("simulateInvocations");
+    batch["results"][0]["trace"] = traced["trace"].clone();
+    batch["results"].as_array_mut().unwrap().push(invocation());
+    check("simulateInvocations", &batch, Some(true), true);
+
     let mut future = traced;
     future["trace"]["frames"][0]["syscalls"][2]["call"] = json!({"syscall": "future"});
     check("simulateInvocation", &future, Some(false), false);

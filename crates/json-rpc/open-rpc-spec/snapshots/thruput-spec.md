@@ -2,7 +2,7 @@
 
 <!-- Generated from thruput-spec.json by tests/spec_snapshot.rs. Do not edit. -->
 
-Wire format `14.10.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
+Wire format `14.11.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
 
 This file lists all native methods. A server serves only the methods that its backends support; `getVersionInfo` lists them. For exact schemas, see [thruput-spec.json](thruput-spec.json).
 
@@ -1258,6 +1258,7 @@ One invocation's outcome within a shared-snapshot batch.
 | `events` | [`EmittedEvent`](#emittedevent)[] | yes |  |
 | `gasUsed` | [`DecimalU64`](#decimalu64) | yes |  |
 | `output` | [`InvocationOutput`](#invocationoutput) | yes |  |
+| `trace` | [`SimulationTrace`](#simulationtrace) \| null | no | Call tree of this invocation. Only a local development node returns it; it is absent otherwise. |
 
 ### `InvokeInputs`
 
