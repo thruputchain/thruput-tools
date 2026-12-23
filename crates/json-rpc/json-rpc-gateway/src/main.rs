@@ -732,6 +732,8 @@ mod tests {
             }
             for method in [
                 "getTransactionReceipt",
+                "getTransactionInput",
+                "getTransaction",
                 "getTransactionStatus",
                 "getBlockByHeight",
                 "getEvents",

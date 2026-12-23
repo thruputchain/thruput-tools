@@ -1,7 +1,10 @@
 //! Native transaction observations, decoded before legacy projections lose data.
 
-use thruput_indexer::indexer::{TxInfoOutcome, TxInfoResult};
-use thruput_json_rpc_server::native::transaction::NativeReadError;
+use thruput_indexer::{
+    TxInfo,
+    indexer::{TxInfoOutcome, TxInfoResult},
+};
+use thruput_json_rpc_server::native::transaction::{NativeReadError, NativeTransactionRead};
 use thruput_json_rpc_types::{
     BlockHeight,
     error::native::{BackendDataInvalidReason as Reason, ReceiptObservation},
@@ -184,6 +187,22 @@ pub fn receipt_lookup(
             indexed_status(tx_hash, other)?;
             Ok(None)
         }
+    }
+}
+
+/// Project one indexer record into both halves. Each half is exactly what
+/// [`receipt_lookup`] and [`input_lookup`] return for the same record.
+pub fn transaction_lookup(tx_hash: TxHash, result: TxInfoResult) -> NativeTransactionRead {
+    match result {
+        TxInfoResult::TxInfoFound { info } => NativeTransactionRead {
+            input: input::found_input(tx_hash, &info),
+            receipt: receipt(tx_hash, info.height, info.events).map(Some),
+        },
+        // Records without a body are small; each lookup owns its own copy.
+        other => NativeTransactionRead {
+            input: input_lookup(tx_hash, other.clone()),
+            receipt: receipt_lookup(tx_hash, other),
+        },
     }
 }
 
