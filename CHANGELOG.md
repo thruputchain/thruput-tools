@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.50.0-rc.3
 
 ### Protocol 0.85.0 and Rust SDK
 
@@ -18,7 +18,16 @@ in existing projects that share XDR types with the new client or testkit.
 If you import view types through `thruput_client::xdr::view` or
 `thruput_testkit::xdr::view`, add `thruput-trace = "=0.85.0"` and import
 them from `thruput_trace::view`. When constructing a `TransactionViewResult`
-without a trace, set `trace: None`. Public JSON-RPC responses are unchanged.
+without a trace, set `trace: None`. Existing JSON-RPC response shapes
+are unchanged.
+
+### Combined transaction read
+
+Wire format 14.10.0 adds `getTransaction`. It returns
+`{ "receipt": TransactionReceipt | null, "input": TransactionInputResult }`
+for one `transactionHash` in a single indexer lookup. Each field matches
+the result of `getTransactionReceipt` or `getTransactionInput`, respectively.
+If either result fails validation, the whole call fails.
 
 ## 0.50.0-rc.2
 
@@ -30,14 +39,6 @@ These versions support the contract specs and block headers used by the
 The Cargo lockfile replaces yanked versions of `serde` and `pin-project-lite`.
 
 ## 0.50.0-rc.1
-
-### Combined transaction read
-
-`getTransaction` returns `{ "receipt": TransactionReceipt | null, "input":
-TransactionInputResult }` for one `transactionHash` from a single indexer lookup,
-so a client that needs both halves makes one call instead of two. Each half means
-what `getTransactionReceipt` and `getTransactionInput` return; if either half
-fails its checks, the call fails. Wire format 14.10.0.
 
 ### Never-funded senders
 
