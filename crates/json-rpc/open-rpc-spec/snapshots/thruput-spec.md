@@ -1648,7 +1648,7 @@ One storage write held by a frame.
 
 ### `SyscallCall`
 
-A system call's inputs and, when it completed, its outputs. `outputs` is null when the call did not complete, for example when it ran out of gas. `other` is a system call this release cannot describe; only its number is kept.
+A system call's inputs and the outputs the executor recorded. `outputs` is null when it recorded none: a call that did not complete, and often one without outputs, such as `logEvent`. Read completion from the status codes. `other` is a system call this release cannot describe; only its number is kept.
 
 | `syscall` | Other fields |
 | --- | --- |

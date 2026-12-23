@@ -243,7 +243,7 @@ fn trace_json_uses_api_encodings() {
             },
             "outputs": null,
         }),
-        "an incomplete call has null outputs"
+        "no recorded outputs serialize as null"
     );
     assert_eq!(
         root["syscalls"][4],

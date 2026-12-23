@@ -4128,7 +4128,7 @@
             "type": "object"
           }
         ],
-        "description": "A system call's inputs and, when it completed, its outputs. `outputs` is\nnull when the call did not complete, for example when it ran out of gas.\n`other` is a system call this release cannot describe; only its number is\nkept."
+        "description": "A system call's inputs and the outputs the executor recorded. `outputs` is\nnull when it recorded none: a call that did not complete, and often one\nwithout outputs, such as `logEvent`. Read completion from the status codes.\n`other` is a system call this release cannot describe; only its number is\nkept."
       },
       "SyscallTrace": {
         "description": "One system call with its gas and outcome.",
