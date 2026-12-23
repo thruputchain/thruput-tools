@@ -1,4 +1,5 @@
 use std::{
+    convert::Infallible,
     ops::Deref,
     sync::{
         Arc,
@@ -9,7 +10,7 @@ use std::{
 
 use rpc_driver::{CanceledCallPolicy, ConnectionConfig, RpcSender};
 use thruput_db_gateway::DbGateway_DbGateway1_Client;
-use thruput_hogd_backend::{IntroOutcome, intro};
+use thruput_hogd_backend::{IntroOutcome, intro, negotiate::NegotiateError};
 use thruput_indexer::IndexerBlockExplorer_IndexerBlockExplorer1_Client;
 use thruput_json_rpc_types::protocol_token::{protocol_from_text, protocol_text};
 use thruput_node_rpc::sched_gateway::{
@@ -491,12 +492,27 @@ pub(crate) async fn connect_optional_scheduler(
         );
     }
     match intro_result {
-        Ok(outcome) if intro::sched_gateway(outcome).accepted() => Ok(Some(client)),
+        Ok(outcome) if intro::sched_gateway(outcome).accepted() => {
+            tracing::info!(
+                addr = address,
+                service = "SchedGateway",
+                version = GATEWAY_PROGRAM_VERSION,
+                "scheduler gateway connected"
+            );
+            Ok(Some(client))
+        }
         Ok(outcome) => Err(ConnectError::StartupRejected {
             service: "scheduler_gateway",
             addr: address.to_string(),
             reason: intro_rejection_reason(intro::sched_gateway(outcome), &protocol_version),
         }),
+        Err(rpc_driver::RpcError::InvalidVersion { low, high }) => Err(version_mismatch_rejection(
+            "scheduler_gateway",
+            "SchedGateway",
+            address,
+            low,
+            high,
+        )),
         Err(source) => {
             tracing::warn!(
                 addr = address,
@@ -506,6 +522,29 @@ pub(crate) async fn connect_optional_scheduler(
             );
             Ok(None)
         }
+    }
+}
+
+/// The ONC-RPC program version of the gateway clients this crate is built with.
+const GATEWAY_PROGRAM_VERSION: u32 = 1;
+
+fn version_mismatch_rejection(
+    service: &'static str,
+    program_label: &'static str,
+    address: &str,
+    low: u32,
+    high: u32,
+) -> ConnectError {
+    ConnectError::StartupRejected {
+        service,
+        addr: address.to_string(),
+        reason: NegotiateError::<Infallible>::NoSharedVersion {
+            service: program_label,
+            tried: vec![GATEWAY_PROGRAM_VERSION],
+            server_low: low,
+            server_high: high,
+        }
+        .to_string(),
     }
 }
 
@@ -704,12 +743,27 @@ where
     };
 
     match intro_outcome {
-        Ok(outcome) if outcome.accepted() => Ok(Some(client)),
+        Ok(outcome) if outcome.accepted() => {
+            tracing::info!(
+                addr = address,
+                service = names.service,
+                version = GATEWAY_PROGRAM_VERSION,
+                "backend connected"
+            );
+            Ok(Some(client))
+        }
         Ok(outcome) => Err(ConnectError::StartupRejected {
             service: names.service,
             addr: address.to_string(),
             reason: intro_rejection_reason(outcome, &protocol_version),
         }),
+        Err(rpc_driver::RpcError::InvalidVersion { low, high }) => Err(version_mismatch_rejection(
+            names.service,
+            names.service,
+            address,
+            low,
+            high,
+        )),
         Err(source) => {
             tracing::warn!(
                 addr = address,
@@ -1134,6 +1188,43 @@ mod tests {
         (addr, handle)
     }
 
+    /// Serves a handler under another version of its program, so a client
+    /// built for version 1 is answered with `PROG_MISMATCH`.
+    struct ServedAsVersion {
+        handler: Box<dyn rpc_driver::RpcHandler>,
+        version: u32,
+    }
+
+    #[async_trait::async_trait]
+    impl rpc_driver::RpcHandler for ServedAsVersion {
+        async fn dispatch(&self, proc: u32, data: &[u8]) -> Result<Vec<u8>, rpc_driver::RpcError> {
+            self.handler.dispatch(proc, data).await
+        }
+
+        fn prog_vers(&self) -> rpc_driver::ProgVers {
+            rpc_driver::ProgVers::new(self.handler.prog_vers().prog(), self.version)
+        }
+    }
+
+    async fn start_server_at_version(
+        handler: Box<dyn rpc_driver::RpcHandler>,
+        version: u32,
+    ) -> (
+        std::net::SocketAddr,
+        tokio::task::JoinHandle<Result<(), std::io::Error>>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bug: test server should bind");
+        let addr = listener
+            .local_addr()
+            .expect("bug: test server should have local addr");
+        let mut services = ServiceMap::new();
+        services.add_service(Box::new(ServedAsVersion { handler, version }));
+        let handle = RpcServer::new(listener, services).start().await;
+        (addr, handle)
+    }
+
     async fn start_test_indexer(
         mode: IntroMode,
     ) -> (
@@ -1330,6 +1421,65 @@ mod tests {
             }
             other => panic!("expected StartupRejected, got {other:?}"),
         }
+    }
+
+    fn assert_rejected_for_version(err: ConnectError, program: &str) {
+        match err {
+            ConnectError::StartupRejected { reason, .. } => {
+                assert_eq!(
+                    reason,
+                    format!(
+                        "{program} shares no RPC program version with hogd \
+                         (gateway tried [1], hogd serves 2..=2)"
+                    )
+                );
+            }
+            other => panic!("expected StartupRejected, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduler_gateway_serving_another_version_fails_startup() {
+        let handler = SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestSchedulerGateway {
+            mode: IntroMode::Reject,
+        }));
+        let (addr, _server) = start_server_at_version(Box::new(handler), 2).await;
+
+        let Err(err) = connect_optional_scheduler(
+            X23MultiplexConnections::default(),
+            &addr.to_string(),
+            PROTOCOL_VERSION,
+            None,
+        )
+        .await
+        else {
+            panic!("a scheduler gateway serving only version 2 should fail startup");
+        };
+
+        assert_rejected_for_version(err, "SchedGateway");
+    }
+
+    #[tokio::test]
+    async fn indexer_serving_another_version_fails_startup() {
+        let handler =
+            IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(TestIndexer {
+                mode: IntroMode::Reject,
+            }));
+        let (addr, _server) = start_server_at_version(Box::new(handler), 2).await;
+
+        let Err(err) = connect_optional_indexer(
+            X23MultiplexConnections::default(),
+            Some(&addr.to_string()),
+            None,
+            Duration::from_secs(1),
+            None,
+        )
+        .await
+        else {
+            panic!("an indexer serving only version 2 should fail startup");
+        };
+
+        assert_rejected_for_version(err, "indexer");
     }
 
     #[tokio::test]
