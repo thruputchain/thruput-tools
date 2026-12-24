@@ -579,7 +579,14 @@ pub fn build_rv32_project(
         if let Some(ref finalized) = finalized {
             print.phase("Generating TypeScript bindings...");
             let ts_path = rv32.with_extension("ts");
-            let ts = crate::codegen::generate_ts_bindings(&finalized.spec, source_name)?;
+            let ts = crate::codegen::generate_ts_bindings_with_warnings(
+                &finalized.spec,
+                source_name,
+                &mut warnings,
+            )?;
+            for warning in &warnings {
+                print.warn(&warning.message);
+            }
             fs::write(&ts_path, ts.as_bytes())?;
             print.status(format_args!("Wrote {}", ts_path.display()));
             Some(ts_path)
