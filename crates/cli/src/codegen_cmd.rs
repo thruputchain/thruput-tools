@@ -1,8 +1,9 @@
 use std::path::Path;
 
 use serde_json::json;
+use thruput_contract_spec::ContractSpec;
 
-use crate::codegen::generate_ts_bindings;
+use crate::codegen::generate_ts_bindings_with_warnings;
 use crate::config::ProfileOverrides;
 use crate::contract_spec::load_contract_spec_from_file;
 use crate::result::CommandResult;
@@ -18,12 +19,18 @@ pub fn run(
     let spec = load_contract_spec_from_file(source)?.ok_or_else(|| {
         CliError::CodegenFailed(format!("no contract spec found in {}", source.display()))
     })?;
-    let source_name = source
+    let display_name = source
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("unknown");
-    let ts = generate_ts_bindings(&spec, source_name)?;
-    write_bindings(&ts, &json!(source), output, cmd, print)
+    write_bindings(
+        &spec,
+        display_name,
+        &source.to_string_lossy(),
+        output,
+        cmd,
+        print,
+    )
 }
 
 /// Generate bindings from a verified embedded spec at an onchain address.
@@ -45,17 +52,22 @@ pub fn run_onchain(
         ))
     })?;
     let source = read.address.to_string();
-    let ts = generate_ts_bindings(&spec, &source)?;
-    write_bindings(&ts, &json!(source), output, cmd, print)
+    write_bindings(&spec, &source, &source, output, cmd, print)
 }
 
 fn write_bindings(
-    ts: &str,
-    source: &serde_json::Value,
+    spec: &ContractSpec,
+    display_name: &str,
+    source: &str,
     output: Option<&Path>,
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
+    let mut warnings = Vec::new();
+    let ts = generate_ts_bindings_with_warnings(spec, display_name, &mut warnings)?;
+    for warning in &warnings {
+        print.warn(&warning.message);
+    }
     if let Some(output_path) = output {
         std::fs::write(output_path, ts.as_bytes())?;
         print.group(
@@ -66,16 +78,18 @@ fn write_bindings(
                 print.detail("output", output_path.display());
             },
         );
-        print.json(&CommandResult::new(
+        print.json(&CommandResult::with_warnings(
             cmd,
+            warnings,
             json!({
                 "source": source,
-                "output": output_path,
+                "output": output_path.to_string_lossy(),
             }),
         ))?;
     } else if print.is_json() {
-        print.json(&CommandResult::new(
+        print.json(&CommandResult::with_warnings(
             cmd,
+            warnings,
             json!({
                 "source": source,
                 "typescript": ts,

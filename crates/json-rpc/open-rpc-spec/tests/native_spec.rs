@@ -106,7 +106,10 @@ fn request(name: &str) -> Value {
         | "getServerLimits"
         | "dev_getPendingTransactionCount" => json!({}),
         "sendTransaction" => json!({"signedTransaction": "0x0102"}),
-        "getTransactionStatus" | "getTransactionReceipt" | "getTransactionInput" => {
+        "getTransactionStatus"
+        | "getTransactionReceipt"
+        | "getTransactionInput"
+        | "getTransaction" => {
             json!({"transactionHash": ADDRESS})
         }
         "simulateInvocation" => invocation(),
@@ -178,7 +181,7 @@ fn result(name: &str) -> Value {
             "configHash": ADDRESS, "proposer": ADDRESS, "blockTimepoint": "0",
             "blockHeight": "812", "txsHash": ADDRESS, "storageHash": ADDRESS,
             "eventsHash": ADDRESS, "outboundHash": ADDRESS, "prevBlockHash": ADDRESS, "proposalTxsHash": ADDRESS,
-            "upgrades": []
+            "upgrades": [], "transactionCount": "0"
         }),
         "faucet_requestAirdrop" => {
             json!({"attemptStatus": "pending", "recipient": ADDRESS, "rawAmount": "1", "retryAfterSeconds": "1"})
@@ -208,6 +211,7 @@ fn result(name: &str) -> Value {
             json!({"address": ADDRESS, "context": "nested", "stateBlockHeight": "42", "selection": null})
         }
         "getTransactionInput" => json!({"status": "unavailable"}),
+        "getTransaction" => json!({"receipt": receipt(), "input": {"status": "unavailable"}}),
         _ => panic!("missing result fixture: {name}"),
     }
 }
@@ -220,7 +224,7 @@ fn receipt() -> Value {
 fn native_contract_is_the_canonical_serving_artifact() {
     assert_eq!(native::build_spec(), build_spec());
     assert_eq!(build_spec()["info"]["version"], WIRE_FORMAT_VERSION);
-    assert_eq!(WIRE_FORMAT_VERSION, "14.9.0");
+    assert_eq!(WIRE_FORMAT_VERSION, "14.11.0");
 }
 
 #[test]
@@ -231,7 +235,7 @@ fn complete_method_map_has_strict_named_params_required_first_and_error_parity()
         .iter()
         .map(|m| m["name"].as_str().unwrap())
         .collect();
-    assert_eq!(methods.len(), 30);
+    assert_eq!(methods.len(), 31);
     assert_eq!(names, METHOD_NAMES.iter().copied().collect());
     assert_eq!(names, errors::METHODS.iter().copied().collect());
     for method in methods {

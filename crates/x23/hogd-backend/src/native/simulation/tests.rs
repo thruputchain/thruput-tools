@@ -1,6 +1,6 @@
 use super::*;
+use thruput_trace::view::TransactionViewResult;
 use thruput_view::{ViewGatewayBatchPayload, ViewGatewayHeightUnavailable, ViewGatewayPayload};
-use thruput_xdr::view::TransactionViewResult;
 use xdr_common::BytesM;
 fn request() -> input::SimulateInvocationRequest {
     input::SimulateInvocationRequest {
@@ -57,6 +57,7 @@ fn event() -> TxEmittedEvent {
 fn single(height: i64) -> ViewGatewayResult {
     ViewGatewayResult::ViewGatewayOk {
         payload: ViewGatewayPayload {
+            trace: None,
             height: BlockHeight::from_blocks(height),
             gas_consumed: 50,
             output: output_value(),
@@ -70,6 +71,7 @@ fn batch(height: i64, count: usize) -> ViewGatewayBatchResult {
             height: BlockHeight::from_blocks(height),
             results: VecM(vec![
                 TransactionViewResult {
+                    trace: None,
                     gas_consumed: 50,
                     output: output_value(),
                     events: VecM(vec![event()]),
@@ -215,6 +217,7 @@ fn unknown_outcomes_are_invalid_data_and_execution_failures_are_results() {
         let response = simulation(
             ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     height: BlockHeight::from_blocks(42),
                     gas_consumed: 50,
                     output,
@@ -320,4 +323,148 @@ fn pregenesis_snapshots_are_unavailable_not_corrupt() {
         ),
         Err(RpcServerError::BackendUnavailable(_))
     ));
+}
+fn frame(calldata: Vec<u8>) -> thruput_trace::InvocationFrameTrace {
+    thruput_trace::InvocationFrameTrace {
+        invocation: thruput_xdr::transaction::Invocation {
+            invoked_address: thruput_xdr::types::ContractAddress::from([3; 32]),
+            entrypoint: thruput_xdr::contract::ContractEntrypointID::from([2; 8]),
+            gas_limit: 100,
+            calldata: BytesM(calldata),
+        },
+        system_calls: VecM(vec![]),
+        storage_writes: VecM(vec![]),
+        status: output_value(),
+        commit_conflict: thruput_trace::DbConflictResult::kDbDiagnosticNone,
+    }
+}
+fn traced(trace: thruput_trace::InvocationFrameTrace) -> ViewGatewayResult {
+    let ViewGatewayResult::ViewGatewayOk { mut payload } = single(42) else {
+        unreachable!("single is a success");
+    };
+    payload.trace = Some(trace);
+    ViewGatewayResult::ViewGatewayOk { payload }
+}
+#[test]
+fn a_trace_is_returned_only_when_the_backend_sends_one() {
+    let untraced = simulation(single(42), None).unwrap();
+    assert!(untraced.trace.is_none());
+    let json = serde_json::to_value(&untraced).unwrap();
+    assert!(json.get("trace").is_none(), "absent, not null: {json}");
+
+    let result = simulation(traced(frame(vec![1, 2])), None).unwrap();
+    let trace = result.trace.expect("the backend trace is kept");
+    assert_eq!(trace.frames.len(), 1);
+    assert_eq!(trace.frames[0].calldata.0, [1, 2]);
+    assert_eq!(result.gas_used, 50, "the rest of the result is unchanged");
+}
+#[test]
+fn a_trace_over_the_json_budget_is_dropped_and_the_result_kept() {
+    let half = usize::try_from(super::MAX_TRACE_JSON_BYTES / 2).unwrap();
+    let result = simulation(traced(frame(vec![0; half])), None).unwrap();
+    assert!(result.trace.is_none());
+    assert_eq!(result.events.len(), 2);
+
+    let fits = simulation(traced(frame(vec![0; half - 1024])), None).unwrap();
+    assert!(fits.trace.is_some());
+}
+fn query_for(count: usize) -> ViewGatewayBatchQuery {
+    let mut query = query();
+    query.calls.0 = vec![query.calls.0[0].clone(); count];
+    query
+}
+fn traced_batch(
+    traces: Vec<Option<thruput_trace::InvocationFrameTrace>>,
+) -> ViewGatewayBatchResult {
+    let ViewGatewayBatchResult::ViewGatewayBatchOk { mut payload } = batch(42, traces.len()) else {
+        unreachable!("batch is a success");
+    };
+    for (result, trace) in payload.results.0.iter_mut().zip(traces) {
+        result.trace = trace;
+    }
+    ViewGatewayBatchResult::ViewGatewayBatchOk { payload }
+}
+#[test]
+fn each_batch_result_keeps_the_trace_its_call_sent() {
+    let result = simulations(
+        &query_for(3),
+        traced_batch(vec![Some(frame(vec![1])), None, Some(frame(vec![3]))]),
+    )
+    .unwrap();
+    let calldata: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| {
+            item.trace
+                .as_ref()
+                .map(|trace| trace.frames[0].calldata.0.clone())
+        })
+        .collect();
+    assert_eq!(calldata, [Some(vec![1]), None, Some(vec![3])]);
+    let json = serde_json::to_value(&result).unwrap();
+    assert!(
+        json["results"][1].get("trace").is_none(),
+        "absent, not null"
+    );
+}
+#[test]
+fn a_batch_shares_one_trace_budget_in_input_order() {
+    // Each trace's hex calldata takes a little over a third of the budget.
+    let third = usize::try_from(super::MAX_TRACE_JSON_BYTES / 6).unwrap() + 1024;
+    let result = simulations(
+        &query_for(4),
+        traced_batch(vec![
+            Some(frame(vec![0; third])),
+            Some(frame(vec![0; third])),
+            Some(frame(vec![0; third])),
+            Some(frame(vec![7])),
+        ]),
+    )
+    .unwrap();
+    let kept: Vec<_> = result
+        .results
+        .iter()
+        .map(|item| item.trace.is_some())
+        .collect();
+    assert_eq!(
+        kept,
+        [true, true, false, false],
+        "the third trace does not fit what is left, and the budget closes"
+    );
+}
+#[test]
+fn a_trace_nested_past_the_cap_is_dropped_and_the_result_kept() {
+    let mut deep = frame(vec![1]);
+    for _ in 0..=thruput_json_rpc_types::responses::MAX_TRACE_DEPTH {
+        let mut parent = frame(vec![1]);
+        parent.system_calls.0.push(thruput_trace::SyscallTrace {
+            gas_remaining_at_start: 10,
+            gas_remaining_at_end: 5,
+            body: thruput_trace::SyscallTraceBody::kInvoke {
+                invoke: thruput_trace::SyscallInvokeTrace {
+                    inputs: thruput_trace::SyscallInvokeInputs {
+                        address: thruput_xdr::types::ContractAddress::from([3; 32]),
+                        calldata: BytesM(vec![]),
+                        owned_auth_token_ids_list: BytesM(vec![]),
+                        inputs: thruput_xdr::invoke_args::CopyableInvokeInputs {
+                            entrypoint_id: 1,
+                            gas_limit: 5,
+                            flags: 0,
+                            reserved: 0,
+                        },
+                    },
+                    outputs: Some(thruput_trace::SyscallInvokeOutputs {
+                        child_trace: Some(deep),
+                    }),
+                },
+            },
+            status: thruput_trace::HostFunctionStatusXdr::NoneOrRecoverable {
+                syscall_return_code: thruput_xdr::syscall_error::SyscallErrorCode(0),
+            },
+        });
+        deep = parent;
+    }
+    let result = simulation(traced(deep), None).unwrap();
+    assert!(result.trace.is_none());
+    assert_eq!(result.gas_used, 50);
 }

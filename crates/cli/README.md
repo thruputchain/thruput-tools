@@ -850,6 +850,11 @@ Without `--output`, bindings go to stdout. With `--json`, the result contains
 `source` and either `typescript` or the output path. For an onchain source,
 `source` is the resolved base58 address. Output files are replaced if they exist.
 
+Standard interfaces such as `ThruputToken` use short TypeScript names such as
+`Token`. If a short name or its event union conflicts with another declaration,
+the generator warns and keeps the full name for all versions of that interface.
+Check imports after regenerating: `Token` can then refer to a custom interface.
+
 ### `thruput storage`
 
 Read one latest committed raw storage item via `getStorage`.
@@ -905,6 +910,11 @@ thruput toolchain which                   # print the installed executable path
 thruput toolchain clean <exact-version>   # remove its cached bundle
 thruput --offline node                    # use local binaries/cache only
 ```
+
+This CLI defaults to hog-devnode 0.1.38-rc.5. If you previously selected
+rc.4, run `thruput toolchain use 0.1.38-rc.5` before starting the node.
+The CLI preserves your selection across upgrades, and rc.4 uses an older
+protocol that prevents startup.
 
 Each CLI embeds a reviewed catalog and one exact default. Only catalog-listed
 versions can be installed or selected; upgrading the CLI supplies new catalog
@@ -1118,9 +1128,7 @@ chain's initial blocks, the next block still takes the wall clock. Clearing the 
 continues from the tip's time, not from today.
 
 A contract view runs at the time the next block would get, so it sees a time
-change at once. This needs hog-devnode 0.1.36 or later; the managed default is
-0.1.38-rc.4. hog-devnode 0.1.35 runs views at the later of the wall clock and the
-tip's time, and earlier runtimes at the wall clock. For example, move 30 days ahead with an empty block:
+change at once. For example, move 30 days ahead with an empty block:
 
 ```bash
 curl -s http://127.0.0.1:9545 -H 'content-type: application/json' \

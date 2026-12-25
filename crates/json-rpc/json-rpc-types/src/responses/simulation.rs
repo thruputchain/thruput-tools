@@ -1,6 +1,6 @@
 use super::{
-    Deserialize, Deserializer, EmittedEvent, JsonSchema, ResponseData, Serialize, UnknownVariant,
-    Value,
+    Deserialize, Deserializer, EmittedEvent, JsonSchema, ResponseData, Serialize, SimulationTrace,
+    UnknownVariant, Value,
     fields::{height_schema, hex_schema, read_height, read_hex},
 };
 use crate::{BlockHeight, hex::HexBytes};
@@ -30,6 +30,10 @@ InvocationResult {
     #[serde(with = "crate::decimal")]
     #[schemars(with = "crate::decimal::Decimal<u64>")]
     gas_used: u64,
+    /// Call tree of this invocation. Only a local development node returns
+    /// it; it is absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trace: Option<SimulationTrace>,
 }
 }
 
@@ -45,6 +49,10 @@ SimulationResult {
     #[serde(with = "crate::decimal")]
     #[schemars(with = "crate::decimal::Decimal<u64>")]
     gas_used: u64,
+    /// Call tree of the execution. Only a local development node returns it;
+    /// it is absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trace: Option<SimulationTrace>,
 }
 }
 

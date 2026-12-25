@@ -42,25 +42,29 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
         match height.as_blocks() {
             1 | 2 => {
                 let hash = SHA256Hash::from([7; 32]);
-                Ok(BlockLookupResult::BlockFound {
-                    value: ConsensusValue {
-                        protocol: 1.into(),
+                let value = ConsensusValue {
+                    protocol: 1.into(),
+                    ext: ExtensionPoint::_0,
+                    prev_hash: hash.into(),
+                    proposal_txs_hash: hash.into(),
+                    upgrades: VecM(vec![]),
+                    proposal_header: ProposalHeader {
                         ext: ExtensionPoint::_0,
-                        prev_hash: hash.into(),
-                        proposal_txs_hash: hash.into(),
-                        upgrades: VecM(vec![]),
-                        proposal_header: ProposalHeader {
-                            ext: ExtensionPoint::_0,
-                            network_hash: hash.into(),
-                            config_hash: hash.into(),
-                            proposer: [2; 32].into(),
-                            block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(123),
-                            block_height: BlockHeight::from_blocks(1),
-                            txs_hash: hash.into(),
-                            storage_hash: hash.into(),
-                            events_hash: hash.into(),
-                            outbound_hash: hash.into(),
-                        },
+                        network_hash: hash.into(),
+                        config_hash: hash.into(),
+                        proposer: [2; 32].into(),
+                        block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(123),
+                        block_height: BlockHeight::from_blocks(1),
+                        txs_hash: hash.into(),
+                        storage_hash: hash.into(),
+                        events_hash: hash.into(),
+                        outbound_hash: hash.into(),
+                    },
+                };
+                Ok(BlockLookupResult::BlockFound {
+                    block: thruput_indexer::IndexedBlock {
+                        value,
+                        transaction_count: 1,
                     },
                 })
             }

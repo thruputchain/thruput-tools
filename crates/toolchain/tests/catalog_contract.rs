@@ -7,7 +7,7 @@ const PUBLIC_BASE_URL: &str =
 fn embedded_catalog_pins_the_published_default_matrix() {
     let catalog = Catalog::embedded().expect("bug: embedded catalog should validate");
 
-    let version = "0.1.38-rc.4";
+    let version = "0.1.38-rc.5";
     assert_eq!(catalog.default_version(), version);
     assert_eq!(
         catalog.resolve_version(None).expect("bug: default exists"),
@@ -17,18 +17,18 @@ fn embedded_catalog_pins_the_published_default_matrix() {
     let expected = [
         (
             HostTarget::LinuxX86_64,
-            "dd581e9f2823358dbd1ad2f7d0eada5cb352691c536fb041d2da859592f7911c",
-            12_982_636,
+            "9ace91ca17fc9c3242f3eac093b5d98efe9c685c750f81e9bc820698aa512a97",
+            13_301_653,
         ),
         (
             HostTarget::LinuxAarch64,
-            "402f2de5de928d347f4be1e24f7dbfb56466d35ec124fccf0c8d454acbd63cc6",
-            12_471_692,
+            "305959a130126b33feaac448a5a40ae2437078363fd39acf74d56b8872eecf6c",
+            12_779_713,
         ),
         (
             HostTarget::MacosAarch64,
-            "f2be204c92fd23f4fcdb56c158a9f893a98d3a7bf4abcd4d4543f0a03f24c903",
-            10_893_343,
+            "203e49daa974489bbe41d2e1a6e78b50b6555421332c0b013a5fe7d275b9339b",
+            11_177_454,
         ),
     ];
 
@@ -77,6 +77,12 @@ fn embedded_catalog_keeps_earlier_releases_selectable() {
         "0.1.33",
         "0.1.34",
         "0.1.35",
+        "0.1.36",
+        "0.1.37",
+        "0.1.38-rc.1",
+        "0.1.38-rc.2",
+        "0.1.38-rc.3",
+        "0.1.38-rc.4",
     ] {
         assert_eq!(
             catalog

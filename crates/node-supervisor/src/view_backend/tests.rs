@@ -11,13 +11,13 @@ use thruput_node_rpc::sched_coord::{
     SchedulerCoord_SchedulerCoord1, SchedulerCoord_SchedulerCoord1_Dispatcher,
 };
 use thruput_scp::network::ProtocolCommit as Protocol;
+use thruput_trace::view::TransactionViewQuery;
 use thruput_view::{
     ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayIntroOutcome,
     ViewGatewayPayload, ViewGatewayResult,
 };
 use thruput_xdr::PROTOCOL_VERSION;
 use thruput_xdr::transaction::InvocationFrameOutput;
-use thruput_xdr::view::TransactionViewQuery;
 use tokio::net::TcpListener;
 use xdr_common::{BytesM, VecM};
 
@@ -37,6 +37,8 @@ enum FakeViewGatewayMode {
     /// Echo each view's timepoint from a snapshot one block newer than the
     /// last, starting at this height, as if a block commits before each view.
     EchoRising(i64),
+    /// Answer as a development node does: with the execution trace.
+    Traced,
 }
 
 struct FakeViewGateway {
@@ -83,7 +85,10 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                         .calls
                         .0
                         .into_iter()
-                        .map(|call| thruput_xdr::view::TransactionViewResult {
+                        .enumerate()
+                        // A development node traces each call; trace the first only.
+                        .map(|(index, call)| thruput_trace::view::TransactionViewResult {
+                            trace: (index == 0).then(|| traced_call(&call.invocation)),
                             output: InvocationFrameOutput::Return {
                                 return_buffer: BytesM(call.invocation.calldata.0),
                             },
@@ -139,9 +144,70 @@ impl ViewGateway_ViewGateway1 for FakeViewGateway {
                     return_buffer: BytesM(return_buffer),
                 },
                 events: VecM(vec![]),
+                trace: (self.mode == FakeViewGatewayMode::Traced)
+                    .then(|| traced_call(&query.invocation)),
             },
         })
     }
+}
+
+/// A trace in which the viewed contract invokes one child that aborts.
+fn traced_call(
+    invocation: &thruput_xdr::transaction::Invocation,
+) -> thruput_trace::InvocationFrameTrace {
+    use thruput_trace::{
+        DbConflictResult, HostFunctionStatusXdr, InvocationFrameTrace, SyscallInvokeInputs,
+        SyscallInvokeOutputs, SyscallInvokeTrace, SyscallTrace, SyscallTraceBody,
+    };
+    let frame = |invocation, system_calls, status| InvocationFrameTrace {
+        invocation,
+        system_calls: VecM(system_calls),
+        storage_writes: VecM(vec![]),
+        status,
+        commit_conflict: DbConflictResult::kDbDiagnosticNone,
+    };
+    let child = thruput_xdr::transaction::Invocation {
+        invoked_address: thruput_xdr::types::ContractAddress::from([9; 32]),
+        ..invocation.clone()
+    };
+    let invoke = SyscallTrace {
+        gas_remaining_at_start: 90,
+        gas_remaining_at_end: 40,
+        body: SyscallTraceBody::kInvoke {
+            invoke: SyscallInvokeTrace {
+                inputs: SyscallInvokeInputs {
+                    address: child.invoked_address,
+                    calldata: child.calldata.clone(),
+                    owned_auth_token_ids_list: BytesM(vec![]),
+                    inputs: thruput_xdr::invoke_args::CopyableInvokeInputs {
+                        entrypoint_id: 1,
+                        gas_limit: 50,
+                        flags: 0,
+                        reserved: 0,
+                    },
+                },
+                outputs: Some(SyscallInvokeOutputs {
+                    child_trace: Some(frame(
+                        child,
+                        vec![],
+                        InvocationFrameOutput::Abort {
+                            abort_buffer: BytesM(vec![0xee]),
+                        },
+                    )),
+                }),
+            },
+        },
+        status: HostFunctionStatusXdr::NoneOrRecoverable {
+            syscall_return_code: thruput_xdr::syscall_error::SyscallErrorCode(0),
+        },
+    };
+    frame(
+        invocation.clone(),
+        vec![invoke],
+        InvocationFrameOutput::Return {
+            return_buffer: BytesM(vec![1, 2, 3]),
+        },
+    )
 }
 
 async fn start_fake_view_gateway(
@@ -396,9 +462,63 @@ async fn native_local_simulation_preserves_snapshot_and_deadline() {
                 result.output,
                 responses::InvocationOutput::Return { .. }
             ));
+            assert!(result.trace.is_none(), "no trace unless the node sends one");
         }
         task.abort();
     }
+}
+
+#[tokio::test]
+async fn native_local_simulation_returns_the_development_node_trace() {
+    use thruput_json_rpc_types::responses::{InvocationOutput, SyscallCall};
+    let (addr, task) = start_fake_view_gateway(FakeViewGatewayMode::Traced).await;
+    let backend = HogdDevViewBackend::connect_optional(
+        Some(addr),
+        &protocol_text(&PROTOCOL_VERSION),
+        None,
+        Duration::from_secs(30),
+        crate::block_driver::SharedBlockClock::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    let request = thruput_json_rpc_types::requests::SimulateInvocationRequest {
+        address: thruput_json_rpc_types::base58::Base58(thruput_xdr::types::ContractAddress::from(
+            [7; 32],
+        )),
+        entrypoint: HexBytes(vec![8; 8]),
+        calldata: HexBytes(vec![1, 2, 3]),
+        caller: None,
+        assumed_auth: None,
+        gas_limit: Some(100),
+        min_state_block_height: None,
+    };
+
+    let result = backend
+        .simulate(RpcRequestContext::unbounded(), request, 100)
+        .await
+        .unwrap();
+
+    let trace = result.trace.expect("a development node trace is returned");
+    let [root, child] = trace.frames.as_slice() else {
+        panic!("expected the viewed frame and its child: {trace:?}");
+    };
+    assert_eq!(root.address.0.as_ref(), &[7; 32]);
+    assert_eq!(root.parent, None);
+    assert!(matches!(
+        root.syscalls[0].call,
+        SyscallCall::Invoke {
+            outputs: Some(ref outputs),
+            ..
+        } if outputs.child_frame == Some(1)
+    ));
+    assert_eq!(child.address.0.as_ref(), &[9; 32]);
+    assert_eq!((child.parent, child.depth), (Some(0), 1));
+    assert!(matches!(
+        child.status,
+        InvocationOutput::Abort { ref abort_data } if abort_data.0 == [0xee]
+    ));
+    task.abort();
 }
 
 #[tokio::test]
@@ -451,6 +571,12 @@ async fn native_local_batch_preserves_order_and_freshness_evidence() {
             let result = result.unwrap();
             assert_eq!(result.results.len(), 2);
             assert_eq!(result.state_block_height.as_blocks(), 42);
+            let traced: Vec<_> = result
+                .results
+                .iter()
+                .map(|item| item.trace.as_ref().map(|trace| trace.frames.len()))
+                .collect();
+            assert_eq!(traced, [Some(2), None], "each call keeps its own trace");
             for (index, item) in result.results.iter().enumerate() {
                 assert_eq!(item.gas_used, 300 + 100 * u64::try_from(index).unwrap());
                 assert!(
@@ -514,7 +640,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeTipScheduler {
     async fn schedulercoord_validate_block(
         &self,
         _onto: thruput_node_rpc::BlockID,
-        _proposal: thruput_node_rpc::Proposal,
+        _input: thruput_node_rpc::SchedulerValidationInput,
     ) -> Result<thruput_node_rpc::SchedulerValidationResult, ProgramError> {
         Err(ProgramError::msg("not served"))
     }
@@ -531,10 +657,10 @@ impl SchedulerCoord_SchedulerCoord1 for FakeTipScheduler {
     ) -> Result<thruput_node_rpc::DbSchedResult, ProgramError> {
         Err(ProgramError::msg("not served"))
     }
-    async fn schedulercoord_commit_genesis_ceremony(
+    async fn schedulercoord_discard_block(
         &self,
-        _request: thruput_node_rpc::GenesisCeremonyRequest,
-    ) -> Result<thruput_node_rpc::GenesisCeremonyResult, ProgramError> {
+        _block_id: thruput_node_rpc::BlockID,
+    ) -> Result<(), ProgramError> {
         Err(ProgramError::msg("not served"))
     }
     async fn schedcoord_lookup_transactions(

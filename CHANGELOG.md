@@ -4,15 +4,69 @@
 
 ### Overflow checks in new contracts
 
-New contract projects check for overflow in the release profile, in the
-contract's own crates and in `thruput-u256`. An overflowing integer operator,
-`abs` or negation, or a `U256` or `I256` operator, now traps on-chain, as it
-panics in a native test, instead of wrapping. Other dependencies, such as the
-SDK, `core` and `alloc`, stay unchecked: checking them adds about 3% to code
-size, against about 0.2% for this setting. To opt an existing project in, copy
-the `[profile.release]` overflow settings from a new project's
+New contract projects build their release profile with
+`overflow-checks = true`. An overflowing integer operator, `abs` or negation,
+including on `U256` and `I256`, now traps on-chain, as it panics in a native
+test, instead of wrapping. With an SDK that includes
+thruputchain/thruput-sdk-rs#701 and `thruput-xdrs` 0.21.4, the checks add
+about PCT% to code size. To opt an existing project in, set
+`overflow-checks = true` under `[profile.release]` in its
 `.cargo/config.toml`. `as` casts still truncate; use `T::try_from(x)` for a
 conversion that might not fit.
+
+### Simulation call trees on the local node
+
+On a local development node, `simulateInvocation` results and each
+`simulateInvocations` result include `trace`: every invocation frame in call
+order, with its system calls and their inputs and outputs, gas, storage
+writes, status and the frames it called. Production nodes never return a
+trace. A response's traces share a 4 MiB JSON budget, in input order; once a
+trace does not fit, it and any later ones are omitted, and only the node log
+says so.
+
+### Block transaction count
+
+`getBlockByHeight` results include `transactionCount`, a decimal string: the
+number of transactions committed at that height, as the indexer reports it.
+It is not part of the consensus value, so `blockHash` verification is
+unchanged.
+
+Both additions are wire format 14.11.0.
+
+### TypeScript bindings
+
+`thruput codegen ts` exposes the standard Token, Nft and InterfaceDiscovery
+interfaces without the `Thruput` prefix when the short names are available.
+Method descriptors and entrypoint IDs still use the full wire names.
+
+## 0.50.0-rc.3
+
+### Protocol 0.85.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.85.0. Run the gateway with a
+matching hogd build (`hogp/be906baf61f221c`).
+
+The CLI defaults to hog-devnode 0.1.38-rc.5. A saved rc.4 selection causes a
+protocol mismatch at startup. Run `thruput toolchain use 0.1.38-rc.5` to
+replace an older selection. Update or remove any binary override, which
+takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.5. Use the same SDK version
+in existing projects that share XDR types with the new client or testkit.
+
+If you import view types through `thruput_client::xdr::view` or
+`thruput_testkit::xdr::view`, add `thruput-trace = "=0.85.0"` and import
+them from `thruput_trace::view`. When constructing a `TransactionViewResult`
+without a trace, set `trace: None`. Existing JSON-RPC response shapes
+are unchanged.
+
+### Combined transaction read
+
+Wire format 14.10.0 adds `getTransaction`. It returns
+`{ "receipt": TransactionReceipt | null, "input": TransactionInputResult }`
+for one `transactionHash` in a single indexer lookup. Each field matches
+the result of `getTransactionReceipt` or `getTransactionInput`, respectively.
+If either result fails validation, the whole call fails.
 
 ## 0.50.0-rc.2
 

@@ -1,4 +1,5 @@
-//! Native `getTransactionReceipt` and `getTransactionStatus` lookups.
+//! Native `getTransactionReceipt`, `getTransactionInput`, `getTransaction` and
+//! `getTransactionStatus` lookups.
 
 use crate::metrics::{LookupAdmission, LookupWaitOutcome, LookupWaitStage};
 
@@ -6,7 +7,10 @@ use std::time::Instant;
 use thruput_hogd_backend::native::transaction as native_transaction;
 use thruput_hogd_backend::receipt as shared_receipt;
 use thruput_indexer::{IndexerBlockExplorer_IndexerBlockExplorer1_Client, indexer::TxInfoResult};
-use thruput_json_rpc_server::{RpcRequestContext, native::transaction::NativeReadError};
+use thruput_json_rpc_server::{
+    RpcRequestContext,
+    native::transaction::{NativeReadError, NativeTransactionRead},
+};
 use thruput_json_rpc_types::responses as native_out;
 use thruput_json_rpc_types::transaction::TxHash;
 use thruput_node_rpc::SchedulerTransactionOutcomeBatch;
@@ -264,6 +268,18 @@ pub async fn native_transaction_receipt(
     let deadline = backend_deadline(context, ctx.config.backend_request_timeout())?;
     let result = indexed_transaction_info(ctx, deadline, tx_hash).await?;
     native_transaction::receipt_lookup(tx_hash, result)
+}
+
+/// Receipt and input from one metered indexer lookup.
+#[tracing::instrument(level = "debug", skip_all, fields(?tx_hash))]
+pub async fn native_transaction(
+    ctx: &GatewayContext,
+    context: RpcRequestContext,
+    tx_hash: TxHash,
+) -> Result<NativeTransactionRead, NativeReadError> {
+    let deadline = backend_deadline(context, ctx.config.backend_request_timeout())?;
+    let result = indexed_transaction_info(ctx, deadline, tx_hash).await?;
+    Ok(native_transaction::transaction_lookup(tx_hash, result))
 }
 
 /// Native status probes share the bounded lookup lane and one absolute deadline.
@@ -1312,6 +1328,48 @@ mod tests {
         assert_eq!(receipt.block_height, BlockHeight::from_blocks(42));
         assert_eq!(receipt.gas_used, COMMITTED_GAS_CONSUMED);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn combined_read_projects_both_halves_from_one_indexer_lookup() {
+        // The fixture body does not hash to its receipt hash: each half keeps
+        // its own validation, so the receipt survives and the input does not.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (addr, _indexer) = start_fake_indexer(committed_result(), calls.clone()).await;
+        let ctx = test_context(None, addr).await;
+        let read = watchdog(native_transaction(
+            &ctx,
+            RpcRequestContext::unbounded(),
+            test_hash(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let receipt = read.receipt.unwrap().expect("committed receipt");
+        assert_eq!(receipt.gas_used, COMMITTED_GAS_CONSUMED);
+        let input = read.input.unwrap_err();
+        assert!(matches!(
+            input.error,
+            RpcServerError::BackendDataInvalid { .. }
+        ));
+        assert!(input.observation.is_none());
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (addr, _indexer) = start_fake_indexer(indexer_miss(), calls.clone()).await;
+        let ctx = test_context(None, addr).await;
+        let read = watchdog(native_transaction(
+            &ctx,
+            RpcRequestContext::unbounded(),
+            test_hash(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(read.receipt.unwrap().is_none());
+        assert!(matches!(
+            read.input.unwrap(),
+            native_out::TransactionInputResult::Unavailable {}
+        ));
     }
 
     /// Whether a scheduler lookup answered that it holds no record.

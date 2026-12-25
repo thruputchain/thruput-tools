@@ -50,6 +50,7 @@ fn simulation(output: InvocationOutput) -> SimulationResult {
             data: HexBytes(vec![6]),
         }],
         gas_used: u64::MAX,
+        trace: None,
     }
 }
 

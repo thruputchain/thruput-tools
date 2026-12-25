@@ -147,7 +147,7 @@ fn all_kinds_codes_and_declared_methods_have_consistent_schemas() {
     assert_eq!(err::ERROR_INFOS.len(), 12);
     let unique: std::collections::BTreeSet<_> = err::ERROR_INFOS.iter().map(|v| v.code).collect();
     assert_eq!(unique.len(), 12);
-    assert_eq!(err::METHODS.len(), 30);
+    assert_eq!(err::METHODS.len(), 31);
     for method in err::METHODS {
         let codes = err::method_error_codes(method).unwrap();
         assert_eq!(
@@ -181,7 +181,7 @@ fn all_kinds_codes_and_declared_methods_have_consistent_schemas() {
     }
     assert!(err::method_error_codes("futureMethod").is_none());
     assert!(err::method_data_schema("getBalance", -32031).is_none());
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.9.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.11.0");
 }
 
 #[test]
@@ -358,6 +358,8 @@ fn submission_evidence_is_required_only_for_submission_errors() {
     );
     let observed = json!({"kind": "backendDataInvalid", "reason": "inconsistentResult", "observation": {"transactionHash": HASH, "blockHeight": "42"}});
     agrees("getTransactionReceipt", -32054, observed.clone(), true);
+    agrees("getTransaction", -32054, observed.clone(), true);
+    agrees("getTransactionInput", -32054, observed.clone(), false);
     agrees("getBalance", -32054, observed.clone(), false);
     let mut submit = observed;
     submit["admission"] = json!("unknown");

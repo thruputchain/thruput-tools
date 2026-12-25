@@ -148,7 +148,9 @@ async fn exercise(
         "transfer receipt omitted its token event",
     )?;
     require(receipt.gas_used > 0, "receipt omitted metering")?;
+    check_transaction_reads(&native, &receipt).await?;
     check_block(&native, &receipt.block_height, &network).await?;
+    check_transaction_count(&native, receipt.block_height, 1).await?;
     let funded = known(
         native
             .get_balance(input::AddressQuery { address: recipient })
@@ -172,6 +174,7 @@ async fn exercise(
         funded,
     )
     .await?;
+    check_simulation_trace(&native, sender, recipient).await?;
     let second = send_transfer(node, &native, sender, recipient, signing_network, 2).await?;
     check_history(
         &native,
@@ -726,6 +729,7 @@ async fn check_discovery(native: &NativeClient<HttpClient>) -> TestResult {
         "getTransactionStatus",
         "getTransactionReceipt",
         "getTransactionInput",
+        "getTransaction",
         "getBlockByHeight",
         "getEvents",
         "getTransactionsByRootAddress",
@@ -789,6 +793,156 @@ async fn check_simulation(
         after.raw_balance == before.raw_balance
             && after.state_block_height == before.state_block_height,
         "simulation mutated committed recipient balance",
+    )
+}
+
+/// A development node traces every simulation. A wallet `execute` that
+/// forwards a token transfer shows both frames: the wallet, and the native
+/// token call it made. A batch returns each call's own trace.
+async fn check_simulation_trace(
+    native: &NativeClient<HttpClient>,
+    sender: &LocalSigner,
+    recipient: ContractAddress,
+) -> TestResult {
+    let account = PubkeyAccount::from_public_key_bytes(sender.verifying_key_bytes(), 0);
+    let calldata = native_token_transfer_calldata(&recipient.0, AMOUNT)?;
+    let invocation = build_default_wallet_call_transaction(BuildDefaultWalletCallTransaction {
+        account: &account,
+        target_address: ADDRESS_NATIVE_TOKEN,
+        target_entrypoint: NATIVE_TOKEN_TRANSFER_ENTRYPOINT,
+        target_calldata: &calldata,
+        target_gas_limit: GAS / 2,
+        gas_limit: GAS,
+        block_expiry_height: 0,
+        nonce: 0,
+    })?
+    .invocation;
+    let call = input::Invocation {
+        address: Base58(invocation.invoked_address),
+        entrypoint: HexBytes(invocation.entrypoint.as_ref().to_vec()),
+        calldata: HexBytes(invocation.calldata.0),
+        caller: None,
+        assumed_auth: Some(input::AssumedAuth::PubkeySignature {
+            pubkey_hash: Base58(account.public_key_hash()),
+            account_nonce: 0,
+        }),
+        gas_limit: Some(GAS),
+    };
+    let single = known(
+        native
+            .simulate_invocation(input::SimulateInvocationRequest {
+                address: call.address,
+                entrypoint: call.entrypoint.clone(),
+                calldata: call.calldata.clone(),
+                caller: None,
+                assumed_auth: call.assumed_auth.clone(),
+                gas_limit: call.gas_limit,
+                min_state_block_height: None,
+            })
+            .await?,
+    )?;
+    require(
+        matches!(single.output, output::InvocationOutput::Return { .. }),
+        &format!("wallet simulation did not return: {single:?}"),
+    )?;
+    check_wallet_trace(single.trace.as_ref(), call.address)?;
+
+    let batch = known(
+        native
+            .simulate_invocations(input::SimulateInvocationsRequest {
+                invocations: vec![call.clone(), call],
+                min_state_block_height: None,
+            })
+            .await?,
+    )?;
+    require(batch.results.len() == 2, "batch result count")?;
+    for result in &batch.results {
+        check_wallet_trace(result.trace.as_ref(), Base58(invocation.invoked_address))?;
+    }
+    Ok(())
+}
+
+fn check_wallet_trace(
+    trace: Option<&output::SimulationTrace>,
+    wallet: ContractAddress,
+) -> TestResult {
+    let trace = trace.ok_or_else(|| std::io::Error::other("development node returned no trace"))?;
+    let [root, child] = trace.frames.as_slice() else {
+        return Err(format!("expected the wallet frame and one nested call: {trace:?}").into());
+    };
+    let invoked = root
+        .syscalls
+        .iter()
+        .find_map(|syscall| match &syscall.call {
+            output::SyscallCall::Invoke { inputs, outputs } => Some((inputs, outputs.as_ref())),
+            _ => None,
+        });
+    require(
+        root.parent.is_none()
+            && root.address == wallet
+            && matches!(root.status, output::InvocationOutput::Return { .. }),
+        &format!("root frame is not the returning wallet call: {root:?}"),
+    )?;
+    require(
+        invoked.is_some_and(|(inputs, outputs)| {
+            inputs.address == Base58(ADDRESS_NATIVE_TOKEN)
+                && outputs.is_some_and(|outputs| outputs.child_frame == Some(1))
+        }),
+        &format!("wallet frame does not invoke the native token as frame 1: {root:?}"),
+    )?;
+    require(
+        child.parent == Some(0)
+            && child.depth == 1
+            && child.address == Base58(ADDRESS_NATIVE_TOKEN)
+            && matches!(child.status, output::InvocationOutput::Return { .. })
+            && !child.storage_writes.is_empty(),
+        &format!("nested token frame is wrong: {child:?}"),
+    )
+}
+
+/// `getTransaction` returns exactly the two single-method results for one
+/// committed transaction: its receipt, and its retained input.
+async fn check_transaction_reads(
+    native: &NativeClient<HttpClient>,
+    committed: &output::TransactionReceipt,
+) -> TestResult {
+    let query = || input::TransactionQuery {
+        transaction_hash: committed.transaction_hash,
+    };
+    let combined = known(native.get_transaction(query()).await?)?;
+    let receipt = known(native.get_transaction_receipt(query()).await?)?;
+    let retained = known(native.get_transaction_input(query()).await?)?;
+    require(
+        serde_json::to_value(&combined.receipt)? == serde_json::to_value(&receipt)?,
+        &format!(
+            "getTransaction receipt differs from getTransactionReceipt: {combined:?}; {receipt:?}"
+        ),
+    )?;
+    require(
+        serde_json::to_value(&combined.input)? == serde_json::to_value(&retained)?,
+        &format!(
+            "getTransaction input differs from getTransactionInput: {combined:?}; {retained:?}"
+        ),
+    )?;
+    require(
+        receipt.as_ref().is_some_and(|receipt| {
+            serde_json::to_value(receipt).ok() == serde_json::to_value(committed).ok()
+        }),
+        "committed transaction has no matching receipt",
+    )?;
+    let output::TransactionInputResult::Available {
+        transaction_hash,
+        block_height,
+        transaction_xdr,
+    } = retained
+    else {
+        return Err(std::io::Error::other("committed transaction input is unavailable").into());
+    };
+    require(
+        transaction_hash == committed.transaction_hash
+            && block_height == committed.block_height
+            && !transaction_xdr.0.is_empty(),
+        "retained input does not describe the committed transaction",
     )
 }
 
@@ -1167,5 +1321,52 @@ async fn check_block_continuations(
             query.cursor = page.next_cursor;
         }
     }
-    Ok(())
+    check_transaction_count(
+        native,
+        thruput_xdr::types::BlockHeight::from_blocks(block.height),
+        hashes.len(),
+    )
+    .await
+}
+
+/// `transactionCount` is the number of refs a complete exact-block walk
+/// returns, and that is the number of transactions committed at the height.
+async fn check_transaction_count(
+    native: &NativeClient<HttpClient>,
+    height: thruput_xdr::types::BlockHeight,
+    committed: usize,
+) -> TestResult {
+    let block = known(
+        native
+            .get_block_by_height(input::BlockQuery {
+                block_height: height,
+            })
+            .await?,
+    )?
+    .ok_or_else(|| std::io::Error::other("committed block is missing"))?;
+    let mut walked = 0;
+    let mut query = input::BlockPageRequest {
+        block_height: height,
+        start: Some(input::BlockStart {
+            order: IterationOrder::Ascending,
+        }),
+        cursor: None,
+        limit: Some(1),
+    };
+    loop {
+        let page = known(native.get_transactions_by_block(query.clone()).await?)?;
+        walked += page.transactions.len();
+        let Some(cursor) = page.next_cursor else {
+            break;
+        };
+        query.start = None;
+        query.cursor = Some(cursor);
+    }
+    require(
+        block.transaction_count == u64::try_from(walked)? && walked == committed,
+        &format!(
+            "transactionCount {} differs from the {walked} refs walked ({committed} committed) at {height:?}",
+            block.transaction_count
+        ),
+    )
 }

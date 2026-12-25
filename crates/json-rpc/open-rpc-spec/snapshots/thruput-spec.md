@@ -2,7 +2,7 @@
 
 <!-- Generated from thruput-spec.json by tests/spec_snapshot.rs. Do not edit. -->
 
-Wire format `14.9.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
+Wire format `14.11.0`. Requests use JSON-RPC 2.0 with named parameters. Fields marked `?` are optional.
 
 This file lists all native methods. A server serves only the methods that its backends support; `getVersionInfo` lists them. For exact schemas, see [thruput-spec.json](thruput-spec.json).
 
@@ -19,6 +19,7 @@ This file lists all native methods. A server serves only the methods that its ba
 | [`getTransactionStatus`](#gettransactionstatus) | Read retained transaction observations. |
 | [`getTransactionReceipt`](#gettransactionreceipt) | Read indexed execution, or null when no receipt is available. |
 | [`getTransactionInput`](#gettransactioninput) | Read retained committed Transaction XDR. Unavailable does not prove nonexecution. |
+| [`getTransaction`](#gettransaction) | Read the receipt and retained input from one indexed lookup. Each half has its single-method meaning; if either half fails its checks, the call fails. |
 | [`simulateInvocation`](#simulateinvocation) | Simulate an invocation without committing state. |
 | [`simulateInvocations`](#simulateinvocations) | Simulate a batch against one state snapshot. |
 | [`getStorage`](#getstorage) | Read serialized storage at an address. |
@@ -174,6 +175,24 @@ Read retained committed Transaction XDR. Unavailable does not prove nonexecution
 | `transactionHash` | [`TxHash`](#txhash) | yes |  |
 
 **Result:** [`TransactionInputResult`](#transactioninputresult)
+
+| Code | [Error](#errors) | Data `kind` |
+| --- | --- | --- |
+| -32602 | `InvalidParams` | `"invalidParams"` |
+| -32050 | `BackendUnavailable` | `"backendUnavailable"` |
+| -32051 | `BackendTimeout` | `"backendTimeout"` |
+| -32053 | `Overloaded` | `"overloaded"` |
+| -32054 | `BackendDataInvalid` | `"backendDataInvalid"` |
+
+### `getTransaction`
+
+Read the receipt and retained input from one indexed lookup. Each half has its single-method meaning; if either half fails its checks, the call fails.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `transactionHash` | [`TxHash`](#txhash) | yes |  |
+
+**Result:** [`TransactionResult`](#transactionresult)
 
 | Code | [Error](#errors) | Data `kind` |
 | --- | --- | --- |
@@ -619,6 +638,12 @@ How the local node produces blocks.
 
 Type: `"instant"` | `"interval"` | `"manual"`
 
+### `AddressOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+
 ### `Admission`
 
 A successful send acknowledges this admission attempt only.
@@ -770,6 +795,7 @@ Complete committed block metadata, preserving the existing consensus fields. Ide
 | `proposer` | [`Base58_ValidatorID`](#base58_validatorid) | yes |  |
 | `protocol` | integer (uint32) | yes |  |
 | `storageHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+| `transactionCount` | [`DecimalU64`](#decimalu64) | yes | Number of transactions committed at this height. |
 | `txsHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `upgrades` | hex string[] | yes |  |
 
@@ -792,6 +818,25 @@ The block clock after a step change.
 | `nextBlockTimepoint` | [`DecimalTimePoint`](#decimaltimepoint) | yes | Unix nanoseconds the next block receives if it is produced now. |
 | `stepNanoseconds` | [`DecimalU64`](#decimalu64) | no | Nanoseconds from each block to the next unpinned one. Absent while blocks follow the wall clock. |
 
+### `BytestringGetLenOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `length` | integer (uint32) | yes |  |
+
+### `BytestringOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `bytestring` | hex string | yes |  |
+
+### `BytestringSetInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `bytestring` | hex string | yes |  |
+| `key` | hex string | yes |  |
+
 ### `ChainConfig`
 
 Stated chain rules and optional authoritative execution provenance.
@@ -809,6 +854,15 @@ Committed tip identity, also used for configuration observation provenance.
 | --- | --- | --- | --- |
 | `blockHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
 | `blockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+
+### `ChangePublicKeyRegistrationInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `keyBytes` | hex string | yes |  |
+| `keyIndex` | integer (uint32) | yes |  |
+| `keyScheme` | integer \| null | yes |  |
+| `keyWeight` | integer (uint32) \| null | yes |  |
 
 ### `ConfigLimits`
 
@@ -848,6 +902,28 @@ Typed storage-conflict diagnostic, preserving the serialized key.
 | `code` | [`ConflictCode`](#conflictcode) | yes |  |
 | `key` | hex string | yes |  |
 
+### `ConsoleLogInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `buffer` | hex string | yes |  |
+
+### `ConsumeAuthTokenInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tokenId` | integer (uint32) | yes |  |
+
+### `ConsumeAuthTokenOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authPayloadWrittenLen` | integer (uint32) | yes |  |
+| `payload` | hex string | yes |  |
+| `tokenMinter` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+| `unwrappedTokenIdCount` | integer (uint32) | yes |  |
+| `unwrappedTokenIdStart` | integer (uint32) | yes |  |
+
 ### `ContractArtifactResult`
 
 Complete canonical XDR Contract bytes, including discriminant and padding. Content retrieval does not prove deployment or transaction commitment.
@@ -883,6 +959,14 @@ Existing executor contract-rejection vocabulary.
 
 Type: `"tooMany"` | `"blobTooLarge"` | `"notDeployable"` | `"duplicate"` | `"malformedArtifact"` | `"unsupportedFormat"` | `"unsupportedAbi"` | `"gasScheduleMismatch"` | `"memoryTooLarge"` | `"codeSizeInvalid"` | `"initialMemoryInvalid"` | `"digestMismatch"` | `"invalidProgram"` | `"other"`
 
+### `DecimalI128`
+
+Canonical decimal integer in the inclusive range -170141183460469231731687303715884105728 to 170141183460469231731687303715884105727.
+
+Type: decimal string
+
+Constraints: value -170141183460469231731687303715884105728 to 170141183460469231731687303715884105727, length at most 40, pattern `^(0|-?[1-9][0-9]*)(?![\s\S])`
+
 ### `DecimalTimePoint`
 
 Canonical decimal integer in the inclusive range 0 to 18446744073709551615.
@@ -891,6 +975,14 @@ Type: decimal string
 
 Constraints: value 0 to 18446744073709551615, length at most 20, pattern `^(0|[1-9][0-9]*)(?![\s\S])`
 
+### `DecimalU128`
+
+Canonical decimal integer in the inclusive range 0 to 340282366920938463463374607431768211455.
+
+Type: decimal string
+
+Constraints: value 0 to 340282366920938463463374607431768211455, length at most 39, pattern `^(0|[1-9][0-9]*)(?![\s\S])`
+
 ### `DecimalU64`
 
 Canonical decimal integer in the inclusive range 0 to 18446744073709551615.
@@ -898,6 +990,19 @@ Canonical decimal integer in the inclusive range 0 to 18446744073709551615.
 Type: decimal string
 
 Constraints: value 0 to 18446744073709551615, length at most 20, pattern `^(0|[1-9][0-9]*)(?![\s\S])`
+
+### `DeployContractInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `contractHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+| `nonce` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `DeployContractOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `deployedAddress` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
 
 ### `DescendingAnchor`
 
@@ -998,6 +1103,102 @@ Retained local funding submission or reconciliation evidence. Inspect its receip
 | `signedTransaction` | hex string | yes |  |
 | `transactionHash` | [`TxHash`](#txhash) | yes |  |
 
+### `GetAuthClaimOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authClaim` | [`TraceAuthClaim`](#traceauthclaim) | yes |  |
+
+### `GetBlockHeightOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `result` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+
+### `GetBlockTimepointOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `blockTimepoint` | [`DecimalTimePoint`](#decimaltimepoint) | yes |  |
+
+### `GetCalldataLenOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authTokenCount` | integer (uint32) | yes |  |
+| `len` | integer (uint32) | yes |  |
+
+### `GetCalldataOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `authTokenCount` | integer (uint32) | yes |  |
+| `calldata` | hex string | yes |  |
+
+### `GetContractHashInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | [`Base58_ContractAddress`](#base58_contractaddress) \| null | no |  |
+
+### `GetContractHashOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `contractHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `GetDeployAddressInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `callerAddress` | [`Base58_ContractAddress`](#base58_contractaddress) \| null | no |  |
+| `contractHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+| `nonce` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `GetDeployAddressOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `toBeDeployed` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+
+### `GetMsgSenderOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `sender` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+
+### `GetNetworkHashOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `networkHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `GetReturnedBufferOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `buffer` | hex string | yes |  |
+| `returnedAuthTokenCount` | integer (uint32) | yes |  |
+| `returnedAuthTokenStart` | integer (uint32) | yes |  |
+
+### `GetSourceTransactionHashOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `sourceTransactionHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `GetTransactionStatisticsInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `statistic` | integer | yes |  |
+
+### `GetTransactionStatisticsOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `result` | [`DecimalU64`](#decimalu64) | yes |  |
+
 ### `HistoryStart`
 
 Initial range-history position. Direction determines the valid anchors.
@@ -1058,12 +1259,61 @@ One invocation's outcome within a shared-snapshot batch.
 | `events` | [`EmittedEvent`](#emittedevent)[] | yes |  |
 | `gasUsed` | [`DecimalU64`](#decimalu64) | yes |  |
 | `output` | [`InvocationOutput`](#invocationoutput) | yes |  |
+| `trace` | [`SimulationTrace`](#simulationtrace) \| null | no | Call tree of this invocation. Only a local development node returns it; it is absent otherwise. |
+
+### `InvokeInputs`
+
+The `invoke` request. The child frame records the invocation it made.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+| `calldata` | hex string | yes |  |
+| `entrypointId` | [`DecimalU64`](#decimalu64) | yes |  |
+| `flags` | integer (uint32) | yes |  |
+| `gasLimit` | [`DecimalU64`](#decimalu64) | yes |  |
+| `ownedAuthTokenIds` | hex string | yes |  |
+| `reserved` | integer (uint32) | yes |  |
+
+### `InvokeOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `childFrame` | integer (uint32) \| null | yes | Index of the frame this call created, or null if none was traced. |
 
 ### `IterationOrder`
 
 Direction to walk a paginated event stream.
 
 Type: `"ascending"` | `"descending"`
+
+### `LengthOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `len` | integer (uint32) | yes |  |
+
+### `LogEventInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `data` | hex string | yes |  |
+| `topic0` | hex string \| null | no |  |
+| `topic1` | hex string \| null | no |  |
+| `topic2` | hex string \| null | no |  |
+
+### `MintAuthTokenInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `expiryHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+| `serializedAuthToken` | hex string | yes |  |
+
+### `MintAuthTokenOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `tokenId` | integer (uint32) | yes |  |
 
 ### `NetworkInfo`
 
@@ -1072,6 +1322,40 @@ Signing identity; this is not a chain-reset instance identifier.
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `networkHash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `NoFields`
+
+A system call input or output without fields.
+
+Type: object
+
+### `NonnegativeIntGetInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `forceLoad` | boolean | yes |  |
+| `key` | hex string | yes |  |
+
+### `NonnegativeIntGetOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `currentAdd` | [`DecimalI128`](#decimali128) | yes |  |
+| `currentSet` | [`DecimalI128`](#decimali128) \| null | no |  |
+
+### `NonnegativeIntSetAddInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `addValue` | [`DecimalI128`](#decimali128) | yes |  |
+| `key` | hex string | yes |  |
+| `setValue` | [`DecimalI128`](#decimali128) \| null | no |  |
+
+### `OutboundQueueInsertInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `messageId` | hex string | yes |  |
 
 ### `PendingTransactionCount`
 
@@ -1107,6 +1391,19 @@ Implemented registered-key projection. Pubkey PQ transactions do not imply regis
 | `"ed25519"` | `key`: [`Base58_Ed25519PublicKey`](#base58_ed25519publickey) |
 | `"unknown"` | `schemeId`: integer |
 
+### `QueueEntryInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | hex string | yes |  |
+| `queueEntry` | hex string | yes |  |
+
+### `QueueEntryOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `queueEntry` | hex string | yes |  |
+
 ### `ReceiptExecution`
 
 Committed execution outcome. Return and abort bytes are required, even empty.
@@ -1138,6 +1435,32 @@ Registered signers at a snapshot. Null does not imply account absence and does n
 | `address` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
 | `configuration` | [`AuthConfiguration`](#authconfiguration) \| null | yes |  |
 | `stateBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+
+### `RetrocausalQueueConsumeInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | hex string | yes |  |
+| `peek` | boolean | yes |  |
+
+### `ReturnInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `buffer` | hex string | yes |  |
+| `revertFrame` | boolean | yes |  |
+
+### `Ristretto255MsmInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `terms` | hex string | yes |  |
+
+### `Ristretto255MsmOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `point` | hex string | yes |  |
 
 ### `SchedulerError`
 
@@ -1178,6 +1501,39 @@ Configured per-endpoint request budgets, not a complete ingress-limit list.
 | `maxTransactionsPerPage` | integer (uint32) | yes |  |
 | `simulationBatch` | [`SimulationBatchLimits`](#simulationbatchlimits) | no |  |
 
+### `Sha256CopyInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `dstIndex` | integer (uint32) | yes |  |
+| `srcIndex` | integer (uint32) | yes |  |
+
+### `Sha256IndexInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `index` | integer (uint32) | yes |  |
+
+### `Sha256Inputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | hex string | yes |  |
+
+### `Sha256Outputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `hash` | [`Base58_SHA256Hash`](#base58_sha256hash) | yes |  |
+
+### `Sha256UpdateInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `buffer` | hex string | yes |  |
+| `index` | integer (uint32) | yes |  |
+| `reset` | boolean | yes |  |
+
 ### `SimulationBatchLimits`
 
 Aggregate budgets for a shared-snapshot simulation batch.
@@ -1200,6 +1556,7 @@ Simulation at committed state H, executed with context H+1.
 | `gasUsed` | [`DecimalU64`](#decimalu64) | yes | Metered work, not a fee estimate. |
 | `output` | [`InvocationOutput`](#invocationoutput) | yes |  |
 | `stateBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+| `trace` | [`SimulationTrace`](#simulationtrace) \| null | no | Call tree of the execution. Only a local development node returns it; it is absent otherwise. |
 
 ### `SimulationResults`
 
@@ -1209,6 +1566,16 @@ Input-ordered results from independent invocations at the same snapshot.
 | --- | --- | --- | --- |
 | `results` | [`InvocationResult`](#invocationresult)[] | yes |  |
 | `stateBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+
+### `SimulationTrace`
+
+Call tree of one simulated invocation, from a local development node.
+
+`frames` lists every invocation frame in call order. Frame 0 is the simulated invocation; every other frame names its caller in `parent`, and the caller's `invoke` system call names it in `outputs.childFrame`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `frames` | [`TraceFrame`](#traceframe)[] | yes |  |
 
 ### `StorageCosts`
 
@@ -1225,6 +1592,19 @@ Storage collateral in native-token base units. Each decimal amount retains the w
 | `rcqCostPerEntry` | [`DecimalU64`](#decimalu64) | yes |  |
 | `replayCacheCostPerEntry` | [`DecimalU64`](#decimalu64) | yes |  |
 
+### `StorageFlagsInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `flags` | integer (uint32) | yes |  |
+| `key` | hex string | yes |  |
+
+### `StorageFlagsOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `flags` | integer (uint32) | yes |  |
+
 ### `StorageItem`
 
 Known storage projections. Unsupported variants never imply item absence.
@@ -1239,6 +1619,14 @@ Known storage projections. Unsupported variants never imply item absence.
 | `"deployedContract"` | `contractType`: integer, `hash`: [`Base58_SHA256Hash`](#base58_sha256hash), `size`: integer (uint32) |
 | `"unknown"` | `typeId`: integer |
 
+### `StorageKeyInputs`
+
+A contract-data storage key.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `key` | hex string | yes |  |
+
 ### `StorageResult`
 
 Storage at a committed snapshot. The item member is required, even if null.
@@ -1247,6 +1635,82 @@ Storage at a committed snapshot. The item member is required, even if null.
 | --- | --- | --- | --- |
 | `item` | [`StorageItem`](#storageitem) \| null | yes |  |
 | `stateBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
+
+### `StorageWrite`
+
+One storage write held by a frame.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+| `delta` | [`TraceStorageDelta`](#tracestoragedelta) | yes |  |
+| `flags` | integer (uint32) | yes | Storage delta flag bits. |
+| `key` | [`TraceStorageKey`](#tracestoragekey) | yes |  |
+
+### `SyscallCall`
+
+A system call's inputs and the outputs the executor recorded. `outputs` is null when it recorded none: a call that did not complete, and often one without outputs, such as `logEvent`. Read completion from the status codes. `other` is a system call this release cannot describe; only its number is kept.
+
+| `syscall` | Other fields |
+| --- | --- |
+| `"sha256"` | `inputs`: [`Sha256Inputs`](#sha256inputs), `outputs?`: [`Sha256Outputs`](#sha256outputs) \| null |
+| `"getMsgSender"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetMsgSenderOutputs`](#getmsgsenderoutputs) \| null |
+| `"getCalldataLen"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetCalldataLenOutputs`](#getcalldatalenoutputs) \| null |
+| `"getCalldata"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetCalldataOutputs`](#getcalldataoutputs) \| null |
+| `"consoleLog"` | `inputs`: [`ConsoleLogInputs`](#consoleloginputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"invoke"` | `inputs`: [`InvokeInputs`](#invokeinputs), `outputs?`: [`InvokeOutputs`](#invokeoutputs) \| null |
+| `"return"` | `inputs`: [`ReturnInputs`](#returninputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getReturnedBuffer"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetReturnedBufferOutputs`](#getreturnedbufferoutputs) \| null |
+| `"exit"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getDeployAddress"` | `inputs`: [`GetDeployAddressInputs`](#getdeployaddressinputs), `outputs?`: [`GetDeployAddressOutputs`](#getdeployaddressoutputs) \| null |
+| `"deployContract"` | `inputs`: [`DeployContractInputs`](#deploycontractinputs), `outputs?`: [`DeployContractOutputs`](#deploycontractoutputs) \| null |
+| `"getSourceTransactionHash"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetSourceTransactionHashOutputs`](#getsourcetransactionhashoutputs) \| null |
+| `"verifySignature"` | `inputs`: [`VerifySignatureInputs`](#verifysignatureinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"bytestringGetLen"` | `inputs`: [`StorageKeyInputs`](#storagekeyinputs), `outputs?`: [`BytestringGetLenOutputs`](#bytestringgetlenoutputs) \| null |
+| `"bytestringGet"` | `inputs`: [`StorageKeyInputs`](#storagekeyinputs), `outputs?`: [`BytestringOutputs`](#bytestringoutputs) \| null |
+| `"bytestringSet"` | `inputs`: [`BytestringSetInputs`](#bytestringsetinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"nonnegativeIntGet"` | `inputs`: [`NonnegativeIntGetInputs`](#nonnegativeintgetinputs), `outputs?`: [`NonnegativeIntGetOutputs`](#nonnegativeintgetoutputs) \| null |
+| `"nonnegativeIntSetAdd"` | `inputs`: [`NonnegativeIntSetAddInputs`](#nonnegativeintsetaddinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"deleteObject"` | `inputs`: [`StorageKeyInputs`](#storagekeyinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getCurrentAddress"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`AddressOutputs`](#addressoutputs) \| null |
+| `"retrocausalQueueInsert"` | `inputs`: [`QueueEntryInputs`](#queueentryinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"retrocausalQueueConsume"` | `inputs`: [`RetrocausalQueueConsumeInputs`](#retrocausalqueueconsumeinputs), `outputs?`: [`QueueEntryOutputs`](#queueentryoutputs) \| null |
+| `"getTransactionStatistics"` | `inputs`: [`GetTransactionStatisticsInputs`](#gettransactionstatisticsinputs), `outputs?`: [`GetTransactionStatisticsOutputs`](#gettransactionstatisticsoutputs) \| null |
+| `"changePublicKeyRegistration"` | `inputs`: [`ChangePublicKeyRegistrationInputs`](#changepublickeyregistrationinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"logEvent"` | `inputs`: [`LogEventInputs`](#logeventinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getAuthClaim"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetAuthClaimOutputs`](#getauthclaimoutputs) \| null |
+| `"sha256Update"` | `inputs`: [`Sha256UpdateInputs`](#sha256updateinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"sha256Finalize"` | `inputs`: [`Sha256IndexInputs`](#sha256indexinputs), `outputs?`: [`Sha256Outputs`](#sha256outputs) \| null |
+| `"writeAddressRequiredWeight"` | `inputs`: [`WriteAddressRequiredWeightInputs`](#writeaddressrequiredweightinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getBlockHeight"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetBlockHeightOutputs`](#getblockheightoutputs) \| null |
+| `"retrocausalQueuePeekLen"` | `inputs`: [`StorageKeyInputs`](#storagekeyinputs), `outputs?`: [`LengthOutputs`](#lengthoutputs) \| null |
+| `"mintAuthToken"` | `inputs`: [`MintAuthTokenInputs`](#mintauthtokeninputs), `outputs?`: [`MintAuthTokenOutputs`](#mintauthtokenoutputs) \| null |
+| `"consumeAuthToken"` | `inputs`: [`ConsumeAuthTokenInputs`](#consumeauthtokeninputs), `outputs?`: [`ConsumeAuthTokenOutputs`](#consumeauthtokenoutputs) \| null |
+| `"sha256Copy"` | `inputs`: [`Sha256CopyInputs`](#sha256copyinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getNetworkHash"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetNetworkHashOutputs`](#getnetworkhashoutputs) \| null |
+| `"getBlockTimepoint"` | `inputs`: [`NoFields`](#nofields), `outputs?`: [`GetBlockTimepointOutputs`](#getblocktimepointoutputs) \| null |
+| `"setStorageFlags"` | `inputs`: [`StorageFlagsInputs`](#storageflagsinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"getStorageFlags"` | `inputs`: [`StorageKeyInputs`](#storagekeyinputs), `outputs?`: [`StorageFlagsOutputs`](#storageflagsoutputs) \| null |
+| `"clearStorageFlags"` | `inputs`: [`StorageKeyInputs`](#storagekeyinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"ristretto255Msm"` | `inputs`: [`Ristretto255MsmInputs`](#ristretto255msminputs), `outputs?`: [`Ristretto255MsmOutputs`](#ristretto255msmoutputs) \| null |
+| `"u256Sqrt"` | `inputs`: [`U256SqrtInputs`](#u256sqrtinputs), `outputs?`: [`U256SqrtOutputs`](#u256sqrtoutputs) \| null |
+| `"u256MulDivRem"` | `inputs`: [`U256MulDivRemInputs`](#u256muldivreminputs), `outputs?`: [`U256MulDivRemOutputs`](#u256muldivremoutputs) \| null |
+| `"u128MulDivRem"` | `inputs`: [`U128MulDivRemInputs`](#u128muldivreminputs), `outputs?`: [`U128MulDivRemOutputs`](#u128muldivremoutputs) \| null |
+| `"getContractHash"` | `inputs`: [`GetContractHashInputs`](#getcontracthashinputs), `outputs?`: [`GetContractHashOutputs`](#getcontracthashoutputs) \| null |
+| `"outboundQueueInsert"` | `inputs`: [`OutboundQueueInsertInputs`](#outboundqueueinsertinputs), `outputs?`: [`NoFields`](#nofields) \| null |
+| `"other"` | `number`: integer (uint32) |
+
+### `SyscallTrace`
+
+One system call with its gas and outcome.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `call` | [`SyscallCall`](#syscallcall) | yes |  |
+| `gasRemainingAtEnd` | [`DecimalU64`](#decimalu64) | yes |  |
+| `gasRemainingAtStart` | [`DecimalU64`](#decimalu64) | yes |  |
+| `hostErrorCode` | integer | yes | Host function error code. 0 means control returned to the contract; any other value ended the frame. |
+| `returnCode` | integer \| null | yes | Code returned to the contract when `hostErrorCode` is 0, else null. |
 
 ### `TopicFilter`
 
@@ -1259,6 +1723,63 @@ All topic positions must match; any listed value can match within a position. Om
 | `topic2` | hex string[] (at most 16) | no |  |
 
 The server rejects unknown fields.
+
+### `TraceAuthClaim`
+
+The authorization claim a contract read. `other` carries a claim kind this release cannot describe as XDR `AuthClaim` bytes.
+
+| `kind` | Other fields |
+| --- | --- |
+| `"sourceAddress"` | `allowedKeys`: integer (uint32), `requiredWeight`: integer (uint32) |
+| `"pubkeySignature"` | `accountNonce`: [`DecimalU64`](#decimalu64), `pubkeyHash`: [`Base58_PublicKeyHash`](#base58_publickeyhash) |
+| `"other"` | `xdr`: hex string |
+
+### `TraceFrame`
+
+One contract invocation and everything it did.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | [`Base58_ContractAddress`](#base58_contractaddress) | yes |  |
+| `calldata` | hex string | yes |  |
+| `commitConflicts` | [`ConflictDiagnostic`](#conflictdiagnostic)[] | yes | Two-phase-commit conflicts reported for this frame; usually empty. |
+| `depth` | integer (uint32) | yes | Number of calling frames above this one; 0 for the simulated invocation. |
+| `entrypoint` | hex string | yes | 8-byte entrypoint identifier. |
+| `gasLimit` | [`DecimalU64`](#decimalu64) | yes |  |
+| `parent` | integer (uint32) \| null | yes | Index of the calling frame, or null for the simulated invocation. |
+| `status` | [`InvocationOutput`](#invocationoutput) | yes | How the frame ended. |
+| `storageWrites` | [`StorageWrite`](#storagewrite)[] | yes | Storage writes the frame held when it ended. A frame that faults or aborts still reports them, but they are not applied to its caller. |
+| `syscalls` | [`SyscallTrace`](#syscalltrace)[] | yes | System calls in the order the frame made them. |
+
+### `TraceStorageDelta`
+
+The change a storage write makes. `retrocausalQueue` and `authDataChange` carry XDR `RetrocausalQueueDelta` and `AuthDataChangeArgs` bytes; `other` carries a delta kind this release cannot describe as XDR `StorageDelta` bytes.
+
+| `kind` | Other fields |
+| --- | --- |
+| `"bytestringSet"` | `value`: hex string |
+| `"nonnegativeIntSetAdd"` | `addValue`: [`DecimalI128`](#decimali128), `setValue`: [`DecimalI128`](#decimali128) |
+| `"nonnegativeIntAdd"` | `addValue`: [`DecimalI128`](#decimali128) |
+| `"delete"` | none |
+| `"retrocausalQueue"` | `xdr`: hex string |
+| `"authDataChange"` | `xdr`: hex string |
+| `"deployContract"` | `contractHash`: [`Base58_SHA256Hash`](#base58_sha256hash), `contractSize`: integer (uint32), `contractType`: integer |
+| `"consumeUniquifier"` | `expiryHeight`: decimal string, `nonce`: [`DecimalU64`](#decimalu64) |
+| `"other"` | `xdr`: hex string |
+
+### `TraceStorageKey`
+
+The storage slot a write targets. `other` carries a key kind this release cannot describe as XDR `StorageKey` bytes.
+
+| `kind` | Other fields |
+| --- | --- |
+| `"contractData"` | `key`: hex string |
+| `"freeNativeTokenBalance"` | none |
+| `"authData"` | none |
+| `"metadata"` | none |
+| `"replayCache"` | none |
+| `"outboundQueue"` | none |
+| `"other"` | `xdr`: hex string |
 
 ### `TransactionInputResult`
 
@@ -1301,6 +1822,15 @@ References for root-address history or one exact block. Request context determin
 | `oldestIndexedBlockHeight` | decimal string | yes | Canonical decimal block height in the inclusive range 0 to 9223372036854775807. |
 | `transactions` | [`TransactionRef`](#transactionref)[] | yes |  |
 
+### `TransactionResult`
+
+Both halves of one indexed transaction read. `receipt` means exactly what `getTransactionReceipt` returns, and `input` exactly what `getTransactionInput` returns, including the 4 MiB body limit. A result is returned only when both halves pass their own method's checks; otherwise the whole call fails.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `input` | [`TransactionInputResult`](#transactioninputresult) | yes |  |
+| `receipt` | [`TransactionReceipt`](#transactionreceipt) \| null | yes |  |
+
 ### `TransactionStatus`
 
 Retained transaction observations. No negative status proves nonexecution.
@@ -1323,6 +1853,61 @@ Serializes as an unprefixed, case-sensitive base58 string encoding 32 bytes.
 
 Type: [`Base58_SHA256Hash`](#base58_sha256hash)
 
+### `U128MulDivRemInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `a` | [`DecimalU128`](#decimalu128) | yes |  |
+| `b` | [`DecimalU128`](#decimalu128) | yes |  |
+| `divisor` | [`DecimalU128`](#decimalu128) | yes |  |
+
+### `U128MulDivRemOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `quotientHi` | [`DecimalU128`](#decimalu128) | yes |  |
+| `quotientLo` | [`DecimalU128`](#decimalu128) | yes |  |
+| `remainder` | [`DecimalU128`](#decimalu128) | yes |  |
+
+### `U256MulDivRemInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `a` | hex string | yes |  |
+| `b` | hex string | yes |  |
+| `divisor` | hex string | yes |  |
+
+### `U256MulDivRemOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `quotientHi` | hex string | yes |  |
+| `quotientLo` | hex string | yes |  |
+| `remainder` | hex string | yes |  |
+
+### `U256SqrtInputs`
+
+A 256-bit unsigned integer as 32 little-endian bytes.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `value` | hex string | yes |  |
+
+### `U256SqrtOutputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `root` | [`DecimalU128`](#decimalu128) | yes |  |
+
+### `VerifySignatureInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `message` | hex string | yes |  |
+| `publicKey` | hex string | yes |  |
+| `scheme` | integer | yes |  |
+| `signature` | hex string | yes |  |
+
 ### `VersionInfo`
 
 Native wire compatibility and configured capability metadata. Diagnostic release fields are not codec selectors and are omitted when unavailable.
@@ -1336,6 +1921,12 @@ Native wire compatibility and configured capability metadata. Diagnostic release
 | `releaseVersion` | string | no |  |
 | `supportedMethods` | string[] | yes |  |
 | `wireFormat` | string | yes |  |
+
+### `WriteAddressRequiredWeightInputs`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `requiredWeight` | integer (uint32) | yes |  |
 
 ## Error data types
 
