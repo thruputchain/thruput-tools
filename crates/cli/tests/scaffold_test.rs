@@ -76,6 +76,10 @@ fn assert_scaffold_cargo_config(dir: &std::path::Path) {
     // Dependencies come from crates.io, so no registry is configured.
     assert!(!config.contains("[registries"));
     assert!(!config.contains("[source"));
+    // Release builds trap on integer overflow, as native tests panic, and no
+    // per-package entry turns the checks back off.
+    assert!(config.contains("\noverflow-checks = true\n"));
+    assert!(!config.contains("overflow-checks = false"));
 
     // The overlay is `build-std` and nothing else: cargo JOINS target
     // rustflags across config layers, so a `[target.*]` section here would
