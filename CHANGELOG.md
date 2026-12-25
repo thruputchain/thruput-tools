@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Overflow checks in new contracts
+
+New contract projects build their release profile with
+`overflow-checks = true`. An overflowing integer operator, `abs` or negation,
+including on `U256` and `I256`, now traps on-chain, as it panics in a native
+test, instead of wrapping. With an SDK that includes
+thruputchain/thruput-sdk-rs#701 and `thruput-xdrs` 0.21.4, the checks add
+about 0.5% to code size. To opt an existing project in, set
+`overflow-checks = true` under `[profile.release]` in its
+`.cargo/config.toml`. `as` casts still truncate; use `T::try_from(x)` for a
+conversion that might not fit.
+
 ### Simulation call trees on the local node
 
 On a local development node, `simulateInvocation` results and each
