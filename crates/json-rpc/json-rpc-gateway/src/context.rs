@@ -1130,7 +1130,7 @@ mod tests {
             Box::new(IntroRejectedViewGateway),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1153,7 +1153,7 @@ mod tests {
             })),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1174,7 +1174,7 @@ mod tests {
             Box::new(TestSchedulerGateway { mode }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1195,7 +1195,7 @@ mod tests {
             TestDbGateway { mode },
         ))));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1216,7 +1216,7 @@ mod tests {
             Box::new(ProtocolCheckingViewGateway { expected }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1235,7 +1235,7 @@ mod tests {
             Box::new(SlowIntroViewGateway),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 

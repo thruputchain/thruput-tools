@@ -204,7 +204,7 @@ async fn block_metrics_count_rejected_values_and_pages_as_errors() {
     services.add_service(Box::new(
         IndexerBlockExplorer_IndexerBlockExplorer1_Dispatcher::new(Box::new(Indexer)),
     ));
-    let server = RpcServer::new(listener, services).start().await;
+    let server = RpcServer::new(listener, services).spawn();
     let client = try_connect(
         "indexer",
         &address.to_string(),

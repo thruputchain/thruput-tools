@@ -4255,7 +4255,7 @@
               "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
               "type": "string"
             },
-            "maxItems": 16,
+            "maxItems": 5,
             "type": "array"
           },
           "topic1": {
@@ -4265,7 +4265,7 @@
               "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
               "type": "string"
             },
-            "maxItems": 16,
+            "maxItems": 5,
             "type": "array"
           },
           "topic2": {
@@ -4275,7 +4275,7 @@
               "pattern": "^0x(?:[0-9a-f]{2})*(?![\\s\\S])",
               "type": "string"
             },
-            "maxItems": 16,
+            "maxItems": 5,
             "type": "array"
           }
         },
@@ -5214,7 +5214,7 @@
   },
   "info": {
     "title": "Thruput JSON-RPC",
-    "version": "14.11.0"
+    "version": "15.0.0"
   },
   "methods": [
     {

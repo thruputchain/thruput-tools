@@ -243,7 +243,7 @@ async fn start_counting_fake_view_gateway(
         }),
     )));
     let server = RpcServer::new(listener, services);
-    let handle = server.start().await;
+    let handle = server.spawn();
     (addr, handle, views)
 }
 
@@ -740,7 +740,7 @@ async fn start_scheduler(
     services.add_service(Box::new(SchedulerCoord_SchedulerCoord1_Dispatcher::new(
         Box::new(scheduler),
     )));
-    let handle = RpcServer::new(listener, services).start().await;
+    let handle = RpcServer::new(listener, services).spawn();
     let socket = rpc_driver::FixedSerialPool::connect(&addr, 1)
         .await
         .unwrap();
