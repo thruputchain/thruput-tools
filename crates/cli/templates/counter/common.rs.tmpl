@@ -3,7 +3,7 @@ use std::{
     panic::{AssertUnwindSafe, UnwindSafe},
 };
 
-use {{PROJECT_NAME_SNAKE}}::{CounterClient, PingEvent};
+use {{PROJECT_NAME_SNAKE}}::{CounterClient, CounterError, PingEvent};
 use thruput_sdk::*;
 
 static NONCE: SHA256Hash = thruput_sdk::sha256_static!("{{PROJECT_NAME_UPPER_SNAKE}}_NONCE");
@@ -73,6 +73,21 @@ pub fn counter_rejects_underflow(env: &TestEnvironmentHandle, hash: &SHA256Hash)
     })
     .assert_success();
     call(env, &address, |client| assert_eq!(client.get(), 0)).assert_success();
+}
+
+// The count is an `i128` in storage, and increments can take it past the
+// `u64` that `get` returns. `get` then throws instead of truncating.
+pub fn counter_get_rejects_a_count_past_u64(env: &TestEnvironmentHandle, hash: &SHA256Hash) {
+    let address = deploy(env, hash, u64::MAX);
+    call(env, &address, |client| client.increment(1)).assert_success();
+    call(env, &address, |client| {
+        let err = client.try_get().expect_err("get must fail");
+        match_exn!(err, {
+            CounterError::TooLarge => {}
+            _ => panic!("expected TooLarge, got: {err:?}"),
+        });
+    })
+    .assert_success();
 }
 
 // Every transaction in a block reads the state the block started with, so none

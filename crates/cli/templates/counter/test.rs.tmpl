@@ -23,6 +23,12 @@ fn test_counter_underflow() {
 }
 
 #[test]
+fn test_counter_get_past_u64() {
+    let (env, hash) = setup();
+    common::counter_get_rejects_a_count_past_u64(&env, &hash);
+}
+
+#[test]
 fn test_counter_event() {
     let (env, hash) = setup();
     common::counter_emits_ping(&env, &hash);
