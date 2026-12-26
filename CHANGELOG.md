@@ -12,7 +12,7 @@ existing projects that share XDR types with the new client or testkit.
 
 ### Event filters take at most 5 values per topic position
 
-Wire format 15.0.0 lowers the limit from 16 to 5, because hogd's indexer now
+Wire format 14.12.0 lowers the limit from 16 to 5, because hogd's indexer now
 rejects longer lists. Split a query that needs more.
 
 ### Overflow checks in new contracts
