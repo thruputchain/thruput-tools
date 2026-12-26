@@ -232,6 +232,17 @@ fn scaffold_counter_creates_expected_files() {
     // entrypoints feature is enabled.
     assert!(cargo.contains("test = false"));
     assert!(cargo.contains("bench = false"));
+    // `as` casts that can drop or change a value are flagged: overflow
+    // checks do not cover them.
+    assert_contains_all(
+        &cargo,
+        &[
+            "[lints.clippy]",
+            "cast_possible_truncation = \"warn\"",
+            "cast_possible_wrap = \"warn\"",
+            "cast_sign_loss = \"warn\"",
+        ],
+    );
 
     let gitignore = fs::read_to_string(dir.join(".gitignore")).unwrap();
     assert!(gitignore.contains("/target/"));

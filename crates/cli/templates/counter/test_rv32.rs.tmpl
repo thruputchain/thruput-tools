@@ -34,6 +34,13 @@ fn test_counter_underflow_rv32() {
 
 #[test]
 #[ignore = "requires RV32 build — run via `thruput test`"]
+fn test_counter_get_past_u64_rv32() {
+    let (env, hash) = setup();
+    common::counter_get_rejects_a_count_past_u64(&env, &hash);
+}
+
+#[test]
+#[ignore = "requires RV32 build — run via `thruput test`"]
 fn test_counter_event_rv32() {
     let (env, hash) = setup();
     common::counter_emits_ping(&env, &hash);

@@ -14,6 +14,16 @@ about 0.5% to code size. To opt an existing project in, set
 `.cargo/config.toml`. `as` casts still truncate; use `T::try_from(x)` for a
 conversion that might not fit.
 
+### Cast lints in new contracts
+
+New contract projects warn, through `[lints.clippy]` in `Cargo.toml`, on `as`
+casts that can truncate, wrap or lose a sign (`cast_possible_truncation`,
+`cast_possible_wrap`, `cast_sign_loss`). Convert with `T::try_from(x)` and
+handle the error, or mark a cast that provably fits with `#[expect]`. The
+counter template's `get` now throws `CounterError::TooLarge` when the count
+does not fit a `u64`, instead of truncating it. To opt an existing project in,
+copy the `[lints.clippy]` table from a new project.
+
 ### Simulation call trees on the local node
 
 On a local development node, `simulateInvocation` results and each
