@@ -613,7 +613,7 @@ pub enum CliError {
         message: String,
     },
     #[error("native RPC: {message}")]
-    #[hint("check the endpoint and retained evidence before choosing a recovery action")]
+    #[hint(expr = Some(native_rpc_hint(evidence)))]
     #[details(expr = Some(evidence.clone()))]
     NativeRpcFailure {
         message: String,
@@ -836,6 +836,15 @@ fn node_exited_before_ready_hint(program: &str, exit_code: Option<i32>) -> Cow<'
             render_shell_arg(program),
         )),
         _ => Cow::Borrowed(NODE_SUPERVISOR_HINT),
+    }
+}
+
+fn native_rpc_hint(evidence: &serde_json::Value) -> Cow<'static, str> {
+    if evidence["rpcError"]["data"]["kind"] == "invalidCursor" {
+        "reuse the original query and filters, or omit `--cursor` to restart after an upgrade"
+            .into()
+    } else {
+        "check the endpoint and retained evidence before choosing a recovery action".into()
     }
 }
 
