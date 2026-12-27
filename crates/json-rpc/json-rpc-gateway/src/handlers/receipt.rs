@@ -631,7 +631,7 @@ mod tests {
             })),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -652,7 +652,7 @@ mod tests {
             Box::new(FakeScheduler { mode }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 

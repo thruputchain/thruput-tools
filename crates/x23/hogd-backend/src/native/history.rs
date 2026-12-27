@@ -63,7 +63,9 @@ fn cursor(value: Option<&HexBytes>) -> pagination::PaginationCursor {
     BytesM(value.map_or_else(Vec::new, |value| value.0.clone()))
 }
 
-fn topics(value: Option<&[Topic]>) -> VecM<thruput_xdr::event::Topic> {
+fn topics(
+    value: Option<&[Topic]>,
+) -> VecM<thruput_xdr::event::Topic, { wire::kMaxTopicsPerPosition }> {
     VecM(
         value
             .into_iter()

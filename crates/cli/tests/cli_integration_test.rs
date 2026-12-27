@@ -14194,14 +14194,11 @@ fn events_list_rejects_invalid_inputs_before_rpc_with_structured_details() {
             }),
         ),
         (
-            std::iter::repeat_n(
-                ["--topic2".to_owned(), format!("0x{}", "ab".repeat(32))],
-                17,
-            )
-            .flatten()
-            .collect(),
+            std::iter::repeat_n(["--topic2".to_owned(), format!("0x{}", "ab".repeat(32))], 6)
+                .flatten()
+                .collect(),
             "invalid_event_filter",
-            serde_json::json!({ "position": "topic2", "count": 17, "max": 16 }),
+            serde_json::json!({ "position": "topic2", "count": 6, "max": 5 }),
         ),
     ];
 
@@ -14233,7 +14230,7 @@ fn events_list_rejects_invalid_inputs_before_rpc_with_structured_details() {
         if expected_code == "invalid_event_filter" {
             assert_eq!(
                 stderr["error"]["hint"],
-                "pass at most 16 values at each event topic position"
+                "pass at most 5 values at each event topic position"
             );
         }
     }

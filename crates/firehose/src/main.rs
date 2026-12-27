@@ -634,7 +634,7 @@ mod tests {
         services.add_service(Box::new(TipServer {
             sampled: sampled.clone(),
         }));
-        let server = RpcServer::new(listener, services).start().await;
+        let server = RpcServer::new(listener, services).spawn();
         let attempted = Arc::new(Mutex::new(Vec::new()));
         let start = tokio::time::Instant::now();
         let run = sample_tip_with(PROTOCOL_VERSION, Metrics::new().unwrap(), |deadline| {
@@ -751,7 +751,7 @@ mod tests {
             states: states.clone(),
             cursors: cursors.clone(),
         }));
-        let task = RpcServer::new(listener, services).start().await;
+        let task = RpcServer::new(listener, services).spawn();
         (endpoint, states, cursors, task)
     }
 
@@ -818,7 +818,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind(endpoint).await.unwrap();
         let mut services = ServiceMap::new();
         services.add_service(Box::new(Capture(captured.clone())));
-        let task = RpcServer::new(listener, services).start().await;
+        let task = RpcServer::new(listener, services).spawn();
         tokio::select! {
             result = &mut run => panic!("unexpected exit: {result:?}"),
             result = tokio::time::timeout(Duration::from_secs(5), async {
@@ -1223,7 +1223,7 @@ mod tests {
         task.abort();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = listener.local_addr().unwrap().to_string();
-        let task = RpcServer::new(listener, ServiceMap::new()).start().await;
+        let task = RpcServer::new(listener, ServiceMap::new()).spawn();
         assert!(!client::discover(&endpoint, PROTOCOL_VERSION).await.unwrap());
         task.abort();
     }
