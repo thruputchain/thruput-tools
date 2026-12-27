@@ -14759,6 +14759,60 @@ fn token_transfers_json_queries_signature_and_preserves_decoded_and_malformed_re
 }
 
 #[test]
+fn token_transfers_follows_one_cursor_across_mixed_pages() {
+    let tmp = TempDir::new().unwrap();
+    let token = thruput_encoding::encode(&[0xa1; 32]);
+    let from = thruput_encoding::encode(&[0xa2; 32]);
+    let to = thruput_encoding::encode(&[0xa3; 32]);
+    let [erc20, standard] = transfer_signatures();
+    let mut cursor: Option<String> = None;
+    let mut amounts = Vec::new();
+    for (height, next) in [(4, Some("0xcafe")), (2, None)] {
+        let mut query = serde_json::json!({"filters": all_token_event_filters(&token), "limit": 2});
+        let mut args = vec!["--json", "token", "transfers", &token, "--limit", "2"];
+        if let Some(value) = cursor.as_deref() {
+            query["cursor"] = serde_json::json!(value);
+            args.extend(["--cursor", value]);
+        } else {
+            query["start"] = serde_json::json!({"order":"descending", "anchor":{"kind":"atEnd"}});
+        }
+        let movement = |block: u64, signature: &str| {
+            let data = format!(
+                "0x{}",
+                hex::encode(xdrs::cxs::encode(&i128::from(block)).unwrap())
+            );
+            token_event_json(
+                (&format!("{block:02x}"), block, 0),
+                [&token, signature, &from, &to],
+                &data,
+            )
+        };
+        let (url, server) = spawn_events_rpc(
+            query,
+            RpcReply::Result(serde_json::json!({
+                "events": [movement(height, &standard), movement(height-1, &erc20)],
+                "nextCursor": next, "latestIndexedBlockHeight": "4", "oldestIndexedBlockHeight": "1",
+            })),
+        );
+        let output = thruput()
+            .args(args)
+            .args(["--rpc-url", &url])
+            .current_dir(tmp.path())
+            .output()
+            .unwrap();
+        server.join().unwrap();
+        assert!(output.status.success());
+        let page: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        cursor = page["data"]["cursor"].as_str().map(str::to_owned);
+        assert_eq!(cursor.as_deref(), Some(next.unwrap_or("0x")));
+        for record in page["data"]["records"].as_array().unwrap() {
+            amounts.push(record["transfer"]["rawAmount"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(amounts, ["4", "3", "2", "1"]);
+}
+
+#[test]
 fn token_transfers_account_uses_four_server_side_filters_in_one_request() {
     let tmp = TempDir::new().unwrap();
     let token = thruput_encoding::encode(&[0xb1; 32]);
