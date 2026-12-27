@@ -20,6 +20,11 @@ existing projects that share XDR types with the new client or testkit.
 Wire format 14.12.0 lowers the limit from 16 to 5, because hogd's indexer now
 rejects longer lists. Split a query that needs more.
 
+### Token history
+
+`thruput token transfers` reads ERC20 and Token transfers, mints and burns
+in the same page. Participant filters and cursors apply to both standards.
+
 ### Overflow checks in new contracts
 
 New contract projects build their release profile with

@@ -935,8 +935,8 @@ const HELP_CASES: &[(&[&str], &[HelpText])] = {
         (
             &["token", "transfers"],
             &[
-                Has("exactly one newest-first page"),
-                Has("canonical ERC20 TransferEvent"),
+                Has("one newest-first page"),
+                Has("ERC20 and Token TransferEvent"),
                 Has("MintEvent"),
                 Has("BurnEvent"),
                 Has("--from"),
@@ -14599,27 +14599,36 @@ fn events_list_preserves_rpc_errors() {
     }
 }
 
-fn transfer_signature() -> String {
-    format!(
-        "0x{}",
-        hex::encode(*thruput_erc20_if::TransferEvent::SIGNATURE)
-    )
+fn transfer_signatures() -> [String; 2] {
+    [
+        *thruput_erc20_if::TransferEvent::SIGNATURE,
+        *thruput_token_if::TransferEvent::SIGNATURE,
+    ]
+    .map(|signature| format!("0x{}", hex::encode(signature)))
 }
 
-fn mint_signature() -> String {
-    format!("0x{}", hex::encode(*thruput_erc20_if::MintEvent::SIGNATURE))
+fn mint_signatures() -> [String; 2] {
+    [
+        *thruput_erc20_if::MintEvent::SIGNATURE,
+        *thruput_token_if::MintEvent::SIGNATURE,
+    ]
+    .map(|signature| format!("0x{}", hex::encode(signature)))
 }
 
-fn burn_signature() -> String {
-    format!("0x{}", hex::encode(*thruput_erc20_if::BurnEvent::SIGNATURE))
+fn burn_signatures() -> [String; 2] {
+    [
+        *thruput_erc20_if::BurnEvent::SIGNATURE,
+        *thruput_token_if::BurnEvent::SIGNATURE,
+    ]
+    .map(|signature| format!("0x{}", hex::encode(signature)))
 }
 
 fn all_token_event_filters(token: &str) -> serde_json::Value {
     serde_json::json!(
-        [transfer_signature(), mint_signature(), burn_signature()].map(
-            |signature| serde_json::json!({
+        [transfer_signatures(), mint_signatures(), burn_signatures()].map(
+            |signatures| serde_json::json!({
                 "addresses": [token],
-                "topics": { "topic0": [signature], "topic1": [], "topic2": [] },
+                "topics": { "topic0": signatures, "topic1": [], "topic2": [] },
             })
         )
     )
@@ -14669,7 +14678,7 @@ fn token_transfers_json_queries_signature_and_preserves_decoded_and_malformed_re
     let token = thruput_encoding::encode(&[0xa1; 32]);
     let from = thruput_encoding::encode(&[0xa2; 32]);
     let to = thruput_encoding::encode(&[0xa3; 32]);
-    let signature = transfer_signature();
+    let [signature, token_signature] = transfer_signatures();
     let amount_data = format!("0x{}", hex::encode(xdrs::cxs::encode(&125_i128).unwrap()));
     let negative_data = format!("0x{}", hex::encode(xdrs::cxs::encode(&-1_i128).unwrap()));
     let (rpc_url, rpc_server) = spawn_events_rpc(
@@ -14683,8 +14692,9 @@ fn token_transfers_json_queries_signature_and_preserves_decoded_and_malformed_re
                 token_event_json(("a4", 12, 1), [&token, &signature, &from, &to], &amount_data),
                 token_event_json(("a5", 11, 0), [&token, &signature, &from, &to], &negative_data),
                 token_event_json(("a4", 12, 1), [&token, &signature, &from, &to], &amount_data),
-                token_supply_event_json(("a6", 10, 0), &token, &mint_signature(), &to, &amount_data),
-                token_supply_event_json(("a7", 9, 0), &token, &burn_signature(), &from, &amount_data),
+                token_supply_event_json(("a6", 10, 0), &token, &mint_signatures()[1], &to, &amount_data),
+                token_supply_event_json(("a7", 9, 0), &token, &burn_signatures()[1], &from, &amount_data),
+                token_event_json(("a8", 8, 0), [&token, &token_signature, &from, &to], &amount_data),
             ],
             "nextCursor": "0xcafe",
             "latestIndexedBlockHeight": "12",
@@ -14721,7 +14731,8 @@ fn token_transfers_json_queries_signature_and_preserves_decoded_and_malformed_re
     assert_eq!(stdout["data"]["latestBlock"], "12");
     assert_eq!(stdout["data"]["oldestBlock"], "2");
     let records = stdout["data"]["records"].as_array().unwrap();
-    assert_eq!(records.len(), 5);
+    assert_eq!(records.len(), 6);
+    assert_eq!(records[5]["transfer"], records[0]["transfer"]);
     assert_eq!(records[0]["decodeStatus"], "decoded");
     assert_eq!(records[0]["transfer"]["kind"], "transfer");
     assert_eq!(records[0]["transfer"]["from"], from);
@@ -14752,25 +14763,25 @@ fn token_transfers_account_uses_four_server_side_filters_in_one_request() {
     let tmp = TempDir::new().unwrap();
     let token = thruput_encoding::encode(&[0xb1; 32]);
     let account = thruput_encoding::encode(&[0xb2; 32]);
-    let signature = transfer_signature();
+    let signatures = transfer_signatures();
     let (rpc_url, rpc_server) = spawn_events_rpc(
         serde_json::json!({
             "filters": [
                 {
                     "addresses": [token],
-                    "topics": { "topic0": [signature], "topic1": [address_topic(&account)], "topic2": [] },
+                    "topics": { "topic0": signatures, "topic1": [address_topic(&account)], "topic2": [] },
                 },
                 {
                     "addresses": [token],
-                    "topics": { "topic0": [signature], "topic1": [], "topic2": [address_topic(&account)] },
+                    "topics": { "topic0": signatures, "topic1": [], "topic2": [address_topic(&account)] },
                 },
                 {
                     "addresses": [token],
-                    "topics": { "topic0": [mint_signature()], "topic1": [address_topic(&account)], "topic2": [] },
+                    "topics": { "topic0": mint_signatures(), "topic1": [address_topic(&account)], "topic2": [] },
                 },
                 {
                     "addresses": [token],
-                    "topics": { "topic0": [burn_signature()], "topic1": [address_topic(&account)], "topic2": [] },
+                    "topics": { "topic0": burn_signatures(), "topic1": [address_topic(&account)], "topic2": [] },
                 },
             ],
             "start": { "order": "descending", "anchor": { "kind": "atEnd" } },
@@ -14830,20 +14841,19 @@ fn token_transfers_maps_directional_filters_and_cursor_to_one_query() {
         ),
     ] {
         let tmp = TempDir::new().unwrap();
-        let signature = transfer_signature();
         let mut filters = vec![serde_json::json!({
             "addresses": [token],
-            "topics": { "topic0": [signature], "topic1": topic1, "topic2": topic2 },
+            "topics": { "topic0": transfer_signatures(), "topic1": topic1, "topic2": topic2 },
         })];
         if filter_kind != "fromTo" {
-            let (supply_signature, participant) = if filter_kind == "from" {
-                (burn_signature(), &from)
+            let (signatures, participant) = if filter_kind == "from" {
+                (burn_signatures(), &from)
             } else {
-                (mint_signature(), &to)
+                (mint_signatures(), &to)
             };
             filters.push(serde_json::json!({
                 "addresses": [token],
-                "topics": { "topic0": [supply_signature], "topic1": [address_topic(participant)], "topic2": [] },
+                "topics": { "topic0": signatures, "topic1": [address_topic(participant)], "topic2": [] },
             }));
         }
         let (rpc_url, rpc_server) = spawn_events_rpc(
@@ -14890,7 +14900,7 @@ fn token_transfers_human_output_preserves_participants_and_malformed_evidence() 
     let token = thruput_encoding::encode(&[0xe1; 32]);
     let from = thruput_encoding::encode(&[0xe2; 32]);
     let to = thruput_encoding::encode(&[0xe3; 32]);
-    let signature = transfer_signature();
+    let [signature, _] = transfer_signatures();
     let amount_data = format!("0x{}", hex::encode(xdrs::cxs::encode(&125_i128).unwrap()));
     let malformed_data = "0xff";
     let (rpc_url, rpc_server) = spawn_events_rpc(
@@ -14917,7 +14927,7 @@ fn token_transfers_human_output_preserves_participants_and_malformed_evidence() 
                     "sequenceNumber": 2,
                     "event": {
                         "address": token,
-                        "topics": [mint_signature(), address_topic(&to)],
+                        "topics": [mint_signatures()[0], address_topic(&to)],
                         "data": amount_data,
                     },
                 },
@@ -14927,7 +14937,7 @@ fn token_transfers_human_output_preserves_participants_and_malformed_evidence() 
                     "sequenceNumber": 1,
                     "event": {
                         "address": token,
-                        "topics": [burn_signature(), address_topic(&from)],
+                        "topics": [burn_signatures()[0], address_topic(&from)],
                         "data": amount_data,
                     },
                 },
@@ -16965,8 +16975,9 @@ fn issuer_token_movements_count_clawback_once() {
     let movements: Vec<_> = issuer_event_fixture()
         .into_iter()
         .filter(|record| {
-            [transfer_signature(), mint_signature(), burn_signature()]
+            [transfer_signatures(), mint_signatures(), burn_signatures()]
                 .iter()
+                .flatten()
                 .any(|signature| record["event"]["topics"][0] == *signature)
         })
         .collect();

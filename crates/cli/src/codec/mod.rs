@@ -11,7 +11,7 @@ use thruput_xdr::types::ContractAddress;
 pub(crate) use thruput_client::codec::{
     AbortDecodeError, AddressFormatter, CallMetadata, ContractMetadata, DecodedAbort,
     MethodMetadata, SpecMethodMetadata, TypeDefIndex, decode_return_with_addresses,
-    format_contract_address, is_erc20_too_large,
+    format_contract_address,
 };
 
 pub(crate) fn encode_args(
@@ -84,6 +84,12 @@ pub(crate) fn decode_abort(
         }
         result => result,
     }
+}
+
+pub(crate) fn is_token_too_large(abort: Option<&Result<DecodedAbort, AbortDecodeError>>) -> bool {
+    thruput_client::codec::is_erc20_too_large(abort)
+        || matches!(abort, Some(Ok(error)) if error.exception_crate == Some("thruput-token-if")
+            && error.exception.as_deref() == Some("TokenError") && error.value == "TooLarge")
 }
 
 #[cfg(test)]
@@ -190,17 +196,27 @@ mod tests {
     }
 
     #[test]
+    fn token_overdraft_retains_its_exception_identity() {
+        use thruput_sdk::exn::Exn;
+        use thruput_token_if::TokenError;
+        let bytes = xdrs::cxs::encode(&(TokenError::SELECTOR, TokenError::TooLarge)).unwrap();
+        let decoded = decode_abort(&bytes, None);
+        assert!(is_token_too_large(Some(&decoded)));
+        assert_eq!(decoded.unwrap().exception.as_deref(), Some("TokenError"));
+    }
+
+    #[test]
     fn describe_registry_covers_wallet_ambient_exceptions() {
         // The registry's label/selector consistency is asserted upstream in
         // thruput-spec-tool; this only pins that the exceptions the CLI's
-        // wallet flows depend on stay registered. A permit flow can surface
-        // any of the last three: the wallet refuses the signed operation, the
-        // token refuses the grant, or the token refuses the transfer itself.
+        // wallet flows depend on stay registered.
         for name in [
             "LibraryExn",
             "ERC20Error",
             "SignedOpError",
             "ERC20PermitError",
+            "TokenError",
+            "TokenPermitError",
         ] {
             assert!(
                 thruput_spec_tool::describe::lookup(name).is_some(),

@@ -3922,6 +3922,7 @@ dependencies = [
  "thruput-sdk",
  "thruput-signing",
  "thruput-spec-tool",
+ "thruput-token-if",
  "thruput-toolchain",
  "thruput-xdr",
  "thruput-xdr-common",

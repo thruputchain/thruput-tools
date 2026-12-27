@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use thruput_erc20_if::{BurnEvent, MintEvent, TransferEvent};
 use thruput_json_rpc_types::events::{
     BlockAnchor, ContractAddressList, EventFilter, EventFilterList, EventQuery, EventTopicFilter,
     IterationOrder, PaginationCursor, TopicList,
@@ -23,7 +22,7 @@ use crate::token_json::{
 use crate::tx_utils::format_tx_hash;
 use crate::{CliError, Print};
 
-/// List one newest-first page of canonical ERC20 transfer events.
+/// List one newest-first page of ERC20 and Token movements.
 #[expect(clippy::too_many_arguments)]
 pub fn transfers(
     token_input: &str,
@@ -150,53 +149,60 @@ fn participant_report(
     }
 }
 
+impl TokenTransferKind {
+    fn signatures(self) -> [[u8; 32]; 2] {
+        use thruput_erc20_if as erc20;
+        use thruput_token_if as token;
+        match self {
+            Self::Transfer => [
+                *erc20::TransferEvent::SIGNATURE,
+                *token::TransferEvent::SIGNATURE,
+            ],
+            Self::Mint => [*erc20::MintEvent::SIGNATURE, *token::MintEvent::SIGNATURE],
+            Self::Burn => [*erc20::BurnEvent::SIGNATURE, *token::BurnEvent::SIGNATURE],
+        }
+    }
+}
+
 fn transfer_filters(
     token: ContractAddress,
     from: Option<ContractAddress>,
     to: Option<ContractAddress>,
     account: Option<ContractAddress>,
 ) -> Vec<EventFilter> {
+    use TokenTransferKind::{Burn, Mint, Transfer};
     if let Some(account) = account {
         return vec![
-            transfer_filter(token, Some(account), None),
-            transfer_filter(token, None, Some(account)),
-            supply_filter(token, *MintEvent::SIGNATURE, Some(account)),
-            supply_filter(token, *BurnEvent::SIGNATURE, Some(account)),
+            transfer_filter(token, Transfer, Some(account), None),
+            transfer_filter(token, Transfer, None, Some(account)),
+            transfer_filter(token, Mint, Some(account), None),
+            transfer_filter(token, Burn, Some(account), None),
         ];
     }
-    let mut filters = vec![transfer_filter(token, from, to)];
+    let mut filters = vec![transfer_filter(token, Transfer, from, to)];
     // A mint has no sender and a burn has no recipient. Neither matches an
     // explicit constraint on its absent participant, including the zero address.
     if from.is_none() {
-        filters.push(supply_filter(token, *MintEvent::SIGNATURE, to));
+        filters.push(transfer_filter(token, Mint, to, None));
     }
     if to.is_none() {
-        filters.push(supply_filter(token, *BurnEvent::SIGNATURE, from));
+        filters.push(transfer_filter(token, Burn, from, None));
     }
     filters
 }
 
-fn supply_filter(
-    token: ContractAddress,
-    signature: [u8; 32],
-    participant: Option<ContractAddress>,
-) -> EventFilter {
-    let mut filter = transfer_filter(token, participant, None);
-    filter.topics.topic0 = TopicList(VecM(vec![Topic(signature)]));
-    filter
-}
-
 fn transfer_filter(
     token: ContractAddress,
-    from: Option<ContractAddress>,
-    to: Option<ContractAddress>,
+    kind: TokenTransferKind,
+    first: Option<ContractAddress>,
+    second: Option<ContractAddress>,
 ) -> EventFilter {
     EventFilter {
         contract_addresses: ContractAddressList(VecM(vec![token])),
         topics: EventTopicFilter {
-            topic0: TopicList(VecM(vec![Topic(*TransferEvent::SIGNATURE)])),
-            topic1: TopicList(VecM(from.map(address_topic).into_iter().collect())),
-            topic2: TopicList(VecM(to.map(address_topic).into_iter().collect())),
+            topic0: TopicList(VecM(kind.signatures().map(Topic).to_vec())),
+            topic1: TopicList(VecM(first.map(address_topic).into_iter().collect())),
+            topic2: TopicList(VecM(second.map(address_topic).into_iter().collect())),
         },
     }
 }
@@ -251,13 +257,18 @@ enum TokenTransferDecodeError {
 fn decode_transfer(
     raw: &RawEventReport,
 ) -> Result<DecodedTokenTransferReport, TokenTransferDecodeError> {
-    let (kind, expected_topics) = match raw.topics.first().map(|topic| topic.0) {
-        Some(signature) if signature == *TransferEvent::SIGNATURE => {
-            (TokenTransferKind::Transfer, 3)
-        }
-        Some(signature) if signature == *MintEvent::SIGNATURE => (TokenTransferKind::Mint, 2),
-        Some(signature) if signature == *BurnEvent::SIGNATURE => (TokenTransferKind::Burn, 2),
-        _ => return Err(TokenTransferDecodeError::UnknownSignature),
+    use TokenTransferKind::{Burn, Mint, Transfer};
+    let signature = raw
+        .topics
+        .first()
+        .ok_or(TokenTransferDecodeError::UnknownSignature)?;
+    let kind = [Transfer, Mint, Burn]
+        .into_iter()
+        .find(|kind| kind.signatures().contains(&signature.0))
+        .ok_or(TokenTransferDecodeError::UnknownSignature)?;
+    let expected_topics = match kind {
+        Transfer => 3,
+        Mint | Burn => 2,
     };
     if raw.topics.len() != expected_topics {
         return Err(TokenTransferDecodeError::TopicCount {
@@ -595,7 +606,13 @@ mod tests {
         let from_to = transfer_filters(token, Some(from), Some(to), None);
         assert_eq!(from_to.len(), 1);
         assert_eq!(from_to[0].contract_addresses.0.0, vec![token]);
-        assert_eq!(from_to[0].topics.topic0.0.0, vec![signature]);
+        assert_eq!(
+            from_to[0].topics.topic0.0.0,
+            vec![
+                signature,
+                Topic(*thruput_token_if::TransferEvent::SIGNATURE)
+            ]
+        );
         assert_eq!(from_to[0].topics.topic1.0.0, vec![address_topic(from)]);
         assert_eq!(from_to[0].topics.topic2.0.0, vec![address_topic(to)]);
 
