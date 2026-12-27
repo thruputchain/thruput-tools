@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.50.0-rc.4
 
 ### Protocol 0.87.0 and Rust SDK
 
