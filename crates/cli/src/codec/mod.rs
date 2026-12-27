@@ -179,20 +179,30 @@ mod tests {
     }
 
     #[test]
-    fn decode_abort_decodes_erc20_permit_error_without_metadata() {
-        let bytes = xdrs::cxs::encode(&(
-            <thruput_erc20_permit_if::ERC20PermitError as thruput_sdk::exn::Exn>::SELECTOR,
-            thruput_erc20_permit_if::ERC20PermitError::NotSpender,
-        ))
-        .expect("bug: ERC20 permit exception should encode");
-
-        let decoded =
-            decode_abort(&bytes, None).expect("bug: ERC20 permit exception should decode");
-
-        assert_eq!(decoded.exception.as_deref(), Some("ERC20PermitError"));
-        assert_eq!(decoded.value, serde_json::json!("NotSpender"));
-        assert_eq!(decoded.exception_crate, Some("thruput-erc20-permit-if"));
-        assert_eq!(decoded.exception_version, Some("0.1"));
+    fn decode_abort_decodes_permit_errors_without_metadata() {
+        use thruput_erc20_permit_if::ERC20PermitError;
+        use thruput_sdk::exn::Exn;
+        use thruput_token_permit_if::TokenPermitError;
+        for (bytes, name, origin) in [
+            (
+                xdrs::cxs::encode(&(ERC20PermitError::SELECTOR, ERC20PermitError::NotSpender)),
+                "ERC20PermitError",
+                "thruput-erc20-permit-if",
+            ),
+            (
+                xdrs::cxs::encode(&(TokenPermitError::SELECTOR, TokenPermitError::NotSpender)),
+                "TokenPermitError",
+                "thruput-token-permit-if",
+            ),
+        ] {
+            let decoded = decode_abort(&bytes.unwrap(), None);
+            assert!(!is_token_too_large(Some(&decoded)));
+            let decoded = decoded.unwrap();
+            assert_eq!(decoded.exception.as_deref(), Some(name));
+            assert_eq!(decoded.value, serde_json::json!("NotSpender"));
+            assert_eq!(decoded.exception_crate, Some(origin));
+            assert_eq!(decoded.exception_version, Some("0.1"));
+        }
     }
 
     #[test]

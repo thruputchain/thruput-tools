@@ -3923,6 +3923,7 @@ dependencies = [
  "thruput-signing",
  "thruput-spec-tool",
  "thruput-token-if",
+ "thruput-token-permit-if",
  "thruput-toolchain",
  "thruput-xdr",
  "thruput-xdr-common",

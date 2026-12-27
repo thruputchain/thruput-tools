@@ -89,6 +89,7 @@ thruput-json-rpc-api = { workspace = true }
 thruput-sdk = { workspace = true }
 pretty_assertions = { workspace = true }
 thruput-erc20-permit-if = { workspace = true }
+thruput-token-permit-if = { workspace = true }
 serial_test = { workspace = true }
 vt100 = { workspace = true }
 

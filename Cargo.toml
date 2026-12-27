@@ -107,6 +107,7 @@ thruput-u256 = { version = "=0.68.0-rc.6", features = ["software-arithmetic"] }
 thruput-erc20-if = { version = "=0.1.85-rc.6" }
 thruput-token-if = { version = "=0.1.85-rc.6" }
 thruput-erc20-permit-if = { version = "=0.1.85-rc.6" }
+thruput-token-permit-if = { version = "=0.1.85-rc.6" }
 thruput-sdk = { version = "=0.68.0-rc.6" }
 
 # --- xdrs (crates.io, published as thruput-*) ---
