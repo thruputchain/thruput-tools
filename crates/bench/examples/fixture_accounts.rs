@@ -1,14 +1,8 @@
-//! Print the public identities `thruput-bench --account-seed <seed>` signs with.
-//!
 //! usage: fixture_accounts <seed> <count>
 //!
-//! Output is one JSON array of runtime-manifest bootstrap account entries:
-//! `{index, role: "local_user", publicKey, walletAddress, initialStorageTokens: "0"}`
-//! (base58). Replace a hosted runtime manifest's `bootstrapAccounts` with it and
-//! pass that file as `--runtime-manifest` together with the same
-//! `--account-seed` and `--accounts <count>`. The entries carry no allocation:
-//! fund each `walletAddress` (for example with `faucet_requestAirdrop`) before
-//! benchmarking. These are public test keys for disposable chains.
+//! Prints the `bootstrapAccounts` that `thruput-bench --account-seed <seed>` signs
+//! with. Entries carry no allocation, so fund each `walletAddress` first.
+
 use thruput_json_rpc_types::base58::Base58;
 use thruput_signing::{PubkeyAccount, derive_dev_account_signer};
 

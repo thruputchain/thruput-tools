@@ -58,7 +58,7 @@ pub(super) fn generate_tx_batch(
         .map(|n| n.get())
         .unwrap_or(1)
         .min(count.max(1));
-    let chunk = count.div_ceil(threads.max(1)).max(1);
+    let chunk = count.div_ceil(threads).max(1);
     let parts: Vec<Result<Vec<PreparedTransaction>, BenchError>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..count)
             .step_by(chunk)
@@ -80,11 +80,11 @@ pub(super) fn generate_tx_batch(
             .map(|handle| handle.join().expect("bug: signing thread panicked"))
             .collect()
     });
-    let mut out = Vec::with_capacity(count);
+    let mut transactions = Vec::with_capacity(count);
     for part in parts {
-        out.extend(part?);
+        transactions.extend(part?);
     }
-    Ok(out)
+    Ok(transactions)
 }
 
 fn generate_tx_range(

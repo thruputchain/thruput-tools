@@ -339,8 +339,8 @@ async fn run(cli: Cli) -> Result<(), BenchError> {
             .to_network_hash();
         // Start load nonces at the current time so a rerun never replays an earlier run.
         let nonce_start = u64::try_from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
                 .map_err(|error| BenchError::Setup(error.to_string()))?
                 .as_nanos(),
         )
