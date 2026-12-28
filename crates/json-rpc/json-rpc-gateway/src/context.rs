@@ -1221,7 +1221,7 @@ mod tests {
             .expect("bug: test server should have local addr");
         let mut services = ServiceMap::new();
         services.add_service(Box::new(ServedAsVersion { handler, version }));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle)
     }
 
