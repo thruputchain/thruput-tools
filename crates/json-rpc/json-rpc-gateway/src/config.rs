@@ -204,12 +204,11 @@ pub struct AdaptiveBatchConfig {
     /// new requests fail immediately with `Overloaded`.
     pub ingress_queue_depth: usize,
 
-    /// Maximum time in microseconds to wait for more items after taking
-    /// the first item. Defaults to zero (immediate dispatch). Tokio timers
-    /// have roughly 1 ms resolution, so values below 1000 can wait about 1 ms.
+    /// Maximum time in milliseconds to wait for more items after taking
+    /// the first item. Defaults to zero (immediate dispatch).
     /// A batch never waits more than a tenth of the backend time any of its
     /// requests has left.
-    pub linger_us: u64,
+    pub linger_ms: u64,
 
     /// Size at which a lingering batch fires early, capped by `max_size`.
     /// Defaults to 64. A value of 0 or 1 disables lingering.
@@ -223,7 +222,7 @@ impl Default for AdaptiveBatchConfig {
             max_inflight_batches: 4,
             max_size: 1000,
             ingress_queue_depth: 10_000,
-            linger_us: 0,
+            linger_ms: 0,
             linger_target_size: 64,
         }
     }
@@ -736,16 +735,16 @@ mod tests {
             toml::from_str::<GatewayConfig>("[batch]\nmax_size = 10\n[storage]\nmax_size = 20")
                 .unwrap();
         for slot in [defaults.batch, defaults.storage] {
-            assert_eq!(slot.linger_us, 0);
+            assert_eq!(slot.linger_ms, 0);
             assert_eq!(slot.linger_target_size, 64);
         }
 
         let config =
-            toml::from_str::<GatewayConfig>("[batch]\nlinger_us = 1500\nlinger_target_size = 8")
+            toml::from_str::<GatewayConfig>("[batch]\nlinger_ms = 2\nlinger_target_size = 8")
                 .unwrap();
-        assert_eq!(config.batch.linger_us, 1500);
+        assert_eq!(config.batch.linger_ms, 2);
         assert_eq!(config.batch.linger_target_size, 8);
-        assert_eq!(config.storage.linger_us, 0);
+        assert_eq!(config.storage.linger_ms, 0);
         assert_eq!(config.storage.linger_target_size, 64);
     }
 

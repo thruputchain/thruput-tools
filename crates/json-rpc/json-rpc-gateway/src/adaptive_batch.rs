@@ -222,7 +222,7 @@ impl<I: Send + 'static> AdaptiveBatcher<I> {
                 ingress,
                 max_inflight: config.max_inflight_batches.max(1),
                 max_size,
-                linger: Duration::from_micros(config.linger_us),
+                linger: Duration::from_millis(config.linger_ms),
                 linger_target_size: config.linger_target_size.min(max_size),
                 processor: processor.clone(),
                 component,
@@ -395,7 +395,7 @@ mod tests {
 
     fn linger_config() -> AdaptiveBatchConfig {
         AdaptiveBatchConfig {
-            linger_us: LINGER.as_micros().try_into().unwrap(),
+            linger_ms: LINGER.as_millis().try_into().unwrap(),
             ..test_config()
         }
     }
