@@ -5,7 +5,6 @@
 //! selects the highest untried version inside `low..=high` and stops with
 //! [`NegotiateError::NoSharedVersion`] when none remains.
 
-use std::fmt;
 use std::future::Future;
 
 /// One version-probe attempt against an ONC-RPC endpoint.
@@ -25,9 +24,12 @@ pub enum ProbeOutcome<T, E> {
 }
 
 /// Failure when negotiating a program version.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum NegotiateError<E> {
     /// No version in `known` fell inside the server's advertised `low..=high`.
+    #[error(
+        "{service} shares no RPC program version with hogd (gateway tried {tried:?}, hogd serves {server_low}..={server_high})"
+    )]
     NoSharedVersion {
         /// Service label for diagnostics (for example `SchedGateway`).
         service: &'static str,
@@ -39,43 +41,14 @@ pub enum NegotiateError<E> {
         server_high: u32,
     },
     /// The caller passed an empty `known` version slice.
+    #[error("{service} has no known RPC program versions configured")]
     NoKnownVersions {
         /// Service label for diagnostics.
         service: &'static str,
     },
     /// Underlying RPC or transport error on an attempted version.
+    #[error(transparent)]
     Probe(E),
-}
-
-impl<E: fmt::Display> fmt::Display for NegotiateError<E> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoSharedVersion {
-                service,
-                tried,
-                server_low,
-                server_high,
-            } => write!(
-                f,
-                "{service} shares no RPC program version with hogd (gateway tried {tried:?}, hogd serves {server_low}..={server_high})"
-            ),
-            Self::NoKnownVersions { service } => {
-                write!(f, "{service} has no known RPC program versions configured")
-            }
-            Self::Probe(err) => err.fmt(f),
-        }
-    }
-}
-
-/// `Probe` is transparent: it displays as the probe error, so it forwards that
-/// error's source instead of naming the error itself a second time.
-impl<E: std::error::Error + 'static> std::error::Error for NegotiateError<E> {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Probe(err) => err.source(),
-            Self::NoSharedVersion { .. } | Self::NoKnownVersions { .. } => None,
-        }
-    }
 }
 
 /// Return the highest untried version in `known` within `low..=high`.

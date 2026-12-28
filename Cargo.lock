@@ -4219,6 +4219,7 @@ version = "0.50.0-rc.4"
 dependencies = [
  "serde_json",
  "sha2",
+ "thiserror 2.0.21",
  "thruput-db-gateway",
  "thruput-indexer",
  "thruput-json-rpc-server",
