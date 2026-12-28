@@ -79,11 +79,17 @@ impl<P: BatchProcessor> Shard<P> {
     }
 
     /// How long `item` may linger: the configured time, capped at a tenth of
-    /// its remaining backend time so the call itself can still finish.
+    /// its remaining backend time so the call itself can still finish. Tokio
+    /// timers round up to a millisecond, so a shorter cap means no wait at all.
     fn linger_until(&self, item: &P::Item) -> Instant {
         let linger = P::deadline(item).map_or(self.linger, |deadline| {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            self.linger.min(remaining / 10)
+            let cap = remaining / 10;
+            if cap < Duration::from_millis(1) {
+                Duration::ZERO
+            } else {
+                self.linger.min(cap)
+            }
         });
         Instant::now() + linger
     }
@@ -121,6 +127,7 @@ impl<P: BatchProcessor> Shard<P> {
                         }
                     }
                     if let Some(deadline) = deadline
+                        && deadline > Instant::now()
                         && items.len() < self.linger_target_size
                     {
                         let timer = sleep_until(deadline);
@@ -139,10 +146,13 @@ impl<P: BatchProcessor> Shard<P> {
                                     let Some((item, parent)) = maybe_item else { break; };
                                     crate::telemetry::link_request(&span, &parent);
                                     let until = self.linger_until(&item);
+                                    items.push(item);
+                                    if until <= Instant::now() {
+                                        break;
+                                    }
                                     if until < timer.deadline() {
                                         timer.as_mut().reset(until);
                                     }
-                                    items.push(item);
                                 }
                             }
                         }
@@ -512,6 +522,31 @@ mod tests {
             }
             assert_eq!(received.recv().await.unwrap(), budgets.len());
             assert!(start.elapsed() < LINGER, "{:?}", start.elapsed());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn linger_is_skipped_when_its_cap_is_below_the_timer_resolution() {
+        let long = Duration::from_mins(1);
+        // A tenth of 5 ms is below the timer's 1 ms resolution.
+        let tight = Duration::from_millis(5);
+        for budgets in [vec![tight], vec![long, tight]] {
+            let (sender, mut received) = mpsc::unbounded_channel();
+            let batcher = AdaptiveBatcher::spawn(
+                "test batcher",
+                "test_batcher",
+                &linger_config(),
+                &Arc::new(DeadlineProcessor(sender)),
+                GatewayMetrics::for_tests(),
+            );
+            for budget in &budgets {
+                // Let an earlier item start lingering before the next arrives.
+                tokio::task::yield_now().await;
+                batcher.try_send(Instant::now() + *budget, 0).unwrap();
+            }
+            let start = tokio::time::Instant::now();
+            assert_eq!(received.recv().await.unwrap(), budgets.len());
+            assert_eq!(start.elapsed(), Duration::ZERO);
         }
     }
 
