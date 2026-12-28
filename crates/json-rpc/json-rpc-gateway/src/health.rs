@@ -3048,7 +3048,7 @@ mod tests {
         use crate::submitter::{SchedulerSink, SubmitSink};
 
         let (addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let client = connect_optional_scheduler(
             X23MultiplexConnections::default(),
             &addr.to_string(),
@@ -3066,7 +3066,8 @@ mod tests {
         assert!(matches!(
             sink.submit(
                 batch(),
-                std::time::Instant::now() + Duration::from_millis(25)
+                // Long enough for the handler to start on a loaded runner.
+                std::time::Instant::now() + Duration::from_millis(250)
             )
             .await,
             Err(RpcServerError::BackendTimeout)
