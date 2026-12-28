@@ -1551,10 +1551,18 @@ mod tests {
     struct HandlerGate {
         calls: Arc<AtomicUsize>,
         release: Arc<tokio::sync::Notify>,
-        fail: Arc<std::sync::atomic::AtomicBool>,
+        fail: Arc<AtomicBool>,
     }
 
     impl HandlerGate {
+        /// Releases the waiting handlers once `calls` of them have started.
+        async fn release_after(&self, calls: usize) {
+            while self.calls.load(Ordering::SeqCst) < calls {
+                tokio::task::yield_now().await;
+            }
+            self.release.notify_waiters();
+        }
+
         async fn wait(&self) {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.release.notified().await;
@@ -3008,12 +3016,7 @@ mod tests {
         assert_eq!(gate.calls.load(Ordering::SeqCst), 1);
 
         let next = sink.get_tip(std::time::Instant::now() + Duration::from_secs(1));
-        let release = async {
-            while gate.calls.load(Ordering::SeqCst) < 2 {
-                tokio::task::yield_now().await;
-            }
-            gate.release.notify_waiters();
-        };
+        let release = gate.release_after(2);
         let (result, ()) = tokio::time::timeout(Duration::from_secs(2), async {
             tokio::join!(next, release)
         })
@@ -3024,12 +3027,7 @@ mod tests {
 
         gate.fail.store(true, Ordering::SeqCst);
         let next = sink.get_tip(std::time::Instant::now() + Duration::from_secs(1));
-        let release = async {
-            while gate.calls.load(Ordering::SeqCst) < 3 {
-                tokio::task::yield_now().await;
-            }
-            gate.release.notify_waiters();
-        };
+        let release = gate.release_after(3);
         let (result, ()) = tokio::time::timeout(Duration::from_secs(2), async {
             tokio::join!(next, release)
         })
@@ -3083,12 +3081,7 @@ mod tests {
             calls.submit.fail.store(fail, Ordering::SeqCst);
             let expected_calls = if fail { 3 } else { 2 };
             let next = sink.submit(batch(), std::time::Instant::now() + Duration::from_secs(1));
-            let release = async {
-                while calls.submit.calls.load(Ordering::SeqCst) < expected_calls {
-                    tokio::task::yield_now().await;
-                }
-                calls.submit.release.notify_waiters();
-            };
+            let release = calls.submit.release_after(expected_calls);
             let (result, ()) = tokio::time::timeout(Duration::from_secs(2), async {
                 tokio::join!(next, release)
             })
