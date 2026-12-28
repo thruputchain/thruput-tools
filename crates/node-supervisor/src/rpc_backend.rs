@@ -7,7 +7,6 @@
 //! `DbGateway` endpoints.
 
 use async_trait::async_trait;
-use rpc_driver::{ConnectionConfig, ServiceMap};
 use std::{fmt, net::SocketAddr};
 use thruput_db_gateway::DbGateway_DbGateway1_Client;
 use thruput_hogd_backend::{db_gateway as shared_db_gateway, intro};
@@ -20,7 +19,7 @@ use thruput_node_rpc::{
     sched_gateway::SchedGateway_SchedGateway1_Client,
 };
 use thruput_x23_transport::{
-    HOGD_PROPOSAL_MESSAGE_SIZE, connect_with_config, hogd_large_message_config,
+    connect_with_config, hogd_large_message_config, hogd_proposal_message_config,
 };
 
 use crate::{
@@ -65,7 +64,7 @@ impl HogdDevSchedulerBackend {
             "hogd-dev scheduler coordinator",
             &coordinator_endpoint.to_string(),
             SCHEDULER_COORD_POOL_SIZE,
-            ConnectionConfig::new(Some(HOGD_PROPOSAL_MESSAGE_SIZE), ServiceMap::new()),
+            hogd_proposal_message_config(),
             SchedulerCoord_SchedulerCoord1_Client::new,
         )
         .await

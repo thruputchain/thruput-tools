@@ -1119,7 +1119,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
                 .lock()
                 .expect("bug: fake candidate mutex poisoned") = Some((block_id, expected));
         }
-        let batch_bytes = if self.mode == FakeSchedulerMode::AutomineLargeProposal {
+        let batch_len = if self.mode == FakeSchedulerMode::AutomineLargeProposal {
             thruput_x23_transport::HOGD_LARGE_MESSAGE_SIZE + 1
         } else {
             1
@@ -1129,8 +1129,8 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
                 block_id,
                 txs: ParallelSignedTransactionBatch::new(ParallelBatch {
                     segment_tokens: VecM(vec![1]),
-                    segment_bytes: VecM(vec![batch_bytes]),
-                    xdr: BytesM(vec![0x01; batch_bytes as usize]),
+                    segment_bytes: VecM(vec![batch_len]),
+                    xdr: BytesM(vec![0x01; batch_len as usize]),
                 }),
                 proposal: Proposal {
                     header,

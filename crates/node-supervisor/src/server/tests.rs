@@ -1523,7 +1523,10 @@ async fn scheduler_coordinator_accepts_proposal_over_64_mib() {
         .produce_block()
         .await
         .expect("bug: large proposal should commit");
-    assert_eq!(block.batch_xdr_bytes, 64 * 1024 * 1024 + 1);
+    assert_eq!(
+        block.batch_xdr_bytes,
+        thruput_x23_transport::HOGD_LARGE_MESSAGE_SIZE as usize + 1
+    );
     handle.stop().await.expect("bug: clean shutdown");
 }
 
