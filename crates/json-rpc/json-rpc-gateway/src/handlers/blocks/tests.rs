@@ -118,6 +118,9 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
                 outcome: Outcome::IndexerQueryHistoryUnavailable,
             }),
             3 => std::future::pending().await,
+            5 => Ok(EventPageResult::Default {
+                outcome: Outcome::IndexerQueryInternalFailure,
+            }),
             _ => Err(ProgramError::msg("history read failed")),
         }
     }
@@ -352,6 +355,10 @@ async fn check_native_history(ctx: &Arc<GatewayContext>, health: &crate::health:
         backend.native_events(context(), event(4)).await,
         Err(RpcServerError::BackendUnavailable(_))
     ));
+    assert!(matches!(
+        backend.native_events(context(), event(5)).await,
+        Err(RpcServerError::BackendUnavailable(_))
+    ));
     // Let the configured backend deadline expire before the outer request
     // deadline so this verifies both the public error and timeout metric.
     assert!(matches!(
@@ -361,7 +368,7 @@ async fn check_native_history(ctx: &Arc<GatewayContext>, health: &crate::health:
     let metrics = ctx.metrics.gather(&health.snapshot().await).unwrap();
     for (operation, outcome, count) in [
         ("get_events", "ok", 2),
-        ("get_events", "error", 1),
+        ("get_events", "error", 2),
         ("get_events", "timeout", 1),
         ("get_transactions_by_address", "ok", 2),
         ("get_transactions_by_block", "ok", 2),
@@ -440,7 +447,7 @@ async fn check_native_history_page_metrics(
     // replies count as success even when caller-side decoding rejects a page.
     for (operation, outcome, count) in [
         ("get_events", "ok", 7),
-        ("get_events", "error", 1),
+        ("get_events", "error", 2),
         ("get_transactions_by_address", "ok", 7),
         ("get_transactions_by_block", "ok", 7),
     ] {

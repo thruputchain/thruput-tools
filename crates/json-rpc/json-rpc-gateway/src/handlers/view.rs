@@ -38,13 +38,22 @@ fn view_deadline(
     backend_deadline(context, timeout)
 }
 
-/// Run `query` and return it with the result, which is decoded against it.
+/// The timepoint for a view sent now. A block can commit while a call waits for
+/// its lane, so the timepoint is chosen at dispatch; `earliest` keeps a retry at
+/// or after the tip that refused it.
+fn dispatch_timepoint(earliest: TimePoint) -> TimePoint {
+    shared_view::wall_clock_timepoint().max(earliest)
+}
+
+/// Run `query` at or after `earliest`. Returns the timepoint and query sent
+/// with the result, which is decoded against them.
 async fn batch_result(
     ctx: &GatewayContext,
     mut query: ViewGatewayBatchQuery,
+    earliest: TimePoint,
     deadline: Instant,
-) -> Result<(ViewGatewayBatchQuery, ViewGatewayBatchResult), RpcServerError> {
-    let result = timed_backend_call(
+) -> Result<(TimePoint, ViewGatewayBatchQuery, ViewGatewayBatchResult), RpcServerError> {
+    timed_backend_call(
         &ctx.metrics,
         &ctx.lanes.view,
         u32::try_from(query.calls.0.len()).unwrap_or(u32::MAX),
@@ -54,15 +63,18 @@ async fn batch_result(
         deadline,
         view_client(ctx, "viewBatch"),
         // The lane wait spent part of the deadline, so hogd gets only the
-        // budget that remains.
+        // budget that remains. A millisecond is the least it accepts.
         move |client, remaining| async move {
-            query.budget_millis = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX);
+            let stated = dispatch_timepoint(earliest);
+            let budget = remaining.max(Duration::from_millis(1));
+            shared_view::restate_view_batch(&mut query, stated, budget)
+                .expect("bug: a budget of at least a millisecond is valid");
             let result = client.viewgateway_view_batch(&query).await?;
-            Ok::<_, rpc_driver::RpcError>((query, result))
+            Ok::<_, rpc_driver::RpcError>((stated, query, result))
         },
         // Expected refusals are healthy backend round trips, even though the
         // public response remains an error for the caller.
-        |(_, result)| match result {
+        |(_, _, result)| match result {
             ViewGatewayBatchResult::ViewGatewayBatchOk { .. }
             | ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable { .. } => true,
             ViewGatewayBatchResult::Default { outcome } => {
@@ -72,11 +84,7 @@ async fn batch_result(
             _ => false,
         },
     )
-    .await;
-    if matches!(result, Err(RpcServerError::BackendTimeout)) {
-        ctx.metrics.observe_view_timeout();
-    }
-    result
+    .await
 }
 
 /// A hosted view runs at the gateway's wall clock: validators stamp blocks
@@ -97,13 +105,14 @@ async fn tip_after(
     shared_view::view_timepoint_refused(*stated, tip).then_some(tip)
 }
 
-/// Run `query` and return it with the result, so a retry can restate it.
+/// Run `query` at or after the timepoint it states, and return it as sent with
+/// the result, so a retry can restate it.
 async fn view_result(
     ctx: &GatewayContext,
-    query: TransactionViewQuery,
+    mut query: TransactionViewQuery,
     deadline: Instant,
 ) -> Result<(TransactionViewQuery, ViewGatewayResult), RpcServerError> {
-    let result = timed_backend_call(
+    timed_backend_call(
         &ctx.metrics,
         &ctx.lanes.view,
         1,
@@ -113,6 +122,7 @@ async fn view_result(
         deadline,
         view_client(ctx, "simulateInvocation"),
         move |client, _| async move {
+            query.block_timepoint = dispatch_timepoint(query.block_timepoint);
             let result = client.viewgateway_view(&query).await?;
             Ok::<_, rpc_driver::RpcError>((query, result))
         },
@@ -126,11 +136,7 @@ async fn view_result(
             )
         },
     )
-    .await;
-    if matches!(result, Err(RpcServerError::BackendTimeout)) {
-        ctx.metrics.observe_view_timeout();
-    }
-    result
+    .await
 }
 
 /// Simulate one invocation through hogd `ViewGateway`.
@@ -148,7 +154,7 @@ pub async fn native_simulate(
     let deadline = view_deadline(ctx, context)?;
     let (mut query, mut result) = view_result(ctx, query, deadline).await?;
     if matches!(result, ViewGatewayResult::ViewGatewayInvalidInput { .. })
-        && let Some(tip) = tip_after(ctx, context, &stated).await
+        && let Some(tip) = tip_after(ctx, context, &query.block_timepoint).await
     {
         query.block_timepoint = tip;
         (_, result) = view_result(ctx, query, deadline).await?;
@@ -168,17 +174,16 @@ pub async fn native_simulate_batch(
     let request = thruput_hogd_backend::native::simulations_request(request)?;
     let stated = shared_view::wall_clock_timepoint();
     let deadline = view_deadline(ctx, context)?;
-    let remaining = || deadline.saturating_duration_since(Instant::now());
-    let query = shared_view::view_batch_query(request, gas_limit, remaining(), limits, stated)?;
-    let (mut query, mut result) = batch_result(ctx, query, deadline).await?;
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let query = shared_view::view_batch_query(request, gas_limit, remaining, limits, stated)?;
+    let (stated, mut query, mut result) = batch_result(ctx, query, stated, deadline).await?;
     if matches!(
         result,
         ViewGatewayBatchResult::Default { outcome }
             if outcome == ViewGatewayBatchOutcome::ViewGatewayBatchInvalidRequest
     ) && let Some(tip) = tip_after(ctx, context, &stated).await
     {
-        shared_view::restate_view_batch(&mut query, tip, remaining())?;
-        (query, result) = batch_result(ctx, query, deadline).await?;
+        (_, query, result) = batch_result(ctx, query, tip, deadline).await?;
     }
     thruput_hogd_backend::native::simulations(&query, result)
 }

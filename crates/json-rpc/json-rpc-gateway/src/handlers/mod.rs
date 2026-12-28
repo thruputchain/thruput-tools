@@ -38,9 +38,8 @@ fn backend_deadline(
 ///
 /// `client` is resolved after the lane wait, so a call that queued across a
 /// reconnect uses the current connection. `call` gets that client and the time
-/// left at dispatch, which is always at least a millisecond. It is not run, and
-/// no backend request is recorded, if the deadline passes or the caller leaves
-/// first.
+/// left at dispatch. It is not run, and no backend request is recorded, if the
+/// deadline passes or the caller leaves first.
 ///
 /// A timeout becomes `BackendTimeout` and a transport failure
 /// `BackendUnavailable`, prefixed with `service`. `is_ok` says whether a
@@ -96,10 +95,10 @@ where
         // The wait used up the deadline; do not start work nobody can receive.
         return Err(RpcServerError::BackendTimeout);
     }
+    let (caller, task) = crate::lanes::CallerGuard::new(lane, permit, permits);
     let client = tokio::time::timeout_at(deadline.into(), client)
         .await
         .map_err(|_| RpcServerError::BackendTimeout)??;
-    let (caller, task) = crate::lanes::CallerGuard::new(lane, permit, permits);
     let (send, receive) = tokio::sync::oneshot::channel::<Result<T, RpcServerError>>();
     let metrics = metrics.clone();
     let service = service.to_owned();
@@ -113,7 +112,7 @@ where
         // its future once before reporting expiry. Check here so a call that
         // expired or lost its caller never reaches the backend.
         let remaining = deadline.saturating_duration_since(started_at);
-        if remaining < Duration::from_millis(1) || send.is_closed() {
+        if remaining.is_zero() || send.is_closed() {
             drop(task);
             let _ = send.send(Err(RpcServerError::BackendTimeout));
             return;
@@ -128,6 +127,10 @@ where
             Some(Ok(_) | Err(_)) => BackendRequestOutcome::Error,
         };
         metrics.observe_backend_request(backend, op, outcome, started_at.elapsed());
+        // Counted here because the caller may already have timed out and left.
+        if result.is_none() && matches!(backend, HealthBackend::ViewGateway) {
+            metrics.observe_view_timeout();
+        }
         let result = match result {
             None => Err(RpcServerError::BackendTimeout),
             Some(result) => result
