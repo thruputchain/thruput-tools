@@ -113,7 +113,7 @@ pub fn build_call_transaction(args: BuildCallTransaction) -> Transaction {
     };
 
     let uniquifier = Uniquifier {
-        block_expiry_height: BlockHeight::from(args.block_expiry_height),
+        block_expiry_height: BlockHeight::from_blocks(args.block_expiry_height),
         nonce: args.nonce,
     };
 
@@ -175,7 +175,7 @@ pub fn build_deploy_transaction(args: BuildDeployTransaction) -> Transaction {
     };
 
     let uniquifier = Uniquifier {
-        block_expiry_height: BlockHeight::from(args.block_expiry_height),
+        block_expiry_height: BlockHeight::from_blocks(args.block_expiry_height),
         nonce: args.nonce,
     };
 

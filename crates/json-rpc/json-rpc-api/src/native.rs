@@ -36,6 +36,9 @@ macro_rules! native_methods {
             get_transaction_receipt("getTransactionReceipt", named, plain): $crate::types::requests::TransactionQuery => $crate::types::responses::ReceiptResult;
             /// Read retained committed Transaction XDR. Unavailable does not prove nonexecution.
             get_transaction_input("getTransactionInput", named, plain): $crate::types::requests::TransactionQuery => $crate::types::responses::TransactionInputResult;
+            /// Read the receipt and retained input from one indexed lookup. Each half has
+            /// its single-method meaning; if either half fails its checks, the call fails.
+            get_transaction("getTransaction", named, plain): $crate::types::requests::TransactionQuery => $crate::types::responses::TransactionResult;
             /// Simulate an invocation without committing state.
             simulate_invocation("simulateInvocation", named, plain): $crate::types::requests::SimulateInvocationRequest => $crate::types::responses::SimulationResult;
             /// Simulate a batch against one state snapshot.
@@ -69,6 +72,21 @@ macro_rules! native_methods {
             /// Read the local scheduler pending count.
             /// Accepts omitted params, `{}`, `[]`, or `null`; clients send `{}`.
             get_pending_transaction_count("dev_getPendingTransactionCount", empty, plain): $crate::types::requests::EmptyRequest => $crate::types::responses::PendingTransactionCount;
+            /// Produce one block now; it can be empty. With a timepoint, the block takes exactly
+            /// that time and later blocks continue from it. Blocks only move forward in time.
+            produce_block("dev_produceBlock", named, plain): $crate::types::requests::ProduceBlockRequest => $crate::types::responses::ProducedBlock;
+            /// Produce several blocks now, in order, optionally a fixed interval apart.
+            /// On error, blocks already produced stay committed.
+            produce_blocks("dev_produceBlocks", named, plain): $crate::types::requests::ProduceBlocksRequest => $crate::types::responses::ProducedBlocks;
+            /// Give the next block exactly this timepoint. Later blocks continue from it.
+            set_next_block_timepoint("dev_setNextBlockTimepoint", named, plain): $crate::types::requests::SetNextBlockTimepointRequest => $crate::types::responses::BlockClock;
+            /// Move the block clock forward for every later block. Produces no block.
+            increase_time("dev_increaseTime", named, plain): $crate::types::requests::IncreaseTimeRequest => $crate::types::responses::BlockClock;
+            /// Give blocks without a pinned timepoint a fixed step from their parent, or follow
+            /// the wall clock again. A step of 0 freezes the clock. Produces no block.
+            set_block_time_step("dev_setBlockTimeStep", named, plain): $crate::types::requests::SetBlockTimeStepRequest => $crate::types::responses::BlockTimeStep;
+            /// Change how the local node produces blocks while it runs.
+            set_block_driver("dev_setBlockDriver", named, plain): $crate::types::requests::SetBlockDriverRequest => $crate::types::responses::BlockDriverStatus;
         }
     };
 }

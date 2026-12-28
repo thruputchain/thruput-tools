@@ -48,6 +48,7 @@ pub struct BlockInfo {
     pub txs_hash: SHA256Hash,
     pub storage_hash: StorageHash,
     pub events_hash: SHA256Hash,
+    pub outbound_hash: SHA256Hash,
     pub prev_block_hash: BlockHash,
     pub proposal_txs_hash: SHA256Hash,
     /// Opaque protocol upgrades selected by consensus for this block.
@@ -100,6 +101,7 @@ impl TryFrom<ConsensusValue> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            outbound_hash,
         } = proposal_header;
         ensure_base_extension("ProposalHeader.ext", ext)?;
 
@@ -114,6 +116,7 @@ impl TryFrom<ConsensusValue> for BlockInfo {
             txs_hash: Base58(txs_hash.into_inner()),
             storage_hash: Base58(storage_hash.into_inner()),
             events_hash: Base58(events_hash.into_inner()),
+            outbound_hash: Base58(outbound_hash.into_inner()),
             prev_block_hash: Base58(prev_hash.into_inner()),
             proposal_txs_hash: Base58(proposal_txs_hash.into_inner()),
             upgrades: upgrades

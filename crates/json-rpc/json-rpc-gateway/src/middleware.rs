@@ -1,4 +1,4 @@
-//! Tower middleware stack: CORS and request timeout.
+//! Tower middleware stack: HTTP metrics, CORS and request timeout.
 //!
 //! Request-level tracing is handled by jsonrpsee's built-in logger
 //! rather than tower-http's `TraceLayer`, which wraps the response body

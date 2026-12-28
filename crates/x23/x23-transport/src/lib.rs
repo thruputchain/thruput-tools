@@ -266,28 +266,6 @@ where
     .await
 }
 
-/// Like [`connect_with_config`], but tolerates connection refusal.
-pub async fn try_connect_with_config<C, F>(
-    service: &'static str,
-    addr: &str,
-    pool_size: usize,
-    connection_config: ConnectionConfig,
-    build: F,
-) -> Result<Option<C>, ConnectError>
-where
-    F: FnOnce(Arc<dyn RpcSender>) -> C,
-{
-    try_connect_with_config_and_canceled_call_policy(
-        service,
-        addr,
-        pool_size,
-        connection_config,
-        CanceledCallPolicy::ReplaceConnection,
-        build,
-    )
-    .await
-}
-
 /// Like [`try_connect`], with an explicit active-call cancellation policy.
 pub async fn try_connect_with_canceled_call_policy<C, F>(
     service: &'static str,

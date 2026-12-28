@@ -128,10 +128,6 @@ struct Cli {
     #[arg(long)]
     backend_connect_timeout_ms: Option<u64>,
 
-    /// Delay scheduler tip probes after building its x23 connection pool
-    #[arg(long)]
-    scheduler_reconnect_grace_ms: Option<u64>,
-
     /// Maximum total time to drain after a shutdown signal
     #[arg(long)]
     shutdown_grace_ms: Option<u64>,
@@ -231,7 +227,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         observability_listen = %config.observability_listen,
         health_required_backends = ?config.health_required_backends,
         backend_connect_timeout_ms = config.backend_connect_timeout_ms,
-        scheduler_reconnect_grace_ms = config.scheduler_reconnect_grace_ms,
         shutdown_grace_ms = config.shutdown_grace_ms,
         scheduler = %config.scheduler_address,
         indexer = ?config.indexer_address,
@@ -400,9 +395,6 @@ fn apply_cli_overrides(config: &mut GatewayConfig, cli: Cli) {
     }
     if let Some(timeout_ms) = cli.backend_connect_timeout_ms {
         config.backend_connect_timeout_ms = timeout_ms;
-    }
-    if let Some(grace_ms) = cli.scheduler_reconnect_grace_ms {
-        config.scheduler_reconnect_grace_ms = grace_ms;
     }
     if let Some(grace_ms) = cli.shutdown_grace_ms {
         config.shutdown_grace_ms = grace_ms;
@@ -727,6 +719,8 @@ mod tests {
             }
             for method in [
                 "getTransactionReceipt",
+                "getTransactionInput",
+                "getTransaction",
                 "getTransactionStatus",
                 "getBlockByHeight",
                 "getEvents",

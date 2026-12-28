@@ -1,4 +1,5 @@
 # Catch advisories filed against dependencies since we last pushed.
+# Written by habitrail (`habitrail rust policy --fix`).
 name: Rust dependency audit
 
 on:
@@ -10,23 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  scan:
-    name: Check dependency policy
-    permissions:
-      contents: read
-    uses: thruputchain/actions/.github/workflows/rust-dependency-policy.yml@af495ed44f45e032e437b2a8f6e6550a4b9390cc
-    with:
-      runs-on: namespace-profile-hogd-linux-2604
-      checks: advisories
-
-  # This workflow is asynchronous, so report problems by filing an issue
-  notify:
-    name: Report dependency problem
-    needs: scan
-    if: failure()
+  audit:
+    name: Dependency audit
     permissions:
       contents: read
       issues: write
-    uses: thruputchain/actions/.github/workflows/rust-advisory-issue.yml@af495ed44f45e032e437b2a8f6e6550a4b9390cc
-    with:
-      runs-on: namespace-profile-hogd-linux-2604
+    uses: thruputchain/actions/.github/workflows/rust-audit.yml@334358a82e2460e601b6e2734b7f42dc55dbe482

@@ -12,7 +12,7 @@
 use async_trait::async_trait;
 use thruput_json_rpc_server::native::{
     read::{NativeBlockPlane, NativeHistoryPlane, NativeStatePlane, StateKey},
-    transaction::{NativeReadError, NativeTransactionReadPlane},
+    transaction::{NativeReadError, NativeTransactionRead, NativeTransactionReadPlane},
 };
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError};
 use thruput_json_rpc_types::{
@@ -149,5 +149,13 @@ impl NativeTransactionReadPlane for StubBackend {
         _hash: TxHash,
     ) -> Result<out::TransactionStatus, NativeReadError> {
         Err(RpcServerError::NotImplemented("getTransactionStatus".into()).into())
+    }
+    #[tracing::instrument(skip_all)]
+    async fn native_transaction(
+        &self,
+        _context: RpcRequestContext,
+        _hash: TxHash,
+    ) -> Result<NativeTransactionRead, NativeReadError> {
+        Err(RpcServerError::NotImplemented("getTransaction".into()).into())
     }
 }

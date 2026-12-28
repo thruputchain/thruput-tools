@@ -45,8 +45,6 @@ async fn gateway(node: &NodeSupervisorHandle, log: &Path) -> (tokio::process::Ch
         .arg(node.hogd_readiness().manifest_path.as_ref().unwrap())
         .arg("--listen")
         .arg(address.to_string())
-        .arg("--scheduler-reconnect-grace-ms")
-        .arg("0")
         .stdout(std::process::Stdio::null())
         .stderr(std::fs::File::create(log).unwrap())
         .kill_on_drop(true)
@@ -91,7 +89,7 @@ async fn verify(
         .request::<output::BlockResult, _>(
             "getBlockByHeight",
             NamedParams(input::BlockQuery {
-                block_height: height.clone(),
+                block_height: height,
             }),
         )
         .await
@@ -103,7 +101,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: BlockHeight::from(0)
+                    block_height: BlockHeight::ZERO
                 })
             )
             .await
@@ -115,7 +113,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: BlockHeight::from(i64::MAX)
+                    block_height: BlockHeight::MAX
                 })
             )
             .await
@@ -127,7 +125,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: BlockHeight::from(-1)
+                    block_height: BlockHeight::from_blocks(-1)
                 })
             )
             .await
@@ -135,7 +133,7 @@ async fn verify(
     );
     for order in [IterationOrder::Ascending, IterationOrder::Descending] {
         let mut query = input::BlockPageRequest {
-            block_height: height.clone(),
+            block_height: height,
             start: Some(input::BlockStart { order }),
             cursor: None,
             limit: Some(1),
@@ -149,7 +147,7 @@ async fn verify(
                 )
                 .await
                 .unwrap();
-            assert_eq!(*page.oldest_indexed_block_height, 1);
+            assert_eq!(page.oldest_indexed_block_height.as_blocks(), 1);
             assert!(page.latest_indexed_block_height >= empty_height);
             assert_eq!(page.transactions.len(), 1);
             for item in page.transactions {
@@ -189,7 +187,7 @@ async fn verify(
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: empty_height.clone()
+                    block_height: empty_height
                 })
             )
             .await
@@ -292,11 +290,7 @@ async fn block_queries_match_receipts_through_both_servers_before_and_after_rest
             .unwrap();
         hashes.push(result.transaction_hash);
     }
-    node.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    node.block_producer().produce_block().await.unwrap();
     let height = tokio::time::timeout(Duration::from_secs(30), async {
         loop {
             if let Some(receipt) = client
@@ -320,7 +314,7 @@ async fn block_queries_match_receipts_through_both_servers_before_and_after_rest
         .request::<output::BlockResult, _>(
             "getBlockByHeight",
             NamedParams(input::BlockQuery {
-                block_height: height.clone(),
+                block_height: height,
             }),
         )
         .await
@@ -335,11 +329,7 @@ async fn block_queries_match_receipts_through_both_servers_before_and_after_rest
             .block_hash
     );
     assert_eq!(block.prev_block_hash, genesis.block_hash);
-    node.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    node.block_producer().produce_block().await.unwrap();
     let empty_height = client
         .request::<output::ChainTip, _>("getChainTip", NamedParams(input::EmptyRequest {}))
         .await
@@ -350,7 +340,7 @@ async fn block_queries_match_receipts_through_both_servers_before_and_after_rest
             .request::<output::BlockResult, _>(
                 "getBlockByHeight",
                 NamedParams(input::BlockQuery {
-                    block_height: empty_height.clone(),
+                    block_height: empty_height,
                 }),
             )
             .await
@@ -363,8 +353,8 @@ async fn block_queries_match_receipts_through_both_servers_before_and_after_rest
     .await
     .unwrap();
     let (mut process, remote) = gateway(&node, &dir.path().join("gateway.log")).await;
-    verify(&client, height.clone(), &hashes, empty_height.clone()).await;
-    verify(&remote, height.clone(), &hashes, empty_height.clone()).await;
+    verify(&client, height, &hashes, empty_height).await;
+    verify(&remote, height, &hashes, empty_height).await;
     process.kill().await.unwrap();
     process.wait().await.unwrap();
     node.stop().await.unwrap();
@@ -372,7 +362,7 @@ async fn block_queries_match_receipts_through_both_servers_before_and_after_rest
     let node = NodeSupervisorHandle::start(config).await.unwrap();
     let client = node_client(&node);
     let (mut process, remote) = gateway(&node, &dir.path().join("gateway-restart.log")).await;
-    verify(&client, height.clone(), &hashes, empty_height.clone()).await;
+    verify(&client, height, &hashes, empty_height).await;
     verify(&remote, height, &hashes, empty_height).await;
     process.kill().await.unwrap();
     process.wait().await.unwrap();

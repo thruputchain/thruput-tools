@@ -521,7 +521,8 @@ fn run_integration_against_node(
         ))
     })?;
     print.status(format_args!(
-        "Running RPC integration tests against {contract_address}..."
+        "Running RPC integration tests against {}...",
+        print.address_text(&contract_address)
     ));
 
     let mut env = integration_test_environment(
@@ -1062,7 +1063,10 @@ fn print_test_summary(report: &TestReport, print: &Print) {
     }
     if let Some(integration) = &report.integration {
         fields.push(("RPC URL".into(), integration.rpc_url.clone()));
-        fields.push(("Contract".into(), integration.contract_address.clone()));
+        fields.push((
+            "Contract".into(),
+            print.address_text(&integration.contract_address),
+        ));
     }
     print.outcome_card(
         if !report.success {

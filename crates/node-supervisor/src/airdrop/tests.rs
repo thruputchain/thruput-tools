@@ -8,12 +8,20 @@ use thruput_json_rpc_types::{
     block::ChainTip,
     hex::HexBytes,
     receipt::TransactionReceipt,
+    responses::{SchedulerError, SchedulerErrorName},
     transaction::{
         ConflictCode, ConflictDiagnostic, SchedulerTransactionErrorSource, TransactionStatus,
     },
 };
 
 use super::*;
+
+fn unfunded() -> RpcServerError {
+    RpcServerError::TxUnfunded(SchedulerError::Scheduler {
+        code: 4,
+        name: Some(SchedulerErrorName::InsufficientNativeTokens),
+    })
+}
 
 struct CountingBuilder {
     constructions: AtomicUsize,
@@ -77,7 +85,7 @@ impl AirdropBackend for TestBackend {
     async fn chain_tip(&self, context: RpcRequestContext) -> Result<ChainTip, RpcServerError> {
         self.contexts.lock().unwrap().push(context);
         Ok(ChainTip {
-            height: BlockHeight::from(7),
+            height: BlockHeight::from_blocks(7),
             block_hash: Base58(thruput_xdr::types::SHA256Hash::from([0x77; 32])),
         })
     }
@@ -478,33 +486,35 @@ async fn ambiguous_retry_resubmits_exact_signed_bytes_without_reconstruction() {
 
 #[tokio::test]
 async fn deterministic_submit_rejection_is_terminal_without_status_reconciliation() {
-    let backend = Arc::new(
-        TestBackend::new(vec![Err(RpcServerError::TxRejected("expired".into()))])
-            .with_status_results(vec![Err(RpcServerError::BackendUnavailable(
-                "status unavailable".into(),
-            ))]),
-    );
-    let builder = Arc::new(CountingBuilder {
-        constructions: AtomicUsize::new(0),
-        bytes: vec![2, 4, 6],
-    });
-    let rpc = test_rpc(backend.clone(), builder.clone(), 8, 4);
-    let request = test_request(12, 12);
+    for rejection in [RpcServerError::TxRejected("expired".into()), unfunded()] {
+        let backend = Arc::new(
+            TestBackend::new(vec![Err(rejection.clone())]).with_status_results(vec![Err(
+                RpcServerError::BackendUnavailable("status unavailable".into()),
+            )]),
+        );
+        let builder = Arc::new(CountingBuilder {
+            constructions: AtomicUsize::new(0),
+            bytes: vec![2, 4, 6],
+        });
+        let rpc = test_rpc(backend.clone(), builder.clone(), 8, 4);
+        let request = test_request(12, 12);
 
-    let first = rpc.request(request.clone()).await;
-    let second = rpc.request(request).await;
+        let first = rpc.request(request.clone()).await;
+        let second = rpc.request(request).await;
 
-    assert!(matches!(first, Err(RpcServerError::TxRejected(_))));
-    assert!(matches!(second, Err(RpcServerError::TxRejected(_))));
-    assert_eq!(builder.constructions.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        backend
-            .submissions
-            .lock()
-            .expect("bug: submissions lock should be available")
-            .len(),
-        1
-    );
+        assert_eq!(first.unwrap_err(), rejection);
+        assert_eq!(second.unwrap_err(), rejection);
+        assert_eq!(backend.status_results.lock().unwrap().len(), 1);
+        assert_eq!(builder.constructions.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            backend
+                .submissions
+                .lock()
+                .expect("bug: submissions lock should be available")
+                .len(),
+            1
+        );
+    }
 }
 
 #[tokio::test]
@@ -618,7 +628,7 @@ async fn recent_failure_retry_resubmits_exact_signed_bytes() {
     let backend = Arc::new(
         TestBackend::new(vec![Ok(()), Ok(())]).with_status_results(vec![Ok(
             TransactionStatus::RecentFailure {
-                attempt_height: BlockHeight::from(8),
+                attempt_height: BlockHeight::from_blocks(8),
                 cause: thruput_json_rpc_types::transaction::TransactionFailureCause::DbConflict {
                     conflict: ConflictDiagnostic {
                         address: Base58(thruput_xdr::types::ContractAddress::from([0x44; 32])),
@@ -1103,7 +1113,7 @@ async fn committed_receipt_wins_over_retained_dropped_funding_status() {
     )]));
     *backend.receipt.lock().unwrap() = Some(TransactionReceipt {
         tx_hash: original.tx_hash,
-        height: BlockHeight::from(9),
+        height: BlockHeight::from_blocks(9),
         status: ExecStatus::Ok,
         events: vec![],
         return_data: Some(HexBytes(vec![])),
@@ -1117,7 +1127,9 @@ async fn committed_receipt_wins_over_retained_dropped_funding_status() {
         client_nonce: request.client_nonce,
     };
     let result = restarted.request(resumed_request).await;
-    assert!(matches!(result, Ok(AirdropAttemptResponse::Succeeded { height, .. }) if *height == 9));
+    assert!(
+        matches!(result, Ok(AirdropAttemptResponse::Succeeded { height, .. }) if height.as_blocks() == 9)
+    );
     assert!(backend.submissions.lock().unwrap().is_empty());
     assert_eq!(backend.status_results.lock().unwrap().len(), 1);
 }
@@ -1482,34 +1494,38 @@ async fn native_faucet_returns_pending_hash_after_one_submission() {
 #[tokio::test]
 async fn native_local_unresolved_retains_signed_bytes_and_stopped_cause() {
     use thruput_json_rpc_server::native::funding::NativeFundingPlane;
-    let dir = tempfile::tempdir().unwrap();
-    let backend = Arc::new(
-        TestBackend::new(vec![Err(RpcServerError::TxRejected("expired".into()))])
-            .with_status_results(vec![Ok(TransactionStatus::Unknown)]),
-    );
-    let rpc = durable_rpc(dir.path(), true, backend.clone());
-    let request = funding_request("7");
-    let error = NativeFundingPlane::fund_account(
-        &rpc,
-        thruput_json_rpc_types::requests::FundAccountRequest {
-            recipient: request.recipient,
-            raw_amount: 7,
-            client_nonce: request.client_nonce,
-            faucet: request.faucet,
-        },
-    )
-    .await
-    .unwrap_err();
-    assert_known_native_funding_error("dev_fundAccount", &error);
-    let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
-    assert_eq!(data["kind"], "localFundingUnresolved");
-    assert_eq!(data["cause"]["kind"], "fundingAttemptStopped");
-    assert_eq!(data["transactionHash"], data["cause"]["transactionHash"]);
-    assert_eq!(
-        data["signedTransaction"],
-        data["cause"]["signedTransaction"]
-    );
-    assert_eq!(backend.submissions.lock().unwrap().len(), 1);
+    for rejection in [RpcServerError::TxRejected("expired".into()), unfunded()] {
+        let dir = tempfile::tempdir().unwrap();
+        let backend = Arc::new(
+            TestBackend::new(vec![Err(rejection)])
+                .with_status_results(vec![Ok(TransactionStatus::Unknown)]),
+        );
+        let rpc = durable_rpc(dir.path(), true, backend.clone());
+        let request = funding_request("7");
+        let error = NativeFundingPlane::fund_account(
+            &rpc,
+            thruput_json_rpc_types::requests::FundAccountRequest {
+                recipient: request.recipient,
+                raw_amount: 7,
+                client_nonce: request.client_nonce,
+                faucet: request.faucet,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_known_native_funding_error("dev_fundAccount", &error);
+        let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
+        assert_eq!(data["kind"], "localFundingUnresolved");
+        assert_eq!(data["cause"]["kind"], "fundingAttemptStopped");
+        assert!(data["transactionHash"].is_string());
+        assert!(data["signedTransaction"].is_string());
+        assert_eq!(data["transactionHash"], data["cause"]["transactionHash"]);
+        assert_eq!(
+            data["signedTransaction"],
+            data["cause"]["signedTransaction"]
+        );
+        assert_eq!(backend.submissions.lock().unwrap().len(), 1);
+    }
 }
 
 #[tokio::test]
@@ -1527,7 +1543,7 @@ async fn native_local_success_requires_matching_receipt_and_preserves_output() {
             } else {
                 original.tx_hash
             },
-            height: 9.into(),
+            height: BlockHeight::from_blocks(9),
             status: ExecStatus::Ok,
             events: vec![],
             return_data: Some(HexBytes(vec![1, 2])),
@@ -1575,7 +1591,7 @@ async fn native_faucet_errors_keep_method_contract_and_omit_lossy_receipts() {
         if failed_receipt {
             *backend.receipt.lock().unwrap() = Some(TransactionReceipt {
                 tx_hash: original.tx_hash,
-                height: 9.into(),
+                height: BlockHeight::from_blocks(9),
                 status: ExecStatus::Reverted { message: None },
                 events: vec![],
                 return_data: None,
@@ -1642,7 +1658,7 @@ async fn native_faucet_does_not_cache_a_contradictory_execution_as_terminal() {
         let original = rpc.fund(request.clone()).await.unwrap();
         *backend.receipt.lock().unwrap() = Some(TransactionReceipt {
             tx_hash: original.tx_hash,
-            height: 9.into(),
+            height: BlockHeight::from_blocks(9),
             status,
             events: vec![],
             return_data,

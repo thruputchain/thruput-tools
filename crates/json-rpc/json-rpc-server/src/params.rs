@@ -72,9 +72,10 @@ mod tests {
         );
         assert!(error.data().is_none());
         assert_eq!(
-            *parse_named::<BlockQuery>(&Params::new(Some("{\"blockHeight\":\"812\"}")))
+            parse_named::<BlockQuery>(&Params::new(Some("{\"blockHeight\":\"812\"}")))
                 .unwrap()
-                .block_height,
+                .block_height
+                .as_blocks(),
             812
         );
     }

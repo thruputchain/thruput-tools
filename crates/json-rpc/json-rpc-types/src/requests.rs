@@ -11,7 +11,7 @@ pub(crate) fn read_height<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BlockHeight, D::Error> {
     let height = Decimal::<BlockHeight>::deserialize(deserializer)?.0;
-    if *height < 0 {
+    if height.as_blocks() < 0 {
         return Err(serde::de::Error::custom("blockHeight must be nonnegative"));
     }
     Ok(height)
@@ -115,10 +115,16 @@ BlockQuery {
 }
 }
 
+mod block_control;
 pub(crate) mod fields;
 pub(crate) mod funding;
 mod history;
 mod simulation;
+pub use block_control::{
+    BlockDriverMode, IncreaseTimeRequest, MAX_PRODUCE_BLOCKS, ProduceBlockRequest,
+    ProduceBlocksRequest, SetBlockDriverRequest, SetBlockTimeStepRequest,
+    SetNextBlockTimepointRequest,
+};
 pub use funding::{AirdropRequest, FundAccountRequest};
 pub use history::{
     AscendingAnchor, BlockPageRequest, BlockStart, DescendingAnchor, EventFilter, EventQuery,

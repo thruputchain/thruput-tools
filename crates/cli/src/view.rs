@@ -10,7 +10,7 @@ use crate::CliError;
 use crate::account_resolution::{resolve_address_target, resolve_contract_target};
 use crate::artifacts::ArtifactOptions;
 use crate::call::{ResolvedCall, resolve_call, selector_json};
-use crate::codec::{encode_args, format_contract_address};
+use crate::codec::encode_args;
 use crate::config::{ProfileOverrides, resolve_profile_with_overrides};
 
 #[derive(Debug, Clone)]

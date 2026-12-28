@@ -1,4 +1,5 @@
 use crate::CliError;
+use crate::config::AddressFormat;
 use serde::Serialize;
 use serde_json::json;
 use std::io::{self, IsTerminal, Write};
@@ -24,6 +25,7 @@ pub(crate) use wizard::{StepState, Wizard};
     reason = "Independent CLI switches retain their existing combinations and semantics"
 )]
 pub struct Print {
+    address_format: AddressFormat,
     quiet: bool,
     json: bool,
     trace_commands: bool,
@@ -37,8 +39,39 @@ pub struct Print {
 }
 
 impl Print {
+    pub(crate) fn with_address_format(mut self, format: Option<AddressFormat>) -> Self {
+        if !self.json {
+            // A broken config must not prevent unrelated commands from running.
+            let saved = || {
+                crate::config::load_address_format().unwrap_or_else(|error| {
+                    self.warn(format_args!("{error}; showing addresses as base58"));
+                    None
+                })
+            };
+            self.address_format = format.or_else(saved).unwrap_or_default();
+        }
+        self
+    }
+
+    pub(crate) fn address(&self, address: &thruput_xdr::types::ContractAddress) -> String {
+        self.address_formatter()(address)
+    }
+
+    pub(crate) fn address_formatter(&self) -> thruput_client::codec::AddressFormatter {
+        match self.address_format {
+            AddressFormat::Base58 => crate::codec::format_contract_address,
+            AddressFormat::Strkey => thruput_signing::strkey::format_contract_address,
+        }
+    }
+
+    /// Render a known address field from a report or saved binding.
+    pub(crate) fn address_text(&self, text: &str) -> String {
+        crate::codec::parse_contract_address(text)
+            .map_or_else(|_| text.to_owned(), |address| self.address(&address))
+    }
+
     /// Write plain data without terminal formatting or an added newline.
-    pub fn raw(&self, content: &str) -> io::Result<()> {
+    pub fn raw(content: &str) -> io::Result<()> {
         io::stdout().lock().write_all(content.as_bytes())
     }
 
@@ -92,6 +125,7 @@ impl Print {
 
     pub fn new(quiet: bool, json: bool) -> Self {
         Self {
+            address_format: AddressFormat::default(),
             quiet,
             json,
             trace_commands: false,
@@ -308,6 +342,17 @@ impl Print {
                 return;
             }
             self.emit_human(&msg.to_string());
+        }
+    }
+
+    /// Periodic search progress can accompany redirected JSON on an interactive stderr.
+    pub(crate) fn search_progress(&self, attempts: u64, elapsed: std::time::Duration) {
+        if !self.quiet && !self.non_interactive && io::stderr().is_terminal() {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "Searched {attempts} addresses in {:.1}s",
+                elapsed.as_secs_f64()
+            );
         }
     }
 
