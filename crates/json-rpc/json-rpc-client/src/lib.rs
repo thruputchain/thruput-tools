@@ -4,6 +4,9 @@
 //! through [`DecodedResponse`]. For transaction observation use
 //! [`poll_receipt`]; it retains commitment and never submits again.
 //!
+//! Call [`install_crypto_provider`] once, before building the first HTTPS
+//! transport, so TLS connections offer post-quantum key exchange.
+//!
 //! ```no_run
 //! use thruput_json_rpc_client::{DecodedResponse, HttpClientBuilder, NativeClient, NativeClientError};
 //! use thruput_json_rpc_client::types::{requests::EmptyRequest, responses::ChainTip};
@@ -26,3 +29,23 @@ pub use native::receipt::{
     KnownCommitment, ReceiptEvidence, ReceiptPollCause, ReceiptPollConfig, ReceiptPollError,
     ReceiptSource, poll_receipt,
 };
+
+/// Make aws-lc-rs the process TLS provider, so HTTPS connections offer
+/// post-quantum key exchange first.
+///
+/// Call this once, before building the first HTTPS client in a process.
+/// Without it, an HTTPS [`HttpClient`] installs *ring*, which offers only
+/// classical groups, for every client the process builds afterwards.
+///
+/// # Panics
+///
+/// A TLS provider is already installed: by an earlier call, or by an HTTPS
+/// client built before this one.
+pub fn install_crypto_provider() {
+    assert!(
+        rustls::crypto::aws_lc_rs::default_provider()
+            .install_default()
+            .is_ok(),
+        "bug: a TLS provider was already installed"
+    );
+}

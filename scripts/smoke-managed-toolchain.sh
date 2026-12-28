@@ -110,9 +110,11 @@ try:
                 deadline = time.monotonic() + 90
                 startup = None
                 while time.monotonic() < deadline:
-                    lines = output.read_text().splitlines()
-                    if lines:
-                        startup = json.loads(lines[0])
+                    # Wait for the newline: the node may have written only
+                    # part of its startup line so far.
+                    first_line, newline, _ = output.read_text().partition('\n')
+                    if newline:
+                        startup = json.loads(first_line)
                         break
                     if process.poll() is not None:
                         raise RuntimeError(f'{phase} exited {process.returncode}: {errors.read_text()}')

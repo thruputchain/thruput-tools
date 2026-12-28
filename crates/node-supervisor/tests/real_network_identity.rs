@@ -126,11 +126,7 @@ async fn fund(node: &NodeSupervisorHandle, recipient: ContractAddress) {
         )
         .await
         .unwrap();
-    node.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    node.block_producer().produce_block().await.unwrap();
     receipt(&client, response.transaction_hash).await;
     assert_eq!(balance(&client, recipient).await, before + 10_000_000);
 }
@@ -153,7 +149,7 @@ fn transfer(signer: &LocalSigner, recipient: ContractAddress) -> Transaction {
 }
 
 #[tokio::test]
-#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a compatible schema-4 real runtime"]
+#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a compatible real runtime"]
 #[expect(
     clippy::too_many_lines,
     reason = "one process qualification covers domain isolation and restart recovery"
@@ -216,11 +212,7 @@ async fn distinct_domains_and_persistent_identity() {
             .transaction_hash,
         hash
     );
-    a.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    a.block_producer().produce_block().await.unwrap();
     receipt(&a_client, hash).await;
     let sender_before = balance(&b_client, sender_address).await;
     let recipient_before = balance(&b_client, recipient_address).await;
@@ -235,11 +227,7 @@ async fn distinct_domains_and_persistent_identity() {
         if error.message().contains("authentication")),
         "{wrong_domain:?}"
     );
-    b.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    b.block_producer().produce_block().await.unwrap();
     assert!(
         b_client
             .request::<output::ReceiptResult, _>(
@@ -269,21 +257,18 @@ async fn distinct_domains_and_persistent_identity() {
             .transaction_hash,
         hash
     );
-    b.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    b.block_producer().produce_block().await.unwrap();
     receipt(&b_client, hash).await;
     let sender_after = balance(&b_client, sender_address).await;
     let recipient_after = balance(&b_client, recipient_address).await;
     assert!(sender_after <= sender_before - 1_000_000);
     assert_eq!(recipient_after, recipient_before + 1_000_000);
-    let height = *b_client
+    let height = b_client
         .request::<output::ChainTip, _>("getChainTip", NamedParams(input::EmptyRequest {}))
         .await
         .unwrap()
-        .block_height;
+        .block_height
+        .as_blocks();
     assert!(height >= 3);
     b.stop().await.unwrap();
     a.stop().await.unwrap();
@@ -309,11 +294,12 @@ async fn distinct_domains_and_persistent_identity() {
     );
     let restarted_client = client(&restarted);
     assert!(
-        *restarted_client
+        restarted_client
             .request::<output::ChainTip, _>("getChainTip", NamedParams(input::EmptyRequest {}))
             .await
             .unwrap()
             .block_height
+            .as_blocks()
             >= height
     );
     receipt(&restarted_client, hash).await;
@@ -328,11 +314,12 @@ async fn distinct_domains_and_persistent_identity() {
     // Also validate retained faucet signatures on restart, then continue the chain.
     fund(&restarted, recipient_address).await;
     assert!(
-        *restarted_client
+        restarted_client
             .request::<output::ChainTip, _>("getChainTip", NamedParams(input::EmptyRequest {}))
             .await
             .unwrap()
             .block_height
+            .as_blocks()
             > height
     );
     eprintln!(

@@ -1,21 +1,15 @@
 # Live-node commitment fixtures
 
-Captured from a live node on 2026-10-14 using the catalog-managed
-`x86_64-unknown-linux-gnu` release, commit
-`d401c3487704329e8c0b3b8cac9c296e07abf79c`. The node's runtime manifest
-reported the version and protocol below; `thruput-xdr` is the capture
-client's resolved binding version.
-
-| Fixture | hog-devnode | Protocol token | thruput-xdr |
-| --- | --- | --- | --- |
-| `bootstrap.hex` | `0.1.31-rc.7` | `hogp/5e10cec6536bc0d` | `0.55.0` |
-| `hundred-transactions.hex` | `0.1.31-rc.7` | `hogp/5e10cec6536bc0d` | `0.55.0` |
+Captured on 2026-12-18 from a local `x86_64-unknown-linux-gnu` build of
+`hog-devnode` at `4c667f512961ede591644753866440ec7aadec44`. The runtime
+manifest reported `hogp/494fd5a93b1345c`. The capture client used
+`thruput-xdr` `0.80.0`.
 
 Hex is the unmodified XDR `EventIndexerPulledBlock`, read using procedure 10
 only and archived from the node's origin by `examples/capture_origin.rs`, which
 appends through the same commitment-verifying store as `hog-firehose-store`.
 
-- `bootstrap.hex`: height 1 of a `local-dev` schema-4 bootstrap with a
+- `bootstrap.hex`: height 1 of a `local-dev` bootstrap with a
   faucet and one account (the `thruput-firehose:fixture` account zero);
   one bootstrap transaction, four emitted events.
 - `hundred-transactions.hex`: height 32 after 30 empty manual blocks;
@@ -28,9 +22,10 @@ The store checks the consensus hash and transaction body hashes only, with
 duplicate rejection. No key material is included; accounts use the public local
 development seed.
 
-To recapture, install the catalog node with `thruput toolchain install` and
-start `hog-devnode --bootstrap-manifest` with a schema-4 manifest that
-allocates the public key of `thruput-firehose:fixture` account zero. The node
+To recapture, use a node that matches the capture client's protocol and
+start `hog-devnode --bootstrap-manifest` with a manifest that
+allocates 1,000,000,000 storage tokens to the public key of
+`thruput-firehose:fixture` account zero. The node
 commits height 1 at startup, before any tailer can attach, and
 `hog-firehose-store tail` only bootstraps at the tip, so archive from origin
 with `examples/capture_origin.rs` and target height 1 instead. Run

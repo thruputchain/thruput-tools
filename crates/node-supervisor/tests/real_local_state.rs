@@ -17,7 +17,7 @@ use thruput_node_supervisor::{
 use thruput_signing::{LocalSigner, PubkeyAccount};
 
 #[tokio::test]
-#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a schema-4 real runtime"]
+#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a compatible real runtime"]
 async fn persistent_funding_manual_production_and_lock_handoff() {
     let binary = std::env::var_os("THRUPUT_DEVNODE_BINARY").expect("runtime binary is required");
     let dir = tempfile::tempdir().unwrap();
@@ -69,11 +69,7 @@ async fn persistent_funding_manual_production_and_lock_handoff() {
             .unwrap()
             .is_none()
     );
-    node.manual_block_producer()
-        .unwrap()
-        .produce_block()
-        .await
-        .unwrap();
+    node.block_producer().produce_block().await.unwrap();
     let receipt = tokio::time::timeout(std::time::Duration::from_secs(10), async {
         loop {
             if let Some(receipt) = client
@@ -119,7 +115,7 @@ async fn persistent_funding_manual_production_and_lock_handoff() {
 }
 
 #[tokio::test]
-#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a schema-4 real runtime"]
+#[ignore = "requires THRUPUT_DEVNODE_BINARY pointing to a compatible real runtime"]
 async fn stopped_raw_process_handle_releases_persistent_chain_lock() {
     use thruput_node_supervisor::HogdDevProcess;
     let binary = std::env::var_os("THRUPUT_DEVNODE_BINARY").expect("runtime binary is required");

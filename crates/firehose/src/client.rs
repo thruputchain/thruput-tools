@@ -234,7 +234,7 @@ mod tests {
         let live = listener.local_addr().unwrap();
         let mut services = rpc_driver::ServiceMap::new();
         services.add_service(Box::new(NotReadyServer));
-        let server = rpc_driver::RpcServer::new(listener, services).start().await;
+        let server = rpc_driver::RpcServer::new(listener, services).spawn();
         let mut attempted = Vec::new();
 
         let client = connect_addresses(
@@ -372,12 +372,12 @@ mod tests {
         let origin = thruput_indexer::IndexerOutboxOrigin {
             protocol: thruput_xdr::PROTOCOL_VERSION,
             epoch_sequence: 1,
-            first_height: 1.into(),
+            first_height: thruput_xdr::types::BlockHeight::from_blocks(1),
             first_prev_hash: thruput_xdr::types::ConsensusValueHash::new([0; 32].into()),
         };
         let initialized = thruput_indexer::IndexerInitializedProgress {
             origin,
-            contiguous_height: 0.into(),
+            contiguous_height: thruput_xdr::types::BlockHeight::ZERO,
             last_consensus_hash: thruput_xdr::types::ConsensusValueHash::new([0; 32].into()),
         };
         for progress in [

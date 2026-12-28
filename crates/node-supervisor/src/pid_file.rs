@@ -12,9 +12,6 @@ use tokio::time;
 
 use crate::NodeSupervisorError;
 
-#[cfg(unix)]
-use nix::unistd::Pid;
-
 /// Guard that owns the hogd-dev PID file for the supervisor lifetime.
 #[derive(Debug)]
 pub(crate) struct PidGuard {
@@ -396,7 +393,9 @@ struct ProcessInfo {
 #[cfg(unix)]
 fn process_info(target_pid: u32) -> Option<ProcessInfo> {
     let pid = pid_from_u32(target_pid)?;
-    let process_group = u32::try_from(nix::unistd::getpgid(Some(pid)).ok()?.as_raw()).ok()?;
+    // SAFETY: getpgid only reads the target's process group. It returns -1 on
+    // error, which the u32 conversion rejects.
+    let process_group = u32::try_from(unsafe { libc::getpgid(pid) }).ok()?;
 
     #[cfg(target_os = "linux")]
     let (parent_pid, program) = linux_process_parent_and_comm(target_pid)?;
@@ -544,7 +543,7 @@ fn signal_process_group(
 ) -> Result<(), NodeSupervisorError> {
     let target = process_group_signal_target(path, process_group)?;
 
-    let result = unsafe { libc::kill(target.as_raw(), signal) };
+    let result = unsafe { libc::kill(target, signal) };
     if result == 0 {
         return Ok(());
     }
@@ -567,7 +566,7 @@ fn process_group_exists(process_group: u32) -> bool {
         return false;
     };
 
-    crate::process::process_group_has_live_member(-target.as_raw()).unwrap_or(false)
+    crate::process::process_group_has_live_member(-target).unwrap_or(false)
 }
 
 #[cfg(unix)]
@@ -576,7 +575,7 @@ fn process_exists(pid: u32) -> bool {
         return false;
     };
 
-    let result = unsafe { libc::kill(target.as_raw(), 0) };
+    let result = unsafe { libc::kill(target, 0) };
     result == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
@@ -584,7 +583,7 @@ fn process_exists(pid: u32) -> bool {
 fn process_group_signal_target(
     path: &Path,
     process_group: u32,
-) -> Result<Pid, NodeSupervisorError> {
+) -> Result<libc::pid_t, NodeSupervisorError> {
     let target = i32::try_from(process_group)
         .ok()
         .filter(|process_group| *process_group > 0)
@@ -597,15 +596,12 @@ fn process_group_signal_target(
             ),
         })?;
 
-    Ok(Pid::from_raw(target))
+    Ok(target)
 }
 
 #[cfg(unix)]
-fn pid_from_u32(pid: u32) -> Option<Pid> {
-    i32::try_from(pid)
-        .ok()
-        .filter(|pid| *pid > 0)
-        .map(Pid::from_raw)
+fn pid_from_u32(pid: u32) -> Option<libc::pid_t> {
+    libc::pid_t::try_from(pid).ok().filter(|pid| *pid > 0)
 }
 
 #[cfg(test)]

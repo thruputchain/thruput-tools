@@ -66,10 +66,11 @@ fn invalid(message: &str) -> Error {
 
 /// The height every module keys records by, six levels inside the pulled record.
 fn block_height(pulled: &thruput_indexer::EventIndexerPulledBlock) -> i64 {
-    *pulled
+    pulled
         .block
         .payload
         .consensus_value
         .proposal_header
         .block_height
+        .as_blocks()
 }

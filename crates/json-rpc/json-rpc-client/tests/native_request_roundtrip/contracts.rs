@@ -81,7 +81,10 @@ fn invocation() -> Value {
 fn valid_request(method: &str) -> Value {
     match method {
         "sendTransaction" => json!({"signedTransaction": "0x0102"}),
-        "getTransactionStatus" | "getTransactionReceipt" | "getTransactionInput" => {
+        "getTransactionStatus"
+        | "getTransactionReceipt"
+        | "getTransactionInput"
+        | "getTransaction" => {
             json!({"transactionHash": address()})
         }
         "simulateInvocation" => invocation(),
@@ -140,7 +143,7 @@ fn assert_case(method: &str, value: &Value, accepted: bool) {
 fn all_core_methods_put_required_parameters_first() {
     let document = request_spec();
     let methods = document["methods"].as_array().unwrap();
-    assert_eq!(methods.len(), 21);
+    assert_eq!(methods.len(), 22);
     for method in methods {
         let mut saw_optional = false;
         for param in method["params"].as_array().unwrap() {
@@ -160,7 +163,7 @@ fn all_core_methods_put_required_parameters_first() {
 #[test]
 fn all_core_request_schemas_match_strict_parsing() {
     let document = request_spec();
-    assert_eq!(document["methods"].as_array().unwrap().len(), 21);
+    assert_eq!(document["methods"].as_array().unwrap().len(), 22);
     let meta: Value =
         serde_json::from_str(include_str!("../fixtures/openrpc-meta-1.14.9.json")).unwrap();
     jsonschema::options()

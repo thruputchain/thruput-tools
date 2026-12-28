@@ -19,7 +19,6 @@ workspace = true
 [dependencies]
 async-trait = { workspace = true }
 flate2 = { workspace = true }
-fs2 = { workspace = true }
 hex = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

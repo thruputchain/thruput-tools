@@ -1,14 +1,17 @@
 //! CLI compatibility adapters for the shared contract codec.
 
 use crate::CliError;
+#[cfg(test)]
 use serde_json::Value;
+#[cfg(test)]
 use thruput_contract_spec::ContractType;
 use thruput_contract_spec::{ContractSpecString, ContractTypeDef};
 use thruput_xdr::types::ContractAddress;
 
 pub(crate) use thruput_client::codec::{
-    AbortDecodeError, CallMetadata, ContractMetadata, DecodedAbort, MethodMetadata,
-    SpecMethodMetadata, TypeDefIndex, decode_return, format_contract_address, is_erc20_too_large,
+    AbortDecodeError, AddressFormatter, CallMetadata, ContractMetadata, DecodedAbort,
+    MethodMetadata, SpecMethodMetadata, TypeDefIndex, decode_return_with_addresses,
+    format_contract_address, is_erc20_too_large,
 };
 
 pub(crate) fn encode_args(
@@ -51,37 +54,22 @@ pub(crate) fn decode_spec_value(
     thruput_client::codec::decode_spec_value(ty, bytes, type_defs).map_err(Into::into)
 }
 
-pub(crate) fn decode_event_spec_value_from_reader(
-    ty: &ContractType,
-    reader: &mut xdrs::cxs::buf_reader::BufReader<'_>,
-    type_defs: &TypeDefIndex<'_>,
-    path: &str,
-    remaining_values: &mut usize,
-) -> Result<Value, CliError> {
-    thruput_client::codec::decode_event_spec_value_from_reader(
-        ty,
-        reader,
-        type_defs,
-        path,
-        remaining_values,
-    )
-    .map_err(Into::into)
-}
-
 /// Decode declared exceptions first, then the CLI's standard SDK exception registry.
 pub(crate) fn decode_abort(
     bytes: &[u8],
     metadata: Option<&CallMetadata>,
+    addresses: AddressFormatter,
 ) -> Result<DecodedAbort, AbortDecodeError> {
-    match thruput_client::codec::decode_abort(bytes, metadata) {
+    match thruput_client::codec::decode_abort_with_addresses(bytes, metadata, addresses) {
         Err(AbortDecodeError::Unknown { selector, payload }) => {
             if let Some(ambient) = thruput_spec_tool::describe::lookup_by_selector(selector) {
                 let described = thruput_spec_tool::describe::build_describe(ambient);
-                return thruput_client::codec::decode_abort_payload(
+                return thruput_client::codec::decode_abort_payload_with_addresses(
                     &described.exception.ty,
                     &described.type_defs,
                     selector,
                     &payload,
+                    addresses,
                 )
                 .map(|mut decoded| {
                     // Both come off the entry's own id now; describe used to
@@ -101,6 +89,13 @@ pub(crate) fn decode_abort(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn decode_abort(
+        bytes: &[u8],
+        metadata: Option<&CallMetadata>,
+    ) -> Result<DecodedAbort, AbortDecodeError> {
+        super::decode_abort(bytes, metadata, format_contract_address)
+    }
     #[test]
     fn declared_exception_wins_over_ambient_selector_collision() {
         let selector = <thruput_erc20_if::ERC20Error as thruput_sdk::exn::Exn>::SELECTOR;

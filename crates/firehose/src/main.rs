@@ -282,8 +282,9 @@ where
                         .await
                         .map_err(|_| Error::Invalid("tip sample timed out".into()))??;
                 if let ExpectedDBTip::kRPCNone { db_tip } = tip {
-                    let lag =
-                        (*db_tip.value.proposal_header.block_height - metrics.height.get()).max(0);
+                    let lag = (db_tip.value.proposal_header.block_height.as_blocks()
+                        - metrics.height.get())
+                    .max(0);
                     #[allow(clippy::cast_precision_loss)]
                     metrics.lag.set(lag as f64);
                 } else {
@@ -443,12 +444,13 @@ async fn ingest(
                         if skipped.is_multiple_of(10_000) {
                             tracing::info!(
                                 skipped,
-                                height = *pulled_block
+                                height = pulled_block
                                     .block
                                     .payload
                                     .consensus_value
                                     .proposal_header
-                                    .block_height,
+                                    .block_height
+                                    .as_blocks(),
                                 elapsed = bootstrap_start.elapsed().as_secs_f64(),
                                 "bootstrap fast-forward progress"
                             );
@@ -632,7 +634,7 @@ mod tests {
         services.add_service(Box::new(TipServer {
             sampled: sampled.clone(),
         }));
-        let server = RpcServer::new(listener, services).start().await;
+        let server = RpcServer::new(listener, services).spawn();
         let attempted = Arc::new(Mutex::new(Vec::new()));
         let start = tokio::time::Instant::now();
         let run = sample_tip_with(PROTOCOL_VERSION, Metrics::new().unwrap(), |deadline| {
@@ -749,7 +751,7 @@ mod tests {
             states: states.clone(),
             cursors: cursors.clone(),
         }));
-        let task = RpcServer::new(listener, services).start().await;
+        let task = RpcServer::new(listener, services).spawn();
         (endpoint, states, cursors, task)
     }
 
@@ -776,8 +778,7 @@ mod tests {
             .collect();
         let first: EventIndexerPulledBlock = xdrs::txs::decode(&hex::decode(hex).unwrap()).unwrap();
         let mut second = first.clone();
-        second.block.payload.consensus_value.prev_hash =
-            first.block.identity.consensus_hash.clone();
+        second.block.payload.consensus_value.prev_hash = first.block.identity.consensus_hash;
         second
             .block
             .payload
@@ -817,7 +818,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind(endpoint).await.unwrap();
         let mut services = ServiceMap::new();
         services.add_service(Box::new(Capture(captured.clone())));
-        let task = RpcServer::new(listener, services).start().await;
+        let task = RpcServer::new(listener, services).spawn();
         tokio::select! {
             result = &mut run => panic!("unexpected exit: {result:?}"),
             result = tokio::time::timeout(Duration::from_secs(5), async {
@@ -1066,7 +1067,7 @@ mod tests {
         test_blocks::rehash(&mut gap);
         let mut wrong_parent = second;
         wrong_parent.block.payload.consensus_value.prev_hash =
-            first.block.payload.consensus_value.prev_hash.clone();
+            first.block.payload.consensus_value.prev_hash;
         test_blocks::rehash(&mut wrong_parent);
         let mut origin = first.origin.clone();
         origin.epoch_sequence += 1;
@@ -1222,7 +1223,7 @@ mod tests {
         task.abort();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = listener.local_addr().unwrap().to_string();
-        let task = RpcServer::new(listener, ServiceMap::new()).start().await;
+        let task = RpcServer::new(listener, ServiceMap::new()).spawn();
         assert!(!client::discover(&endpoint, PROTOCOL_VERSION).await.unwrap());
         task.abort();
     }
