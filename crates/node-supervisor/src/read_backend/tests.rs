@@ -197,7 +197,7 @@ async fn start_counting_fake_scheduler(
         }),
     )));
     let server = RpcServer::new(listener, services);
-    let handle = server.start().await;
+    let handle = server.spawn();
     (addr, handle, lookups)
 }
 
@@ -391,7 +391,7 @@ async fn start_fake_indexer(
         ))),
     ));
     let server = RpcServer::new(listener, services);
-    let handle = server.start().await;
+    let handle = server.spawn();
     (addr, handle)
 }
 
@@ -548,7 +548,7 @@ async fn start_recording_fake_db_gateway(
         },
     ))));
     let server = RpcServer::new(listener, services);
-    let handle = server.start().await;
+    let handle = server.spawn();
     (addr, handle, requests)
 }
 

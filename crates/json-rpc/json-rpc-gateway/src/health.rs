@@ -2147,18 +2147,10 @@ mod tests {
                     ));
 
                     let mut handles = vec![
-                        RpcServer::new(scheduler_listener, scheduler_services)
-                            .start()
-                            .await,
-                        RpcServer::new(indexer_listener, indexer_services)
-                            .start()
-                            .await,
-                        RpcServer::new(db_gateway_listener, db_gateway_services)
-                            .start()
-                            .await,
-                        RpcServer::new(view_gateway_listener, view_gateway_services)
-                            .start()
-                            .await,
+                        RpcServer::new(scheduler_listener, scheduler_services).spawn(),
+                        RpcServer::new(indexer_listener, indexer_services).spawn(),
+                        RpcServer::new(db_gateway_listener, db_gateway_services).spawn(),
+                        RpcServer::new(view_gateway_listener, view_gateway_services).spawn(),
                     ];
                     ready_tx
                         .send(addresses)
@@ -2286,7 +2278,7 @@ mod tests {
             )),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle, intros, release)
     }
 
@@ -2308,7 +2300,7 @@ mod tests {
                 gate.clone(),
             ))),
         ));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle, gate)
     }
 
@@ -2333,7 +2325,7 @@ mod tests {
                 block_config,
             },
         ))));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle, gate)
     }
 
@@ -2353,7 +2345,7 @@ mod tests {
         services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
             Box::new(SaturatedViewGateway(gate.clone())),
         )));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle, gate)
     }
 
@@ -2415,7 +2407,7 @@ mod tests {
             }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle, calls)
     }
 

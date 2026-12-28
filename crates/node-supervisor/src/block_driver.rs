@@ -1974,13 +1974,10 @@ mod hash_tests {
 
     #[test]
     fn proposal_txs_hash_binds_batch_positions() {
-        let first = one_segment([0, 0, 0, 1]);
-        let second = one_segment([0, 0, 0, 2]);
+        let first = || one_segment([0, 0, 0, 1]);
+        let second = || one_segment([0, 0, 0, 2]);
 
-        assert_ne!(
-            hash_of(first.clone(), second.clone()),
-            hash_of(second, first),
-        );
+        assert_ne!(hash_of(first(), second()), hash_of(second(), first()));
     }
 
     #[test]

@@ -234,7 +234,7 @@ mod tests {
         let live = listener.local_addr().unwrap();
         let mut services = rpc_driver::ServiceMap::new();
         services.add_service(Box::new(NotReadyServer));
-        let server = rpc_driver::RpcServer::new(listener, services).start().await;
+        let server = rpc_driver::RpcServer::new(listener, services).spawn();
         let mut attempted = Vec::new();
 
         let client = connect_addresses(

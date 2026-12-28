@@ -349,7 +349,7 @@ mod tests {
             Box::new(FakeViewGateway { mode }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 

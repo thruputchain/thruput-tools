@@ -781,13 +781,13 @@ fn start_fake_scheduler(mode: FakeSchedulerMode) -> FakeSchedulerRuntime {
             Box::new(scheduler.clone()),
         )));
         let server = RpcServer::new(listener, services);
-        let _server_handle = server.start().await;
+        let _server_handle = server.spawn();
         let mut gateway_services = ServiceMap::new();
         gateway_services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
             Box::new(FakeSchedulerGateway(scheduler)),
         )));
         let gateway_server = RpcServer::new(gateway_listener, gateway_services);
-        let _gateway_server_handle = gateway_server.start().await;
+        let _gateway_server_handle = gateway_server.spawn();
         (addr, gateway_addr)
     });
     FakeSchedulerRuntime {
@@ -1403,7 +1403,7 @@ fn start_fake_db_gateway(
             FakeDbGateway { mode, tip },
         ))));
         let server = RpcServer::new(listener, services);
-        let _server_handle = server.start().await;
+        let _server_handle = server.spawn();
         addr
     });
     FakeDbGatewayRuntime {
@@ -1532,7 +1532,7 @@ fn start_fake_indexer(mode: FakeIndexerMode) -> FakeIndexerRuntime {
             ))),
         ));
         let server = RpcServer::new(listener, services);
-        let _server_handle = server.start().await;
+        let _server_handle = server.spawn();
         addr
     });
     FakeIndexerRuntime {
@@ -1732,7 +1732,7 @@ mod tests {
             ))),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 

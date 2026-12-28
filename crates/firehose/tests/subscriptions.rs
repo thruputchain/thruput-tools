@@ -697,7 +697,7 @@ async fn measure_fanout_and_catchup() {
         let endpoint = listener.local_addr().unwrap();
         let mut services = ServiceMap::new();
         services.add_service(Box::new(UpstreamHandler(upstream.clone())));
-        let task = RpcServer::new(listener, services).start().await;
+        let task = RpcServer::new(listener, services).spawn();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         drop(listener);
@@ -830,7 +830,7 @@ async fn one_upstream_pull_stream_with_zero_one_and_fifty_real_websocket_subscri
     let endpoint = listener.local_addr().unwrap();
     let mut services = ServiceMap::new();
     services.add_service(Box::new(UpstreamHandler(upstream.clone())));
-    let upstream_task = RpcServer::new(listener, services).start().await;
+    let upstream_task = RpcServer::new(listener, services).spawn();
     let ws_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = ws_listener.local_addr().unwrap();
     drop(ws_listener);

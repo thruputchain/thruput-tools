@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 0.50.0-rc.4
+
+### Protocol 0.87.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.87.0. Run the gateway with a
+matching hogd build (`hogp/eeacb62bddfba45`).
+
+The CLI defaults to hog-devnode 0.1.38-rc.6. A saved selection of an earlier
+version causes a protocol mismatch at startup. Run
+`thruput toolchain use 0.1.38-rc.6` to replace it. Update or remove any binary
+override, which takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.6. Use the same SDK version in
+existing projects that share XDR types with the new client or testkit.
+
+### Event filters take at most 5 values per topic position
+
+Wire format 14.12.0 lowers the limit from 16 to 5, because hogd's indexer now
+rejects longer lists. Split a query that needs more.
 
 ### Overflow checks in new contracts
 
