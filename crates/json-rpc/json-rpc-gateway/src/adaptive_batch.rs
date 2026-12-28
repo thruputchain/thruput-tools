@@ -80,16 +80,12 @@ impl<P: BatchProcessor> Shard<P> {
 
     /// How long `item` may linger: the configured time, capped at a tenth of
     /// its remaining backend time so the call itself can still finish. Tokio
-    /// timers round up to a millisecond, so a shorter cap means no wait at all.
+    /// timers round up to a millisecond, so the cap is rounded down to one.
     fn linger_until(&self, item: &P::Item) -> Instant {
         let linger = P::deadline(item).map_or(self.linger, |deadline| {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            let cap = remaining / 10;
-            if cap < Duration::from_millis(1) {
-                Duration::ZERO
-            } else {
-                self.linger.min(cap)
-            }
+            let cap = u64::try_from(remaining.as_millis() / 10).unwrap_or(u64::MAX);
+            self.linger.min(Duration::from_millis(cap))
         });
         Instant::now() + linger
     }
