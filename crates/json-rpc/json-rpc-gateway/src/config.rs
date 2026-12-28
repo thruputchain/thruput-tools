@@ -207,7 +207,8 @@ pub struct AdaptiveBatchConfig {
     /// Maximum time in microseconds to wait for more items after taking
     /// the first item. Defaults to zero (immediate dispatch). Tokio timers
     /// have roughly 1 ms resolution, so values below 1000 can wait about 1 ms.
-    /// The gateway caps this at a tenth of the backend request timeout.
+    /// A batch never waits more than a tenth of the backend time any of its
+    /// requests has left.
     pub linger_us: u64,
 
     /// Size at which a lingering batch fires early, capped by `max_size`.
@@ -466,18 +467,6 @@ impl GatewayConfig {
     pub(crate) fn http_request_timeout(&self) -> Duration {
         self.request_timeout()
             .saturating_add(self.request_timeout_margin())
-    }
-
-    /// `slot` with its linger capped at a tenth of the backend request
-    /// timeout, so a lingering batch leaves its requests time for the
-    /// backend call instead of expiring before dispatch.
-    pub(crate) fn with_capped_linger(&self, slot: &AdaptiveBatchConfig) -> AdaptiveBatchConfig {
-        let cap =
-            u64::try_from((self.backend_request_timeout() / 10).as_micros()).unwrap_or(u64::MAX);
-        AdaptiveBatchConfig {
-            linger_us: slot.linger_us.min(cap),
-            ..slot.clone()
-        }
     }
 
     pub(crate) fn request_timeout_margin(&self) -> Duration {
@@ -758,25 +747,6 @@ mod tests {
         assert_eq!(config.batch.linger_target_size, 8);
         assert_eq!(config.storage.linger_us, 0);
         assert_eq!(config.storage.linger_target_size, 64);
-    }
-
-    #[test]
-    fn linger_is_capped_at_a_tenth_of_the_backend_timeout() {
-        let config = GatewayConfig {
-            request_timeout_ms: 10_000,
-            ..GatewayConfig::default()
-        };
-        let slot = |linger_us| super::AdaptiveBatchConfig {
-            linger_us,
-            ..super::AdaptiveBatchConfig::default()
-        };
-        // Backend timeout is 9 s, so the cap is 900 ms.
-        assert_eq!(config.with_capped_linger(&slot(2_000)).linger_us, 2_000);
-        assert_eq!(
-            config.with_capped_linger(&slot(5_000_000)).linger_us,
-            900_000
-        );
-        assert_eq!(config.with_capped_linger(&slot(0)).linger_us, 0);
     }
 
     #[test]

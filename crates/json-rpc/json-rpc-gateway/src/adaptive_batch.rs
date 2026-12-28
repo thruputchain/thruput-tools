@@ -46,6 +46,11 @@ pub(crate) trait BatchProcessor: Send + Sync + 'static {
     /// reply distribution.
     type Item: Send + 'static;
 
+    /// When the item's backend call must finish, if it has a deadline.
+    fn deadline(_item: &Self::Item) -> Option<std::time::Instant> {
+        None
+    }
+
     /// Process one drained batch.  The shard guarantees `items` is
     /// non-empty and bounded by `AdaptiveBatchConfig::max_size`.
     async fn process(&self, items: Vec<Self::Item>);
@@ -73,6 +78,16 @@ impl<P: BatchProcessor> Shard<P> {
         }
     }
 
+    /// How long `item` may linger: the configured time, capped at a tenth of
+    /// its remaining backend time so the call itself can still finish.
+    fn linger_until(&self, item: &P::Item) -> Instant {
+        let linger = P::deadline(item).map_or(self.linger, |deadline| {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            self.linger.min(remaining / 10)
+        });
+        Instant::now() + linger
+    }
+
     async fn run(mut self) {
         let mut workers = JoinSet::new();
         loop {
@@ -89,7 +104,8 @@ impl<P: BatchProcessor> Shard<P> {
                 // at which point handlers see `Overloaded` from `try_send`.
                 maybe_item = self.ingress.recv(), if workers.len() < self.max_inflight as usize => {
                     let Some((first_item, parent)) = maybe_item else { break; };
-                    let deadline = (!self.linger.is_zero()).then(|| Instant::now() + self.linger);
+                    let mut deadline =
+                        (!self.linger.is_zero()).then(|| self.linger_until(&first_item));
                     let mut items = Vec::with_capacity(self.max_size.min(64));
                     let span = crate::telemetry::shared_work_span(self.component, &parent);
                     crate::telemetry::link_request(&span, &parent);
@@ -98,6 +114,7 @@ impl<P: BatchProcessor> Shard<P> {
                         match self.ingress.try_recv() {
                             Ok((item, parent)) => {
                                 crate::telemetry::link_request(&span, &parent);
+                                deadline = deadline.map(|at| at.min(self.linger_until(&item)));
                                 items.push(item);
                             }
                             Err(_) => break,
@@ -121,6 +138,10 @@ impl<P: BatchProcessor> Shard<P> {
                                 maybe_item = self.ingress.recv() => {
                                     let Some((item, parent)) = maybe_item else { break; };
                                     crate::telemetry::link_request(&span, &parent);
+                                    let until = self.linger_until(&item);
+                                    if until < timer.deadline() {
+                                        timer.as_mut().reset(until);
+                                    }
                                     items.push(item);
                                 }
                             }
@@ -453,6 +474,45 @@ mod tests {
         drop(batcher);
         assert_eq!(received.recv().await, None);
         assert!(start.elapsed() < LINGER);
+    }
+
+    struct DeadlineProcessor(mpsc::UnboundedSender<usize>);
+
+    #[async_trait]
+    impl BatchProcessor for DeadlineProcessor {
+        type Item = Instant;
+
+        fn deadline(item: &Instant) -> Option<Instant> {
+            Some(*item)
+        }
+
+        async fn process(&self, items: Vec<Instant>) {
+            self.0.send(items.len()).unwrap();
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn linger_uses_at_most_a_tenth_of_the_shortest_remaining_deadline() {
+        let long = Duration::from_mins(1);
+        let short = LINGER * 5;
+        // The short deadline caps the wait whether it arrives first or later.
+        for budgets in [vec![short], vec![long, short]] {
+            let (sender, mut received) = mpsc::unbounded_channel();
+            let batcher = AdaptiveBatcher::spawn(
+                "test batcher",
+                "test_batcher",
+                &linger_config(),
+                &Arc::new(DeadlineProcessor(sender)),
+                GatewayMetrics::for_tests(),
+            );
+            let start = tokio::time::Instant::now();
+            for budget in &budgets {
+                batcher.try_send(Instant::now() + *budget, 0).unwrap();
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            assert_eq!(received.recv().await.unwrap(), budgets.len());
+            assert!(start.elapsed() < LINGER, "{:?}", start.elapsed());
+        }
     }
 
     struct ReplyProcessor;

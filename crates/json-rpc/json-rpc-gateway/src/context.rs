@@ -346,7 +346,7 @@ impl GatewayContext {
             backend_request_timeout,
         ));
         let batch_submitter = BatchSubmitter::spawn_with_deadlines(
-            &config.with_capped_linger(&config.batch),
+            &config.batch,
             &submit_sink,
             metrics.clone(),
             request_timeout,
@@ -360,7 +360,7 @@ impl GatewayContext {
             backend_request_timeout,
         ));
         let storage_batcher = StorageReadBatcher::spawn_with_deadlines(
-            &config.with_capped_linger(&config.storage),
+            &config.storage,
             &storage_sink,
             metrics.clone(),
             request_timeout,

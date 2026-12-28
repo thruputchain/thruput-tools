@@ -207,6 +207,10 @@ struct SubmitProcessor {
 impl BatchProcessor for SubmitProcessor {
     type Item = Item;
 
+    fn deadline(item: &Item) -> Option<Instant> {
+        Some(item.backend_deadline)
+    }
+
     async fn process(&self, items: Vec<Item>) {
         let now = Instant::now();
         let mut live = Vec::with_capacity(items.len());
