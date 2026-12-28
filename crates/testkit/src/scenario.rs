@@ -31,7 +31,7 @@ pub struct ScenarioBuilder {
 }
 
 impl ScenarioBuilder {
-    /// Use hosted schema-3 deterministic bootstrap accounts. Local schema-4 rejects this adapter.
+    /// Use hosted deterministic bootstrap accounts. Local manifests reject this adapter.
     ///
     /// A local manifest carries public keys only, so it cannot supply signing
     /// keys. For an existing local node, use the scenario-owned accounts and

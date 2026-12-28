@@ -25,7 +25,7 @@ pub struct Tailer {
 
 impl Tailer {
     /// Discover names once and verify only the maximum record. Store failures are retried.
-    pub fn new(directory: PathBuf) -> Result<Self, Error> {
+    pub fn new(directory: PathBuf) -> Self {
         let mut tailer = Self {
             directory,
             tip: -1,
@@ -48,7 +48,7 @@ impl Tailer {
             tailer.discovery_failed = true;
             tracing::error!(%error, "archive tip discovery failed; retrying without adopting tip");
         }
-        Ok(tailer)
+        tailer
     }
 
     /// Highest discovered or verified and published height.
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn empty_archive_grace_expires_from_tailer_start() {
         let dir = tempfile::tempdir().unwrap();
-        let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+        let mut tailer = Tailer::new(dir.path().to_owned());
         let metrics = Metrics::new().unwrap();
         let grace = Duration::from_mins(1);
         tailer.update_health(&metrics, grace);
@@ -246,7 +246,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let first = test_records::fixture();
         fs::write(record_path(dir.path(), 1), crate::encode(&first).unwrap()).unwrap();
-        let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+        let mut tailer = Tailer::new(dir.path().to_owned());
         let hub = Hub::new(dir.path().to_owned(), -1, test_config());
         tailer.poll(&hub).await.unwrap();
         assert_eq!(tailer.tip(), 1);
@@ -263,7 +263,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let first = test_records::fixture();
         fs::write(record_path(dir.path(), 1), crate::encode(&first).unwrap()).unwrap();
-        let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+        let mut tailer = Tailer::new(dir.path().to_owned());
         let hub = Hub::new(dir.path().to_owned(), -1, test_config());
         tailer.poll(&hub).await.unwrap();
         let third = test_records::next(&test_records::next(&first));
@@ -291,7 +291,7 @@ mod tests {
     #[tokio::test]
     async fn publication_refreshes_health_before_the_drain_finishes() {
         let dir = tempfile::tempdir().unwrap();
-        let mut tailer = Tailer::new(dir.path().to_owned()).unwrap();
+        let mut tailer = Tailer::new(dir.path().to_owned());
         let metrics = Metrics::new().unwrap();
         let hub = Hub::new(dir.path().to_owned(), -1, test_config());
         let block = test_records::fixture();

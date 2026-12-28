@@ -1,11 +1,10 @@
 import {
   type AirdropSucceeded,
-  FundingObservationError,
-  NativeRpcError,
   createThruputClient,
   futurenet,
   formatUnits,
   fromBase58,
+  isThruputError,
   parseAddress,
   toBase58,
 } from "@thruputchain/client"
@@ -57,20 +56,19 @@ export function formatNativeTokens(rawAmount: bigint) {
 
 /** A user-facing message, including the faucet's retry delay when it gives one. */
 export function describeFaucetError(error: unknown): string {
-  const cause = error instanceof FundingObservationError ? error.cause : error
-  if (cause instanceof NativeRpcError) {
+  const fundingStopped = isThruputError(error, "fundingStopped")
+  const cause = fundingStopped ? error.cause : error
+  if (isThruputError(cause, "nativeRpcError")) {
+    const { data, rpcMessage } = cause.context
     const retryAfterMs =
-      cause.decoded.classification === "known" &&
-      "retryAfterMs" in cause.decoded.data
-        ? cause.decoded.data.retryAfterMs
-        : undefined
+      data && "retryAfterMs" in data ? data.retryAfterMs : undefined
     const retry =
       typeof retryAfterMs === "bigint"
         ? ` Try again in ${Math.ceil(Number(retryAfterMs) / 1000)}s.`
         : ""
-    return `${cause.rpcMessage}${retry}`
+    return `${rpcMessage}${retry}`
   }
-  if (error instanceof FundingObservationError) {
+  if (fundingStopped) {
     return "The airdrop is still pending. Try again shortly."
   }
   return error instanceof Error ? error.message : "Faucet request failed."

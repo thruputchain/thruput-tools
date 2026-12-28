@@ -132,6 +132,135 @@ pub struct NodeSupervisorConfig {
     pub local_airdrop: LocalAirdropConfig,
     /// Validated release identity supplied by the binary embedding the supervisor.
     pub bundle_identity: Option<BundleIdentity>,
+    /// Browser (CORS) access to the public JSON-RPC listener.
+    pub rpc_cors: RpcCors,
+}
+
+/// Browser (CORS) access to the public JSON-RPC listener.
+///
+/// Only `thruput node` enables HTTP CORS by default: it opts in to
+/// [`RpcCors::AllowAny`], as Anvil does, so a browser app can call a local
+/// node the same way it calls a hosted gateway. The default here sends no
+/// CORS headers, so integration nodes, the testkit and other embedders do not
+/// expose their node to web pages over HTTP.
+///
+/// This controls HTTP CORS only. Every node, including one with CORS
+/// disabled, accepts WebSocket connections without checking their `Origin`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RpcCors {
+    /// Allow every origin, method and header. Any web page the developer
+    /// opens can then call the node, including its funding and `dev_`
+    /// methods.
+    AllowAny,
+    /// Allow only these origins, such as `http://127.0.0.1:5173`. An empty
+    /// list allows none.
+    Origins(Vec<String>),
+    /// Send no CORS headers, so browsers block cross-origin calls.
+    #[default]
+    Disabled,
+}
+
+/// Why a configured CORS origin is not a browser origin.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum CorsOriginError {
+    /// Not `http(s)://host[:port]`: another scheme, a path, query, fragment,
+    /// or user information.
+    #[error(
+        "`{origin}` is not a valid origin; use scheme://host[:port], such as http://127.0.0.1:5173"
+    )]
+    NotAnOrigin {
+        /// The configured value.
+        origin: String,
+    },
+    /// The value does not parse as a URL.
+    #[error("`{origin}` is not a valid origin: {reason}")]
+    Unparsable {
+        /// The configured value.
+        origin: String,
+        /// The parser's explanation.
+        reason: String,
+    },
+    /// The explicit port is not a number from 1 to 65535.
+    #[error("`{origin}` is not a valid origin: the port must be a number from 1 to 65535")]
+    InvalidPort {
+        /// The configured value.
+        origin: String,
+    },
+    /// The host contains `*`. Browsers never send one, so it matches nothing.
+    #[error(
+        "`{origin}` is not a valid origin: wildcard hosts are not supported; list each origin, or use `*` alone to allow any"
+    )]
+    WildcardHost {
+        /// The configured value.
+        origin: String,
+    },
+}
+
+/// Check that `origin` is a browser origin: `http` or `https`, a host, an
+/// optional port, and nothing else.
+pub fn validate_cors_origin(origin: &str) -> Result<(), CorsOriginError> {
+    normalize_cors_origin(origin).map(drop)
+}
+
+/// CORS compares origins byte for byte, so this returns the WHATWG (browser)
+/// spelling: lowercase scheme and host, canonical IP forms, default port dropped.
+pub fn normalize_cors_origin(origin: &str) -> Result<String, CorsOriginError> {
+    let not_an_origin = || CorsOriginError::NotAnOrigin {
+        origin: origin.to_owned(),
+    };
+    let unparsable = |reason: String| CorsOriginError::Unparsable {
+        origin: origin.to_owned(),
+        reason,
+    };
+    // `http::Uri` checks the shape (scheme://authority) that WHATWG would repair.
+    let uri: http::Uri = origin
+        .parse()
+        .map_err(|error: http::uri::InvalidUri| unparsable(error.to_string()))?;
+    if !matches!(
+        uri.scheme_str().map(str::to_ascii_lowercase).as_deref(),
+        Some("http" | "https")
+    ) {
+        return Err(not_an_origin());
+    }
+    let authority = uri.authority().ok_or_else(not_an_origin)?;
+    // Reject any path, query, fragment, or userinfo: an origin is scheme://host[:port].
+    let bare = uri.path() == "/"
+        && uri.query().is_none()
+        && !origin.ends_with('/')
+        && !origin.contains('#');
+    if !bare || authority.as_str().contains('@') {
+        return Err(not_an_origin());
+    }
+    if authority.host().contains('*') {
+        return Err(CorsOriginError::WildcardHost {
+            origin: origin.to_owned(),
+        });
+    }
+    // `Authority::port` is `None` for `abc` or `99999`, so read the text after
+    // the host and reject a bad port rather than use the default one.
+    let port = authority
+        .as_str()
+        .strip_prefix(authority.host())
+        .ok_or_else(not_an_origin)?;
+    let port_is_valid = match port.strip_prefix(':') {
+        None => port.is_empty(),
+        Some(port) => {
+            port.bytes().all(|byte| byte.is_ascii_digit())
+                && port.parse::<u16>().is_ok_and(|port| port != 0)
+        }
+    };
+    if !port_is_valid {
+        return Err(CorsOriginError::InvalidPort {
+            origin: origin.to_owned(),
+        });
+    }
+    let url = url::Url::parse(origin).map_err(|error| unparsable(error.to_string()))?;
+    match url.origin() {
+        origin @ url::Origin::Tuple(..) => Ok(origin.ascii_serialization()),
+        url::Origin::Opaque(_) => Err(not_an_origin()),
+    }
 }
 
 impl Default for NodeSupervisorConfig {
@@ -148,6 +277,7 @@ impl Default for NodeSupervisorConfig {
             block_driver: BlockDriverConfig::default(),
             local_airdrop: LocalAirdropConfig::default(),
             bundle_identity: None,
+            rpc_cors: RpcCors::default(),
         }
     }
 }
@@ -238,6 +368,13 @@ impl NodeSupervisorConfig {
         self
     }
 
+    /// Return a copy with different browser (CORS) access to the JSON-RPC listener.
+    #[must_use]
+    pub fn with_rpc_cors(mut self, rpc_cors: RpcCors) -> Self {
+        self.rpc_cors = rpc_cors;
+        self
+    }
+
     /// Return a copy bound to the embedding binary's validated release identity.
     #[must_use]
     pub fn with_bundle_identity(mut self, bundle_identity: BundleIdentity) -> Self {
@@ -262,6 +399,15 @@ pub struct BlockDriverConfig {
     /// times one more than its block count (one block for time and mode
     /// requests). A request that misses its deadline returns `TimedOut`.
     pub manual_request_timeout: Duration,
+    /// Fixed step between blocks that have no pinned timepoint.
+    ///
+    /// `None` follows the wall clock. `Some(step)` gives such a block its
+    /// parent's timepoint plus `step`; [`Duration::ZERO`] freezes the clock
+    /// until the next pin or time increase. While the chain tip is one of a
+    /// fresh chain's initial blocks (hog-devnode's genesis and genesis
+    /// ceremony, both at timepoint 0), the next block still takes the wall
+    /// clock.
+    pub time_step: Option<Duration>,
 }
 
 impl BlockDriverConfig {
@@ -272,6 +418,7 @@ impl BlockDriverConfig {
             mode: BlockDriverMode::Instant,
             interval: DEFAULT_BLOCK_DRIVER_INTERVAL,
             manual_request_timeout: DEFAULT_MANUAL_BLOCK_REQUEST_TIMEOUT,
+            time_step: None,
         }
     }
 
@@ -282,6 +429,7 @@ impl BlockDriverConfig {
             mode: BlockDriverMode::Interval,
             interval,
             manual_request_timeout: DEFAULT_MANUAL_BLOCK_REQUEST_TIMEOUT,
+            time_step: None,
         }
     }
 
@@ -292,6 +440,7 @@ impl BlockDriverConfig {
             mode: BlockDriverMode::Manual,
             interval: DEFAULT_BLOCK_DRIVER_INTERVAL,
             manual_request_timeout: DEFAULT_MANUAL_BLOCK_REQUEST_TIMEOUT,
+            time_step: None,
         }
     }
 
@@ -306,6 +455,14 @@ impl BlockDriverConfig {
     #[must_use]
     pub const fn with_interval(mut self, interval: Duration) -> Self {
         self.interval = interval;
+        self
+    }
+
+    /// Return a copy with a fixed step between unpinned blocks; see
+    /// [`Self::time_step`].
+    #[must_use]
+    pub const fn with_time_step(mut self, step: Option<Duration>) -> Self {
+        self.time_step = step;
         self
     }
 

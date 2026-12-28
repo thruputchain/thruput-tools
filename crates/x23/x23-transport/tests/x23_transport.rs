@@ -58,7 +58,7 @@ async fn start_sized_response_server(
     // carry the large-message limit or it closes the connection instead
     // of writing the reply.
     let config = ConnectionConfig::new(Some(HOGD_LARGE_MESSAGE_SIZE), services);
-    let handle = RpcServer::new_with_config(listener, config).start().await;
+    let handle = RpcServer::new_with_config(listener, config).spawn();
     (addr, handle)
 }
 
@@ -208,7 +208,7 @@ async fn start_holding_echo_server() -> (std::net::SocketAddr, Arc<HoldingEcho>)
     });
     let mut services = ServiceMap::new();
     services.add_service(Box::new(SharedHandler(handler.clone())));
-    RpcServer::new(listener, services).start().await;
+    RpcServer::new(listener, services).spawn();
     (addr, handler)
 }
 
@@ -353,7 +353,7 @@ async fn start_gated_echo_server() -> (std::net::SocketAddr, Arc<GatedEcho>) {
     });
     let mut services = ServiceMap::new();
     services.add_service(Box::new(SharedGate(handler.clone())));
-    RpcServer::new(listener, services).start().await;
+    RpcServer::new(listener, services).spawn();
     (addr, handler)
 }
 

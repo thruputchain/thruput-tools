@@ -180,19 +180,19 @@ fn is_zero(val: &usize) -> bool {
 }
 
 /// Check the local toolchain.
-pub fn check_environment(project_start: &Path) -> Result<EnvironmentStatus, CliError> {
+pub fn check_environment(project_start: &Path) -> EnvironmentStatus {
     let cargo = which::which("cargo").is_ok();
     let (rust_toolchain, rv32_target) = detect_rust_environment(project_start);
     let devnode = check_devnode();
     let genesis_root_artifact = check_genesis_root_artifact(&devnode);
 
-    Ok(EnvironmentStatus {
+    EnvironmentStatus {
         cargo,
         rust_toolchain,
         rv32_target,
         devnode,
         genesis_root_artifact,
-    })
+    }
 }
 
 /// Check stored signing keys and global default-key selection.
@@ -410,7 +410,7 @@ pub fn collect_report(
     project_start: &Path,
     explicit_profile: Option<&str>,
 ) -> Result<StatusReport, CliError> {
-    let environment = check_environment(project_start)?;
+    let environment = check_environment(project_start);
     let keys = check_keys()?;
     let project = check_project(project_start, explicit_profile)?;
     let mut findings = Vec::new();
@@ -1632,7 +1632,7 @@ mod tests {
 
     #[test]
     fn check_environment_detects_cargo() {
-        let env = check_environment(Path::new(".")).unwrap();
+        let env = check_environment(Path::new("."));
         assert!(env.cargo);
         assert!(env.rust_toolchain.available);
     }
@@ -2131,7 +2131,7 @@ mod tests {
 
         // Generate a key, then clear the default selection.
         crate::keys::generate(
-            &Some("orphan".into()),
+            Some("orphan"),
             crate::keys::KeyScheme::Ed25519,
             false,
             "keys.generate",

@@ -11,13 +11,16 @@ pub fn invocation() -> Value {
 
 /// Named requests whose fields are all optional, so `{}` is valid.
 pub fn accepts_empty_object(method: &str) -> bool {
-    method == "dev_produceBlock"
+    matches!(method, "dev_produceBlock" | "dev_setBlockTimeStep")
 }
 
 pub fn request(method: &str) -> Value {
     match method {
         "sendTransaction" => json!({"signedTransaction": "0x0102"}),
-        "getTransactionStatus" | "getTransactionReceipt" | "getTransactionInput" => {
+        "getTransactionStatus"
+        | "getTransactionReceipt"
+        | "getTransactionInput"
+        | "getTransaction" => {
             json!({"transactionHash": address()})
         }
         "simulateInvocation" => invocation(),
@@ -44,6 +47,7 @@ pub fn request(method: &str) -> Value {
         "dev_produceBlocks" => json!({"count": 1000, "intervalNanoseconds": "12000000000"}),
         "dev_setNextBlockTimepoint" => json!({"blockTimepoint": "1700000000000000000"}),
         "dev_increaseTime" => json!({"nanoseconds": "259200000000000"}),
+        "dev_setBlockTimeStep" => json!({"stepNanoseconds": "1000000000"}),
         "dev_setBlockDriver" => json!({"mode": "interval", "intervalMilliseconds": "250"}),
         "getVersionInfo"
         | "getNetworkInfo"
@@ -60,6 +64,7 @@ pub fn response(method: &str) -> Value {
     let output = json!({"result": "return", "returnData": "0x0102"});
     match method {
         "getTransactionInput" => json!({"status": "unavailable"}),
+        "getTransaction" => json!({"receipt": null, "input": {"status": "unavailable"}}),
         "getContractDeployment" => {
             json!({"address": address(), "stateBlockHeight": "42", "deployment": null})
         }
@@ -103,7 +108,7 @@ pub fn response(method: &str) -> Value {
             json!({"transactions": [{"transactionHash": address(), "blockHeight": "812"}], "nextCursor": null, "oldestIndexedBlockHeight": "0", "latestIndexedBlockHeight": "9007199254740993"})
         }
         "getBlockByHeight" => {
-            json!({"blockHash": address(), "protocol": 4, "networkHash": address(), "configHash": address(), "proposer": address(), "blockTimepoint": "1700000000000000000", "blockHeight": "812", "txsHash": address(), "storageHash": address(), "eventsHash": address(), "prevBlockHash": address(), "proposalTxsHash": address(), "upgrades": ["0x0102"]})
+            json!({"blockHash": address(), "protocol": 4, "networkHash": address(), "configHash": address(), "proposer": address(), "blockTimepoint": "1700000000000000000", "blockHeight": "812", "txsHash": address(), "storageHash": address(), "eventsHash": address(), "outboundHash": address(), "prevBlockHash": address(), "proposalTxsHash": address(), "upgrades": ["0x0102"], "transactionCount": "3"})
         }
         "faucet_requestAirdrop" => {
             json!({"attemptStatus": "pending", "recipient": address(), "rawAmount": "1", "transactionHash": address(), "retryAfterSeconds": "1"})
@@ -120,6 +125,9 @@ pub fn response(method: &str) -> Value {
         }
         "dev_setNextBlockTimepoint" | "dev_increaseTime" => {
             json!({"nextBlockTimepoint": "1700000000000000000"})
+        }
+        "dev_setBlockTimeStep" => {
+            json!({"stepNanoseconds": "1000000000", "nextBlockTimepoint": "1700000000000000000"})
         }
         "dev_setBlockDriver" => json!({"mode": "manual", "intervalMilliseconds": "500"}),
         _ => panic!("no result fixture for {method}"),

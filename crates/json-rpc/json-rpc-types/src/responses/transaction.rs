@@ -1,7 +1,10 @@
 use super::{
     Deserialize, Deserializer, EmittedEvent, JsonSchema, ResponseData, Serialize, UnknownVariant,
     Value,
-    fields::{height_schema, hex_schema, i32_schema, present, read_height, read_hex, u32_schema},
+    fields::{
+        height_schema, hex_schema, i32_schema, nullable, nullable_schema, present, read_height,
+        read_hex, u32_schema,
+    },
 };
 use crate::{BlockHeight, ContractAddress, hex::HexBytes, transaction::TxHash};
 
@@ -106,19 +109,55 @@ RecentAttemptFailure {
 }
 }
 
-response_object! {
-/// Scheduler subsystem and its unmodified numeric diagnostic.
-SchedulerError {
-    source: SchedulerErrorSource,
-    #[schemars(schema_with = "i32_schema")]
-    code: i32,
+response_enum! {
+/// Scheduler diagnostic, tagged by the subsystem that reported it. `code` is the
+/// subsystem's unmodified numeric diagnostic. `name`, when present, names it.
+/// An absent `name` means this server has no name for the code. As in other
+/// vocabularies, a name added by a newer server is unsupported here.
+#[derive(PartialEq, Eq)]
+SchedulerError, "source" {
+    Auth("auth", true) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+    },
+    Scheduler("scheduler", true) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+        #[schemars(with = "SchedulerErrorName")]
+        name: Option<SchedulerErrorName>,
+    },
+    Executor("executor", true) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+        #[schemars(with = "ExecutorErrorName")]
+        name: Option<ExecutorErrorName>,
+    },
+    Other("other", false) {
+        #[schemars(schema_with = "i32_schema")]
+        code: i32,
+    },
 }
 }
 
 response_strings! {
-/// Source of a scheduler diagnostic; unfamiliar names remain unsupported.
-SchedulerErrorSource {
-    Auth("auth", true), Scheduler("scheduler", true), Executor("executor", true), Other("other", false),
+/// Mempool scheduler diagnostics. Each names a protocol `SchedulerErrorCode`.
+#[derive(PartialEq, Eq)]
+SchedulerErrorName {
+    Capacity("capacity", true), NativeTokenAgeUnavailable("nativeTokenAgeUnavailable", true),
+    Expired("expired", true), InsufficientNativeTokens("insufficientNativeTokens", true),
+    Other("other", false),
+}
+}
+
+response_strings! {
+/// Executor diagnostics. Each names a protocol `ExecResult` failure.
+#[derive(PartialEq, Eq)]
+ExecutorErrorName {
+    NonDeterministicError("nonDeterministicError", true), ValidationFailure("validationFailure", true),
+    MalformedTransaction("malformedTransaction", true), SystemError("systemError", true),
+    Unrecoverable("unrecoverable", true), Other("other", false),
 }
 }
 
@@ -206,3 +245,16 @@ TransactionReceipt {
 
 /// Null means a successful lookup produced no committed receipt.
 pub type ReceiptResult = Option<TransactionReceipt>;
+
+response_object! {
+/// Both halves of one indexed transaction read. `receipt` means exactly what
+/// `getTransactionReceipt` returns, and `input` exactly what `getTransactionInput`
+/// returns, including the 4 MiB body limit. A result is returned only when both
+/// halves pass their own method's checks; otherwise the whole call fails.
+TransactionResult {
+    #[serde(deserialize_with = "nullable")]
+    #[schemars(schema_with = "nullable_schema::<TransactionReceipt>")]
+    receipt: Option<TransactionReceipt>,
+    input: TransactionInputResult,
+}
+}

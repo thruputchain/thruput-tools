@@ -186,7 +186,7 @@ fn main() {
         Ok("spawn-helper-then-exit") => run_with_helper_then_exit(),
         Ok("helper-ready-ignore-term") => run_ready_ignore_term_helper(),
         Ok("ignore-term") => run_ignore_term(),
-        Ok("exit-before-ready") => process::exit(9),
+        Ok("exit-before-ready") => run_exit_before_ready(),
         Ok("timeout") => {
             eprintln!(r#"{{"level":"info","message":"waiting"}}"#);
             loop {
@@ -226,6 +226,17 @@ fn main() {
         ),
         _ => {}
     }
+}
+
+/// Exit the way the dynamic loader does when a shared library is missing,
+/// after one structured log record.
+fn run_exit_before_ready() -> ! {
+    eprintln!(r#"{{"level":"info","message":"starting"}}"#);
+    eprintln!(
+        "hog-devnode: error while loading shared libraries: libjemalloc.so.2: \
+         cannot open shared object file: No such file or directory"
+    );
+    process::exit(127);
 }
 
 fn run_ready_then_exit() {
@@ -770,13 +781,13 @@ fn start_fake_scheduler(mode: FakeSchedulerMode) -> FakeSchedulerRuntime {
             Box::new(scheduler.clone()),
         )));
         let server = RpcServer::new(listener, services);
-        let _server_handle = server.start().await;
+        let _server_handle = server.spawn();
         let mut gateway_services = ServiceMap::new();
         gateway_services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
             Box::new(FakeSchedulerGateway(scheduler)),
         )));
         let gateway_server = RpcServer::new(gateway_listener, gateway_services);
-        let _gateway_server_handle = gateway_server.start().await;
+        let _gateway_server_handle = gateway_server.spawn();
         (addr, gateway_addr)
     });
     FakeSchedulerRuntime {
@@ -907,7 +918,7 @@ impl FakeScheduler {
                 proposal_header: fake_proposal_header_with_network_hash(
                     0,
                     ValidatorID::default(),
-                    TimePoint::new(0),
+                    TimePoint::UNIX_EPOCH,
                     network_hash,
                 ),
                 proposal_txs_hash: expected_fake_proposal_txs_hash(),
@@ -983,10 +994,11 @@ fn fake_proposal_header_with_network_hash(
         config_hash: ConfigHash::new(SHA256Hash::from([0; 32])),
         proposer,
         block_timepoint,
-        block_height: BlockHeight::from(height),
+        block_height: BlockHeight::from_blocks(height),
         txs_hash: TxsHash::new(SHA256Hash::from([byte; 32])),
         storage_hash: StorageShortHash::new(SHA256Hash::from([byte; 32])),
         events_hash: EventsHash::new(SHA256Hash::from([byte; 32])),
+        outbound_hash: SHA256Hash::from([byte; 32]).into(),
     }
 }
 
@@ -1007,10 +1019,12 @@ fn fake_proposal_txs() -> ProposalTxs {
 }
 
 fn expected_fake_proposal_txs_hash() -> ProposalTxsHash {
+    // hogd's Mempool.ProposalTxsCompatibilityHashGoldenVector, whose input
+    // `fake_proposal_txs` is.
     ProposalTxsHash::new(SHA256Hash::from([
-        0x3a, 0x3c, 0xe7, 0x82, 0x83, 0x94, 0x38, 0x26, 0xac, 0x43, 0x29, 0x1f, 0xab, 0x79, 0xbd,
-        0x17, 0xc4, 0xad, 0x1d, 0x1e, 0xf9, 0xe2, 0x2d, 0x8c, 0x72, 0x31, 0xa9, 0x7c, 0xb6, 0x68,
-        0xdc, 0xd9,
+        0x55, 0x6a, 0xf4, 0x47, 0x8a, 0x82, 0xe4, 0x99, 0x1f, 0x0e, 0x59, 0x42, 0xaf, 0xce, 0x8b,
+        0x66, 0xe6, 0x83, 0x4c, 0xb4, 0xec, 0xf8, 0x82, 0x65, 0xd8, 0xac, 0xa7, 0x48, 0x5d, 0x2d,
+        0x3e, 0xa3,
     ]))
 }
 
@@ -1065,7 +1079,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
             .expect("bug: fake tip mutex poisoned")
             .clone()
             .expect("bug: automine should only run after genesis load");
-        let next_height = *tip.value.proposal_header.block_height + 1;
+        let next_height = tip.value.proposal_header.block_height.as_blocks() + 1;
         let block_id = tip.id + 1;
         // Like hogd: an empty mempool still proposes an (empty) block, and a
         // block may not be older than its parent.
@@ -1117,7 +1131,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
     async fn schedulercoord_validate_block(
         &self,
         _onto: BlockID,
-        _proposal: Proposal,
+        _input: thruput_node_rpc::SchedulerValidationInput,
     ) -> Result<SchedulerValidationResult, ProgramError> {
         Err(ProgramError::msg("not implemented in fake hogd-dev"))
     }
@@ -1222,10 +1236,10 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
         Ok(DbSchedResult::DbSchedResultOK)
     }
 
-    async fn schedulercoord_commit_genesis_ceremony(
+    async fn schedulercoord_discard_block(
         &self,
-        _request: thruput_node_rpc::GenesisCeremonyRequest,
-    ) -> Result<thruput_node_rpc::GenesisCeremonyResult, ProgramError> {
+        _block_id: thruput_node_rpc::BlockID,
+    ) -> Result<(), ProgramError> {
         Err(ProgramError::msg("not implemented in fake hogd-dev"))
     }
 
@@ -1253,7 +1267,7 @@ impl SchedulerCoord_SchedulerCoord1 for FakeScheduler {
                     status: SchedulerTransactionStatus::SchedulerTransactionNotFound,
                     error_source: SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                     error_code: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                 })
                 .collect(),
         ))
@@ -1340,7 +1354,7 @@ impl SchedGateway_SchedGateway1 for FakeSchedulerGateway {
                     },
                     error_source: SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                     error_code: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                 })
                 .collect(),
         ))
@@ -1389,7 +1403,7 @@ fn start_fake_db_gateway(
             FakeDbGateway { mode, tip },
         ))));
         let server = RpcServer::new(listener, services);
-        let _server_handle = server.start().await;
+        let _server_handle = server.spawn();
         addr
     });
     FakeDbGatewayRuntime {
@@ -1482,7 +1496,7 @@ impl DbGateway_DbGateway1 for FakeDbGateway {
             .collect();
         Ok(DbGatewayResult::kRPCNone {
             payload: DbGatewayPayload {
-                block_height: thruput_xdr::types::BlockHeight::from(CANNED_STORAGE_HEIGHT),
+                block_height: thruput_xdr::types::BlockHeight::from_blocks(CANNED_STORAGE_HEIGHT),
                 items: VecM(items),
             },
         })
@@ -1518,7 +1532,7 @@ fn start_fake_indexer(mode: FakeIndexerMode) -> FakeIndexerRuntime {
             ))),
         ));
         let server = RpcServer::new(listener, services);
-        let _server_handle = server.start().await;
+        let _server_handle = server.spawn();
         addr
     });
     FakeIndexerRuntime {
@@ -1612,8 +1626,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: EventPage {
                 events: VecM(events.clone()),
                 cursor: BytesM(next_cursor.clone()),
-                latest_block: BlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: BlockHeight::from(0_i64),
+                latest_block: BlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: BlockHeight::ZERO,
             },
         })
     }
@@ -1631,8 +1645,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: TransactionPage {
                 transactions: VecM(vec![]),
                 cursor: BytesM(vec![]),
-                latest_block: BlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: BlockHeight::from(0_i64),
+                latest_block: BlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: BlockHeight::ZERO,
             },
         })
     }
@@ -1650,8 +1664,8 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for FakeIndexer {
             page: TransactionRefPage {
                 refs: VecM(vec![]),
                 cursor: BytesM(vec![]),
-                latest_block: BlockHeight::from(CANNED_HEIGHT_B),
-                oldest_block: BlockHeight::from(0_i64),
+                latest_block: BlockHeight::from_blocks(CANNED_HEIGHT_B),
+                oldest_block: BlockHeight::ZERO,
             },
         })
     }
@@ -1718,7 +1732,7 @@ mod tests {
             ))),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1782,7 +1796,8 @@ mod tests {
         match result {
             TxInfoResult::TxInfoFound { info } => {
                 assert_eq!(
-                    *info.height, CANNED_HEIGHT_A,
+                    info.height.as_blocks(),
+                    CANNED_HEIGHT_A,
                     "TxInfoFound height should match CANNED_HEIGHT_A"
                 );
             }
@@ -1807,7 +1822,8 @@ mod tests {
         match result {
             TxInfoResult::TxInfoFound { info } => {
                 assert_eq!(
-                    *info.height, CANNED_HEIGHT_B,
+                    info.height.as_blocks(),
+                    CANNED_HEIGHT_B,
                     "TxInfoFound height should match CANNED_HEIGHT_B"
                 );
             }
@@ -1863,7 +1879,8 @@ mod tests {
             "first page cursor should match CANNED_EVENT_CURSOR"
         );
         assert_eq!(
-            *page.latest_block, CANNED_HEIGHT_B,
+            page.latest_block.as_blocks(),
+            CANNED_HEIGHT_B,
             "latest_block should be CANNED_HEIGHT_B"
         );
     }

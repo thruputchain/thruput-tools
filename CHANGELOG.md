@@ -1,6 +1,480 @@
 # Changelog
 
-## Unreleased
+## 0.50.0-rc.4
+
+### Protocol 0.87.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.87.0. Run the gateway with a
+matching hogd build (`hogp/eeacb62bddfba45`).
+
+The CLI defaults to hog-devnode 0.1.38-rc.6. A saved selection of an earlier
+version causes a protocol mismatch at startup. Run
+`thruput toolchain use 0.1.38-rc.6` to replace it. Update or remove any binary
+override, which takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.6. Use the same SDK version in
+existing projects that share XDR types with the new client or testkit.
+
+### Event filters take at most 5 values per topic position
+
+Wire format 14.12.0 lowers the limit from 16 to 5, because hogd's indexer now
+rejects longer lists. Split a query that needs more.
+
+### Overflow checks in new contracts
+
+New contract projects build their release profile with
+`overflow-checks = true`. An overflowing integer operator, `abs` or negation,
+including on `U256` and `I256`, now traps on-chain, as it panics in a native
+test, instead of wrapping. With an SDK that includes
+thruputchain/thruput-sdk-rs#701 and `thruput-xdrs` 0.21.4, the checks add
+about 0.5% to code size. To opt an existing project in, set
+`overflow-checks = true` under `[profile.release]` in its
+`.cargo/config.toml`. `as` casts still truncate; use `T::try_from(x)` for a
+conversion that might not fit.
+
+### Cast lints in new contracts
+
+New contract projects warn, through `[lints.clippy]` in `Cargo.toml`, on `as`
+casts that can truncate, wrap or lose a sign (`cast_possible_truncation`,
+`cast_possible_wrap`, `cast_sign_loss`). Convert with `T::try_from(x)` and
+handle the error, or mark a cast that provably fits with `#[expect]`. The
+counter template's `get` now throws `CounterError::TooLarge` when the count
+does not fit a `u64`, instead of truncating it. To opt an existing project in,
+copy the `[lints.clippy]` table from a new project.
+
+### Simulation call trees on the local node
+
+On a local development node, `simulateInvocation` results and each
+`simulateInvocations` result include `trace`: every invocation frame in call
+order, with its system calls and their inputs and outputs, gas, storage
+writes, status and the frames it called. Production nodes never return a
+trace. A response's traces share a 4 MiB JSON budget, in input order; once a
+trace does not fit, it and any later ones are omitted, and only the node log
+says so.
+
+### Block transaction count
+
+`getBlockByHeight` results include `transactionCount`, a decimal string: the
+number of transactions committed at that height, as the indexer reports it.
+It is not part of the consensus value, so `blockHash` verification is
+unchanged.
+
+Both additions are wire format 14.11.0.
+
+### TypeScript bindings
+
+`thruput codegen ts` exposes the standard Token, Nft and InterfaceDiscovery
+interfaces without the `Thruput` prefix when the short names are available.
+Method descriptors and entrypoint IDs still use the full wire names.
+
+## 0.50.0-rc.3
+
+### Protocol 0.85.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.85.0. Run the gateway with a
+matching hogd build (`hogp/be906baf61f221c`).
+
+The CLI defaults to hog-devnode 0.1.38-rc.5. A saved rc.4 selection causes a
+protocol mismatch at startup. Run `thruput toolchain use 0.1.38-rc.5` to
+replace an older selection. Update or remove any binary override, which
+takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.5. Use the same SDK version
+in existing projects that share XDR types with the new client or testkit.
+
+If you import view types through `thruput_client::xdr::view` or
+`thruput_testkit::xdr::view`, add `thruput-trace = "=0.85.0"` and import
+them from `thruput_trace::view`. When constructing a `TransactionViewResult`
+without a trace, set `trace: None`. Existing JSON-RPC response shapes
+are unchanged.
+
+### Combined transaction read
+
+Wire format 14.10.0 adds `getTransaction`. It returns
+`{ "receipt": TransactionReceipt | null, "input": TransactionInputResult }`
+for one `transactionHash` in a single indexer lookup. Each field matches
+the result of `getTransactionReceipt` or `getTransactionInput`, respectively.
+If either result fails validation, the whole call fails.
+
+## 0.50.0-rc.2
+
+New `counter-app` projects pin `@thruputchain/client` 0.33.0 and
+`@thruputchain/protocol` and `@thruputchain/contract-spec` 0.23.0.
+These versions support the contract specs and block headers used by the
+0.50.0 release candidates.
+
+The Cargo lockfile replaces yanked versions of `serde` and `pin-project-lite`.
+
+## 0.50.0-rc.1
+
+### Never-funded senders
+
+`sendTransaction` now rejects a never-funded sender immediately with
+`transactionRejected` (`-32001`) and the scheduler diagnostic
+`insufficientNativeTokens` (4). Fund the sender with native tokens to pay
+for gas before submitting again.
+
+### Contract specs and Rust SDK
+
+New contract projects pin Rust SDK 0.68.0-rc.3. The CLI uses protocol crates
+0.80.0 and hog-devnode 0.1.38-rc.4, which records each block's outbound
+messages. If you pinned an earlier runtime, run
+`thruput toolchain use 0.1.38-rc.4` before starting the node. Earlier versions
+use an incompatible protocol.
+
+Rebuild contracts and regenerate bindings. The CLI reads raw spec v7,
+final ELF spec v4 and embedded schema 3. Regenerate standalone `.spec.xdr`
+files too, as they have no version header.
+
+`thruput inspect` shows string limits in UTF-8 bytes. The CLI checks these
+limits on input and output. Generated TypeScript bindings keep the `string`
+type and include `max_len` in the spec. In `.spec.json` v2, zero permits
+only an empty string and `4294967295` means unbounded. Byte sequences use
+U8 vectors or arrays and keep their packed encoding.
+
+### Block hash verification
+
+`getBlockByHeight` includes `outboundHash` so clients can reconstruct the consensus
+value and verify `blockHash`. Wire format 14.9.0.
+
+### CLI address format
+
+Use `--address-format strkey` to show account and contract addresses as `Z`
+StrKeys, including in confirmation prompts. Set the default for all profiles
+with `thruput config set address-format strkey`. JSON output and saved
+addresses still use base58.
+
+- **Breaking:** with `--json`, `config set`, `config unset` and `config use`
+  report `data.schemaVersion` 2. `profile` is absent when the field is the
+  global `address-format`. Other output is unchanged.
+- An invalid `address_format` in the global config gives a warning, and
+  addresses show as base58.
+
+### Post-quantum TLS key exchange
+
+HTTPS connections from the tools offer the hybrid post-quantum key exchange
+`X25519MLKEM768` first, falling back to classical groups for servers without it.
+
+- `thruput`, `thruput-faucet` and `thruput-testkit` install aws-lc-rs as the
+  process TLS provider before building an HTTPS client. Before, building a
+  JSON-RPC client over HTTPS installed *ring*, which has no post-quantum key
+  exchange: the faucet's and testkit's RPC connections, and any HTTPS client
+  built later in the same process, offered only classical groups.
+- An application that embeds `thruput-json-rpc-client` calls
+  `thruput_json_rpc_client::install_crypto_provider()` before building its
+  first HTTPS transport to get the same behavior. Call it once: it panics if a
+  TLS provider is already installed, as one is after an HTTPS transport has
+  been built.
+- The OTLP trace exporter in `hog-gateway` and `thruput-faucet` uses aws-lc-rs
+  instead of *ring* for `https` collector endpoints.
+- Tools build with `rustls` 0.23.48, whose aws-lc-rs provider prefers
+  post-quantum key exchange whatever crate features are enabled.
+
+### The default sender is the nonce-zero account
+
+**Breaking:** with no default wallet selected, `transfer`, `call` and `deploy`
+send from the key's nonce-zero native account. Saved wallets no longer change
+the sender.
+
+- Before, a key that owned exactly one saved wallet sent from that wallet, and
+  a key that owned several failed with `saved_wallet_ambiguous`. That error
+  code is removed.
+- `wallet create` no longer sets `default_wallet`. To send from a saved wallet,
+  run `thruput wallet use <NAME>` or pass the command's wallet option. This
+  includes a profile that relied on one saved wallet, such as an untyped legacy
+  binding.
+- A key name as an address target, as in `thruput airdrop alice`, means the
+  key's nonce-zero account unless a saved wallet or contract alias has that
+  name.
+- `thruput config unset default-wallet --profile <NAME>` clears the selection,
+  and `config set` accepts `default-wallet` too. Inside a project, add
+  `--project` or `--global`. A project profile inherits the global value, so
+  clear both layers if both set it.
+
+### Vanity addresses
+
+`thruput vanity` searches offline for a native wallet or contract address that
+matches a Base58 `--prefix`, `--suffix`, or both.
+
+- `thruput vanity wallet --key <KEY>` keeps an existing Ed25519 key and
+  searches its account nonces. `thruput vanity contract --deployer <ADDRESS>
+  --artifact <PATH>` searches deployment nonces for one deployer and artifact.
+  No keys are generated.
+- `--ignore-case` matches letters in either case, `--threads` sets the worker
+  count, and `--max-attempts` caps the search.
+- `--json` writes a match file that holds only public data.
+  `thruput wallet create --name <NAME> --vanity <MATCH_JSON>` saves the matched
+  account, and `thruput deploy --vanity <MATCH_JSON>` deploys at the matched
+  address. Both verify the match first.
+- Patterns and search output are Base58.
+
+### Gateway scheduler reconnect
+
+**Breaking for operators:** `hog-gateway` drops the `scheduler_reconnect_grace_ms`
+config key and the `--scheduler-reconnect-grace-ms` flag. The gateway rejects
+unknown keys and flags, so remove both before upgrading.
+
+After it connects to a scheduler, at startup or on reconnect, the gateway now
+probes the tip on the next health check instead of waiting 30 seconds. It still
+publishes the connection only after the probe validates it.
+
+### Other changes
+
+- Receipts, simulations and `getEvents` no longer validate the layout of hogd
+  events, so one malformed event no longer fails the whole response with
+  `InvalidEncoding`. hogd cannot produce such an event.
+- `thruput node --help` shows `--hog-devnode-binary <PATH_TO_DEVNODE_BINARY>`
+  instead of an environment variable name.
+
+## 0.49.1
+
+### TypeScript bindings for generic types
+
+`thruput codegen ts` generates bindings for a spec that uses generic types,
+`Encoded` or `AnyOf`, which 0.49.0 rejects.
+
+- TypeScript bindings declare generic types as TypeScript generics, such as
+  `Operation<T>`, and write `Encoded<T>` as `T` (`Uint8Array` when `T` is
+  `Opaque`). As for any bytes, the `Uint8Array` is the contents, `cxs(T)`: the
+  codec writes the length prefix, as serializing a `BytesM` does. A token of
+  one of several payload types is
+  `SignedToken<AnyOf<{ Grant: Grant; Revoke: Revoke }>>`; narrow a returned
+  one with `returnedToken(call).as("Grant")`.
+- A binding for a contract whose `SignedOp.execute_signed_op` takes
+  `op: Operation<T>` exports `signedOperation`, which signs a `T` request with
+  no type name or definitions passed by hand.
+- `thruput build` no longer warns about a spec that uses them.
+
+### Other changes
+
+- Tools build with fewer dependencies: file locks use the standard library
+  instead of `fs2`, the node supervisor calls `libc` instead of `nix`, and
+  unused dependencies are dropped. Behavior is unchanged.
+
+## 0.49.0
+
+### hog-devnode 0.1.38-rc.2, protocol 0.73.0 and SDK 0.67.0
+
+The managed runtime is now hog-devnode 0.1.38-rc.2. Tools move to protocol
+crates 0.73.0 and SDK 0.67.0 to match it.
+
+- `thruput node` installs 0.1.38-rc.2 on first start unless it runs offline.
+  A runtime pinned to 0.1.38-rc.1 or earlier no longer starts, because it uses
+  an earlier protocol. Select 0.1.38-rc.2 with `thruput toolchain use`.
+- New projects pin SDK 0.67.0. It writes the spec format below, renames
+  `CodeHash` to `ContractHash`, and adds the `GetContractHash` syscall, which
+  returns the code hash of the contract at an address.
+- The counter app pins `@thruputchain/client` 0.31.0, with
+  `@thruputchain/protocol` and `contract-spec` 0.22.0. Its generated bindings
+  use the new spec format, which earlier clients cannot type.
+- The protocol raises the default maximum bytestring length from 1024 to
+  4096 bytes.
+
+### Generic contract types in the spec
+
+The CLI reads the contract spec format that records generic types, so a
+`SignedOp` contract's spec names its request and grant types. Build with an SDK
+release that writes this format.
+
+- `thruput build` reads raw spec format 6 and writes the finalized spec section
+  `thruputspecv3`. The artifact's embedded spec schema is now 2. `thruput
+  inspect` reports a contract deployed with schema 1 as `unsupportedSchema`
+  until it is redeployed; its calls still work.
+- A spec that breaks the format's rules for generic types and the `Encoded`,
+  `Opaque` and `AnyOf` kinds is rejected when it is read.
+- `thruput call` encodes and decodes generic types. An `Encoded<T>` value is
+  written as the value of `T`, and as hex bytes when `T` is `Opaque`.
+- `thruput inspect` shows generic types with their arguments, such as
+  `Operation<WalletRequest>` and `SignedToken<AnyOf<(Grant, Permit)>>`.
+- TypeScript bindings do not support generic types, `Encoded` or `AnyOf` yet.
+  `thruput build` warns, and `thruput codegen ts` fails, for a spec that uses
+  them.
+
+### Scheduler errors have names
+
+A `retry` or `dropped` transaction status now names its scheduler error, so an
+app can tell why the network did not include a transaction without the
+protocol's numeric enums. Wire format 14.8.0.
+
+```json
+{ "source": "scheduler", "code": 4, "name": "insufficientNativeTokens" }
+```
+
+- `name` is set for the scheduler codes `capacity`,
+  `nativeTokenAgeUnavailable`, `expired` and `insufficientNativeTokens`, and
+  for the executor codes `nonDeterministicError`, `validationFailure`,
+  `malformedTransaction`, `systemError` and `unrecoverable`. Other codes have
+  no `name`. `code` is unchanged.
+- Error data that carries a scheduler `error` gets the same field.
+- A name is a vocabulary value: a Rust reader treats a name from a newer server
+  as unsupported, as it does other new vocabulary values.
+- In Rust, `responses::SchedulerError` is now an enum tagged by `source`, with
+  `SchedulerErrorName` and `ExecutorErrorName`. `SchedulerErrorSource` is
+  removed. The JSON shape gets only the added field.
+- An unknown `source` is now kept whole as an unsupported value, as other
+  tagged values are, and is no longer checked for `code`.
+
+### Other changes
+
+- Projects from `thruput new --template counter` test transactions that share
+  a block: increments all land, and decrements must fit the value the block
+  started with, so the runtime leaves out one that would not.
+- `thruput-signing` builds with `curve25519-dalek` 5.1.0, which fixes
+  RUSTSEC-2026-0620 (wrong scalar multiplication results in the AVX-512
+  backend).
+- Tools build with `serde_json` 1.0.157, which fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650 (`RawValue` validation and stack depth).
+
+## 0.48.1
+
+- Refresh the offline site and Markdown export bundled with `thruput docs`
+  for Futurenet 0.1.38.
+- Generate RV32 projects with a compiler setting that routes 128-bit division
+  and remainder through the SDK's runtime helpers.
+
+## 0.48.0
+
+### hog-devnode 0.1.37, protocol 0.69.0 and SDK 0.64.0
+
+The managed runtime is now hog-devnode 0.1.37. Tools move to protocol crates
+0.69.0 and SDK 0.64.0 to match it.
+
+- `thruput node` installs 0.1.37 on first start unless it runs offline. A
+  runtime pinned to 0.1.36 or earlier no longer starts, because it uses an
+  earlier protocol. Select 0.1.37 with `thruput toolchain use`.
+- New projects pin SDK 0.64.0. It adds `mul_div_i128` and typed addresses,
+  code hashes and time, and makes `U256` and 128-bit division calls to the
+  runtime.
+- The default wallet's `execute` now takes the auth tokens to mint before
+  the calls, and each call lists the tokens it forwards.
+  `build_default_wallet_call_transaction` writes that form, minting and
+  forwarding none. hog-devnode 0.1.36 and earlier cannot decode it.
+- The local block driver computes the `ProposalTxsHash` and batch hashes as
+  hog-devnode 0.1.37 does, from a `ProposalTxsCommit` and a `BatchCommit`.
+- `thruput-u256` is built with `software-arithmetic`, so the CLI formats
+  and divides `U256` values without a runtime.
+- The counter app from `thruput new --template counter-app` pins
+  `@thruputchain/client` 0.29.0, the first client whose wallet transactions
+  hog-devnode 0.1.37 accepts, and reads an unknown transaction outcome from
+  the client's `ThruputError`.
+
+## 0.47.0
+
+### Contract views run at the chain's time
+
+A contract view (`simulateInvocation`, `simulateInvocations`) now runs at the
+time the next block would get, so `get_block_timepoint()` agrees in views and
+transactions. Before, hog-devnode 0.1.35 ran a view at the later of the wall
+clock and the tip's time, so a chain dated in the past showed today's date in
+views.
+
+- On a local node, a pinned, increased, stepped or frozen block clock applies
+  to views too. A chain pinned to 2000 and frozen shows exactly that time,
+  also after a restart with `--data-dir`.
+- On a local node, a block can land between choosing the time and running
+  the view. The view then reruns once at the next block's time.
+- On the hosted gateway, a view runs at the gateway's wall clock. If hogd
+  refuses that time because a newer block landed, the gateway retries once
+  when it can read the newer tip. During a DbGateway reconnect it cannot, and
+  returns the refusal.
+- Needs hog-devnode 0.1.36 and protocol crates 0.67.0: the view query now
+  states its block time (`TransactionViewQuery.block_timepoint`). Upgrade the
+  hosted gateway and hogd together.
+- `thruput-json-rpc-server`: `TipReading` gains `block_timepoint` and
+  `with_block_timepoint`.
+- `thruput-hogd-backend`: `view_query` and `view_batch_query` take the block
+  timepoint; `view_timepoint_refused` and `wall_clock_timepoint` are new.
+
+### hog-devnode 0.1.36, protocol 0.67.0 and SDK 0.62.0
+
+The managed runtime is now hog-devnode 0.1.36, the first release from hogd
+`main` since 0.1.34. Tools move to protocol crates 0.67.0 and SDK 0.62.0 to
+match it, and the local block driver combines `ProposalTxsHash` parts in
+order, as hogd now does.
+
+- `thruput node` installs 0.1.36 on first start unless it runs offline. A
+  runtime pinned to 0.1.35 or earlier no longer starts, because it uses the
+  earlier protocol. Select 0.1.36 with `thruput toolchain use`.
+- New projects pin SDK 0.62.0, which adds `env.set_block_time_step` for
+  contract unit tests.
+- The Linux binaries link their dependencies statically. The macOS bundle is
+  signed with a Developer ID and notarized.
+
+### Browser apps can call a local node
+
+`thruput node` now answers CORS preflight requests and allows every origin by
+default, like Anvil and the hosted gateway. A browser app uses the same RPC URL
+pattern locally and on Futurenet, without a development proxy.
+
+- Only `thruput node` enables HTTP CORS by default. Nodes that `thruput test
+  --integration` and the Rust testkit start, and other embedders of
+  `thruput-node-supervisor`, send no CORS headers.
+- `--allow-origin ORIGIN` (repeatable) allows only the listed origins; `--no-cors`
+  sends no CORS headers. Both control HTTP CORS only.
+- No node checks the `Origin` of WebSocket connections, including integration
+  nodes and embedders that send no CORS headers.
+- The node logs a warning when its listener binds beyond loopback and allows
+  every origin, because any web page can then call it.
+- `thruput-node-supervisor` adds `NodeSupervisorConfig::rpc_cors` (`RpcCors`).
+  It defaults to `RpcCors::Disabled`, so embedders opt in to browser access.
+  `validate_cors_origin` and `normalize_cors_origin` check an origin and spell it
+  the way browsers send it, returning `CorsOriginError` when it is invalid.
+
+### A fixed block time step on a local node
+
+A local node can give blocks without a pinned time their parent's time plus a
+fixed step, instead of the wall clock. A step of 0 freezes the block clock:
+every block until the next pinned time or time increase carries the same time,
+as `anvil_setBlockTimestampInterval(0)` does. A simulation can pin one block per
+tick and have every transaction in the tick carry exactly the tick's time.
+
+- New local-only JSON-RPC method `dev_setBlockTimeStep`:
+  `{"stepNanoseconds": "0"}` sets a step; `{}` follows the wall clock again.
+  The result reports the step and the next block's time. The hosted gateway
+  does not serve it. The wire format is 14.7.0.
+- `thruput node --block-time-step-ms <MS>` starts the node with a step.
+- Pins (`dev_setNextBlockTimepoint`, `dev_produceBlock` with a
+  `blockTimepoint`), `dev_increaseTime`, and `dev_produceBlocks` with an
+  `intervalNanoseconds` work as before; the step applies to every other block.
+- While the chain tip is one of a fresh chain's initial blocks, the next block
+  still takes the wall clock. Clearing the step continues from the tip's time.
+- Rust: `BlockProducer::set_block_time_step`, `BlockDriverConfig::time_step`
+  and `with_time_step`, and testkit `Network::set_block_time_step`.
+
+### testkit reads see the blocks the test produced
+
+A contract read through testkit (`Network::view_call`, and a typed proxy's
+`simulate()` or read-only call) now runs on a state at least as new as the
+highest block the test has seen, from a receipt or a produced block. Before,
+a read right after `produce_block` or a receipt often ran on the previous
+block, so it saw the old block time and the old state.
+
+- testkit sends that height as `minStateBlockHeight`. Servers from wire
+  format 14.6.1 wait up to 2 s for it; against an older server, testkit
+  retries `stateHeightUnavailable` for up to 2 s itself.
+- `Network::get_storage_at` uses the same floor. `getStorage` takes no
+  floor parameter, so testkit reads again while the answer's
+  `stateBlockHeight` is below it, for up to 2 s, then fails with
+  `TestkitError::Rpc`.
+
+## 0.46.1
+
+### Contract views on a local node see moved block time
+
+The managed runtime is now hog-devnode 0.1.35. It runs contract views at the
+later of the wall clock and the chain tip's time, so after `dev_increaseTime`
+or a pinned block time, a view sees the moved time once a block exists at it.
+hog-devnode 0.1.34 ran views at the wall clock.
+
+- `thruput node` installs 0.1.35 on first start unless it runs offline;
+  `thruput toolchain install` installs it ahead of time. A version pinned with
+  `thruput toolchain use` stays selected.
+- hog-devnode 0.1.35 is a patch release of 0.1.34 with only this change.
+- The macOS bundle is signed with a Developer ID and notarized again.
+- `scripts/smoke-testkit-local.sh` always runs the contract view block time
+  check; `THRUPUT_SMOKE_VIEW_TIME` is gone.
+
+## 0.46.0
 
 ### RV32 artifact format v7 declares a syscall API version instead of a gas schedule
 
@@ -40,6 +514,26 @@ digest is gone and every later field sits 8 bytes earlier than in v5 and v6.
   `SYSCALL_API_MAJOR`, `SYSCALL_API_MAJOR_OFFSET` and
   `SYSCALL_API_MINOR_OFFSET`. `declared_syscall_api` reads the version back.
 - `thruput-rv32-lower`: `Lowered` gains `syscall_api`.
+
+### Views at a just-committed height wait instead of failing
+
+`simulateInvocation` and `simulateInvocations` with `minStateBlockHeight` now
+wait for a snapshot at that height. Before, a view right after a receipt could
+fail with `-32012` (`StateHeightUnavailable`), because hogd's view gateway can
+serve the previous snapshot for up to about 100 ms after a commit. Reading new
+state at a receipt's block height now works without a retry in the client, on
+a local node in every block driver mode and on the hosted gateway.
+
+- Only a committed height is waited for: the floor must be at or below the
+  chain tip. The wait lasts up to 2 s, or to the view deadline
+  (`view_timeout_ms`) if that is sooner. A healthy node catches up in about
+  100 ms. Only then is `-32012` returned, with the observed height.
+- A floor above the committed tip still fails at once with `-32012`, as a
+  read of a future block does on Anvil. It is retryable once the chain
+  reaches the floor.
+- Requests without `minStateBlockHeight` do not wait.
+- Retries that apps added for `StateHeightUnavailable` after a commit can be
+  removed. The wire format is 14.6.1, a documentation change.
 
 ### `getChainConfig` reports every enforced config parameter
 
@@ -85,6 +579,17 @@ depend on time, such as vesting, expiry, auctions, and interest.
 - `thruput-node-supervisor` renames `ManualBlockProducer` to `BlockProducer`
   and `manual_block_producer()` to `block_producer()`, which works in every
   mode.
+
+### `thruput node` shows why hog-devnode failed to start
+
+When hog-devnode exits before it is ready, the error now ends with its last
+stderr lines that are not log records, such as a dynamic loader error naming a
+missing shared library. Before, it reported only the exit status.
+
+- On exit status 126 or 127, the hint suggests running `ldd` on the binary that
+  failed, to find missing shared libraries.
+- `thruput-node-supervisor`: `NodeSupervisorError::ExitedBeforeReady` gains
+  `stderr`.
 
 ## 0.45.2
 

@@ -1,9 +1,9 @@
-//! A contract view sees the block time a local node moves forward.
+//! A contract view runs at the time the next block would get.
 //!
-//! Deploys the `block-clock` fixture from thruput-examples, which returns the
-//! timepoint of the block it runs in. Requires a `hog-devnode` binary whose
-//! views use the tip's timepoint when it is ahead of the wall clock, and a
-//! built `block-clock` artifact, so it is `#[ignore]`d and driven by
+//! Deploys the `block-clock` fixture (`tests/fixtures/contracts`), which
+//! returns the timepoint of the block it runs in. Requires hog-devnode 0.1.36
+//! or later, which runs views at the time tools states, and a built
+//! `block-clock` artifact, so it is `#[ignore]`d and driven by
 //! `scripts/smoke-testkit-local.sh`.
 
 use std::{
@@ -44,29 +44,21 @@ fn wall_clock_nanos() -> u64 {
     .expect("bug: the wall clock fits u64 nanoseconds")
 }
 
-/// Call `now()` as a view on a snapshot at or above `height`, and decode its
-/// CXS `u64`.
-///
-/// The view gateway can serve the previous snapshot for a moment after a
-/// commit (GH-652), so wait for the snapshot rather than assert on a stale one.
+/// Call `now()` as a view and decode its CXS `u64`. Testkit floors the read
+/// at the highest block it has seen, so it already runs at or after `height`.
 async fn view_now(ctx: &AgentContext, contract: ContractAddress, height: i64) -> Result<u64> {
     let now = entrypoint_id(INTERFACE, VERSION, "now");
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let response = ctx.network().view_call(contract, now, &[], None).await?;
-        if *response.state_block_height >= height {
-            let InvocationOutput::Return { return_data } = response.output else {
-                panic!("now() did not return a value: {:?}", response.output);
-            };
-            return Ok(thruput_testkit::xdrs::cxs::decode::<u64>(&return_data.0)
-                .expect("now() return decodes as a u64"));
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "views never reached height {height}"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let response = ctx.network().view_call(contract, now, &[], None).await?;
+    assert!(
+        response.state_block_height.as_blocks() >= height,
+        "a read after block {height} ran on state {}",
+        response.state_block_height.as_blocks()
+    );
+    let InvocationOutput::Return { return_data } = response.output else {
+        panic!("now() did not return a value: {:?}", response.output);
+    };
+    Ok(thruput_testkit::xdrs::cxs::decode::<u64>(&return_data.0)
+        .expect("now() return decodes as a u64"))
 }
 
 #[tokio::test]
@@ -96,24 +88,37 @@ async fn a_view_reads_the_block_time_after_a_jump() {
             let before = view_now(&ctx, contract, 0).await?;
             assert!(before.abs_diff(wall_clock_nanos()) < DAY);
 
+            // Freeze the clock, so the next block's time stays exact.
+            ctx.network()
+                .set_block_time_step(Some(Duration::ZERO))
+                .await?;
+
             // An empty block three days ahead: a view reads exactly its time.
             let target = wall_clock_nanos() + 3 * DAY;
             let pinned = ctx
                 .network()
-                .produce_block_at(TimePoint::new(target))
+                .produce_block_at(TimePoint::from_unix_nanos(target))
                 .await?;
-            assert_eq!(*pinned.timepoint, target);
+            assert_eq!(pinned.timepoint.as_unix_nanos(), target);
             assert_eq!(view_now(&ctx, contract, pinned.height).await?, target);
 
-            // Thirty more days, made visible to views by an empty block.
-            ctx.network()
+            // Thirty more days: a view sees them at once, before any block,
+            // and the next block carries the same time.
+            let thirty_days_later = target + 30 * DAY;
+            let next = ctx
+                .network()
                 .increase_time(Duration::from_hours(30 * 24))
                 .await?;
+            assert_eq!(next.as_unix_nanos(), thirty_days_later);
+            assert_eq!(
+                view_now(&ctx, contract, pinned.height).await?,
+                thirty_days_later
+            );
             let later = ctx.network().produce_block().await?;
-            assert!(*later.timepoint >= target + 30 * DAY);
+            assert_eq!(later.timepoint.as_unix_nanos(), thirty_days_later);
             assert_eq!(
                 view_now(&ctx, contract, later.height).await?,
-                *later.timepoint
+                thirty_days_later
             );
             Ok(())
         })])

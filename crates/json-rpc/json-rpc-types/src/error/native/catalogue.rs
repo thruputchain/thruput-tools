@@ -8,7 +8,8 @@ pub mod codes {
     pub const TRANSACTION_INVALID: i32 = -32000;
     /// Local expiry or explicit scheduler authentication refusal for this attempt.
     pub const TRANSACTION_REJECTED: i32 = -32001;
-    /// The selected simulation snapshot is below the requested floor.
+    /// The simulation snapshot is below the requested floor. Retryable once the
+    /// chain reaches it.
     pub const STATE_HEIGHT_UNAVAILABLE: i32 = -32012;
     /// The backend proved that required historical data cannot be served.
     pub const HISTORY_UNAVAILABLE: i32 = -32013;
@@ -58,7 +59,7 @@ pub const ERROR_INFOS: &[RpcErrorInfo] = &[
         name: "StateHeightUnavailable",
         code: codes::STATE_HEIGHT_UNAVAILABLE,
         message: "Requested state height unavailable",
-        description: "The selected simulation snapshot is below the requested floor.",
+        description: "The simulation snapshot is below the requested floor: the floor is above the committed tip, or the view did not reach it within the wait. Retryable once the chain reaches the floor.",
     },
     RpcErrorInfo {
         name: "HistoryUnavailable",
@@ -121,6 +122,7 @@ pub const METHODS: &[&str] = &[
     "getTransactionStatus",
     "getTransactionReceipt",
     "getTransactionInput",
+    "getTransaction",
     "simulateInvocation",
     "simulateInvocations",
     "getStorage",
@@ -140,6 +142,7 @@ pub const METHODS: &[&str] = &[
     "dev_produceBlocks",
     "dev_setNextBlockTimepoint",
     "dev_increaseTime",
+    "dev_setBlockTimeStep",
     "dev_setBlockDriver",
 ];
 
@@ -211,6 +214,7 @@ pub fn method_error_codes(method: &str) -> Option<&'static [i32]> {
         | "getTransactionStatus"
         | "getTransactionReceipt"
         | "getTransactionInput"
+        | "getTransaction"
         | "getStorage"
         | "getBalance"
         | "getRegisteredAuth"
@@ -220,7 +224,8 @@ pub fn method_error_codes(method: &str) -> Option<&'static [i32]> {
         | "dev_produceBlock"
         | "dev_produceBlocks"
         | "dev_setNextBlockTimepoint"
-        | "dev_increaseTime" => &[
+        | "dev_increaseTime"
+        | "dev_setBlockTimeStep" => &[
             INVALID_PARAMS,
             BACKEND_UNAVAILABLE,
             BACKEND_TIMEOUT,
@@ -279,7 +284,11 @@ pub(super) fn allowed_evidence(method: &str, kind: &str, field: &str) -> bool {
                 | "overloaded"
                 | "backendDataInvalid"
         ),
-        "observation" => method == "getTransactionReceipt" && kind == "backendDataInvalid",
+        // getTransaction fails with its receipt half's error, evidence included.
+        "observation" => {
+            matches!(method, "getTransactionReceipt" | "getTransaction")
+                && kind == "backendDataInvalid"
+        }
         "transactionHash" | "signedTransaction" => {
             matches!(kind, "fundingAttemptStopped" | "localFundingUnresolved")
         }

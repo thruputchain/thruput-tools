@@ -496,23 +496,39 @@ thruput wallet ls
 thruput wallet rm alice
 ```
 
-`wallet create` derives a native pubkey account with nonce zero and saves its
-owner, address, kind and nonce locally. It neither deploys a wallet contract nor
-requests funds. It works without a running node or faucet. `--dry-run` derives
-without saving; `--prefund` is rejected with an explicit airdrop hint.
+`wallet create` saves a native pubkey account's owner, address, kind and nonce
+locally. It derives the nonce-zero account by default. Use
+[`--vanity`](#thruput-vanity) to save a specific matching account. It neither
+deploys a wallet contract nor requests funds. It works without a running node
+or faucet. `--dry-run` derives without saving. `--prefund` is rejected with an
+explicit airdrop hint.
 
 `wallet create` and `wallet use` read cached public key metadata without loading
 a private signer. Older keyfiles without that metadata derive it from the stored
 keypair. Keep public metadata consistent with the signing key: transaction
 commands still load the signer and reject a selected wallet with a different owner.
 
-An ordinary key with no saved wallet automatically uses its nonce-zero native
-account for calls, transfers and deployments. Saving it with `wallet create` is
-optional. Saved wallet selection and ownership checks still take precedence.
+With no default wallet selected, a key uses its nonce-zero native account for
+calls, transfers and deployments. Saved wallets do not change this. To send
+from a saved wallet, select it with `wallet use` or pass the command's wallet
+option. A key name as an address target also means the nonce-zero account,
+unless a saved wallet or contract alias has that name.
 
-Repeat creation of the identical binding leaves it and the default selection
-unchanged. An existing name for a different account is rejected. Existing
-untyped wallet bindings retain their legacy identities and transaction format.
+To send from the nonce-zero account again, clear the selection:
+
+```bash
+thruput config unset default-wallet --profile local             # outside a project
+thruput config unset default-wallet --profile local --project   # inside a project
+thruput config unset default-wallet --profile local --global
+```
+
+A project profile inherits `default_wallet` from the global profile of the same
+name. If both layers set it, clear both.
+
+`wallet create` does not change the default wallet. Repeat creation of the
+identical binding leaves it unchanged. An existing name for a different account
+is rejected. Existing untyped wallet bindings retain their legacy identities and
+transaction format.
 New local nodes use ordinary stored signing keys. Old local state requires its
 previous runtime and tooling.
 
@@ -521,6 +537,68 @@ explicit target overrides. Funding is a separate action through `thruput
 airdrop`, subject to the selected local or hosted faucet's policy. Native
 contract deployment requires explicit funding; see
 `thruput deploy` below.
+
+### `thruput vanity`
+
+Search offline for one native wallet or contract address. Supply a
+Base58 `--prefix`, `--suffix`, or both. The address must satisfy every supplied
+pattern. Matching is case-sensitive by default. Add `--ignore-case` to either
+search command to accept any combination of uppercase and lowercase letters
+in both patterns. For example, `--suffix thru --ignore-case` matches `Thru`,
+`THRU`, and `tHrU`. Base58 allows only `i`, `o`, and `L` for the letters
+`I`, `O`, and `l`. The digit `0` is always invalid. The returned address
+retains its exact Base58 spelling.
+
+The default worker count uses the available CPU
+parallelism. Use `--threads <N>` to set it and `--max-attempts <N>` to cap
+the total number of candidates. Both values must be positive. Progress goes to
+interactive stderr. Ctrl-C and exhaustion exit nonzero. Human output prints
+the address to stdout and the match details to stderr. Use `--json` to save a
+match file for wallet creation or deployment.
+
+For a wallet, choose an existing Ed25519 key. The search tries account nonces
+from 1 through `i64::MAX` and leaves the profile untouched.
+
+```bash
+thruput vanity wallet --key alice --suffix Thru --json > wallet-match.json
+thruput wallet create --name vanity-alice --vanity wallet-match.json --dry-run
+thruput wallet create --name vanity-alice --vanity wallet-match.json
+thruput airdrop vanity-alice
+```
+
+`--vanity` requires `--name`. Wallet creation uses the key name from the match
+unless you pass `--key`. Either way, it checks the owner's public key and
+rederives the address before saving the binding. Use
+`thruput wallet use vanity-alice` to make it the profile's default transaction
+wallet. The profile's signing key must own it.
+
+For a contract, use the address of the native wallet that will deploy, as
+Base58 or a `Z` StrKey, and the exact compiled artifact. Here `DEPLOYER` is the
+address of the effective wallet in the selected profile. Pass `--wallet` to `deploy` if you need to select
+a different saved wallet.
+
+```bash
+thruput vanity contract --deployer "$DEPLOYER" --artifact counter.rv32a \
+  --prefix Thru --json > contract-match.json
+thruput deploy --artifact counter.rv32a --fund minimum \
+  --vanity contract-match.json --dry-run
+thruput deploy --artifact counter.rv32a --fund minimum \
+  --vanity contract-match.json --alias vanity-counter
+```
+
+Deployment verifies the match against the resolved wallet and artifact before
+contacting RPC. Dry-run and live deployment use the same deployment nonce and
+predict the same address. The transaction replay nonce is generated
+independently each time. The CLI saves the alias after the receipt confirms the
+address. `--vanity` requires a native deployer and cannot be combined with
+`--estimate`.
+
+The JSON output uses the standard CLI envelope. Both commands report
+`data.schemaVersion: 1`, `address`, `attempts` as a decimal string, and
+`elapsedMs`. Wallet matches include `key`, `ownerPublicKey`, and `accountNonce`
+as a decimal string. Contract matches include `deployer`, the Base58
+`contractHash`, and the `0x`-prefixed `deploymentNonce`, in the same forms as
+`deploy --json`. Match files contain only public data.
 
 ### `thruput airdrop`
 
@@ -584,7 +662,7 @@ Start each new walk with an empty cursor at the last stored row's height from
 that ascending scan, and deduplicate the reread block. Save rows and progress
 together. A descending scan's last row is not a forward checkpoint, and
 `latestBlock` is the indexer's head, not proof of processed data. See the
-[restart walkthrough](https://docs.thruput.network/typescript/events/#resume-without-missing-events).
+[restart walkthrough](https://www.thruput.network/docs/typescript/events/#resume-without-missing-events).
 
 A receipt timeout includes the last successfully observed status and inspection
 guidance to reuse the original profile and RPC endpoint. Endpoint URLs are omitted
@@ -671,7 +749,8 @@ Deploy JSON schema version 9 includes `nativeDeployment` for native transactions
 If submission or confirmation cannot be verified, the failure includes the
 original `txHash`, `signedTx`, `predictedAddress`, endpoint, funding and initializer details.
 Inspect that transaction before taking further action. A timeout or `unknown`
-status does not prove it failed; rerunning deploy generates a new nonce/address.
+status does not prove it failed. Rerunning deploy generates a new replay nonce.
+If you reuse a [vanity match](#thruput-vanity), the predicted address stays the same.
 There is no automatic resubmission or separate prefunding fallback. Aliases are
 saved only after a successful receipt returns the exact predicted address.
 
@@ -771,6 +850,11 @@ Without `--output`, bindings go to stdout. With `--json`, the result contains
 `source` and either `typescript` or the output path. For an onchain source,
 `source` is the resolved base58 address. Output files are replaced if they exist.
 
+Standard interfaces such as `ThruputToken` use short TypeScript names such as
+`Token`. If a short name or its event union conflicts with another declaration,
+the generator warns and keeps the full name for all versions of that interface.
+Check imports after regenerating: `Token` can then refer to a custom interface.
+
 ### `thruput storage`
 
 Read one latest committed raw storage item via `getStorage`.
@@ -826,6 +910,11 @@ thruput toolchain which                   # print the installed executable path
 thruput toolchain clean <exact-version>   # remove its cached bundle
 thruput --offline node                    # use local binaries/cache only
 ```
+
+This CLI defaults to hog-devnode 0.1.38-rc.6. If you previously selected
+an earlier version, run `thruput toolchain use 0.1.38-rc.6` before starting
+the node. The CLI preserves your selection across upgrades, and earlier
+versions use an older protocol that prevents startup.
 
 Each CLI embeds a reviewed catalog and one exact default. Only catalog-listed
 versions can be installed or selected; upgrading the CLI supplies new catalog
@@ -883,6 +972,7 @@ thruput node --hog-devnode-binary /path/to/hog-devnode
 thruput node --hog-devnode-binary /path/to/hog-devnode --contract-artifacts-dir /path/to/built_contracts
 thruput node --hog-devnode-binary /path/to/hog-devnode --hogd-protocol hogp/<hash>
 thruput node --rpc-max-connections 2000
+thruput node --allow-origin http://127.0.0.1:5173
 thruput node --block-driver manual
 thruput node -v
 RUST_LOG=thruput_node_supervisor=debug,hogd_dev=debug thruput node
@@ -910,6 +1000,18 @@ hog-devnode's internal x23 services remain on loopback.
 Binding to `0.0.0.0` or another non-loopback address exposes an unauthenticated
 development RPC endpoint. Only do this on a trusted network or behind an
 appropriate container, VM, or host firewall.
+
+Browser apps can call the node directly, as they call a hosted gateway: the
+listener answers CORS preflight requests and allows every origin, method, and
+header by default, like Anvil. Any web page you open can then call the node,
+including its funding and `dev_` methods. `--allow-origin ORIGIN` (repeatable)
+allows only the listed origins, such as `http://127.0.0.1:5173`; `*` allows
+any. `--no-cors` sends no CORS headers, so browsers block cross-origin calls.
+These flags control HTTP CORS only. The listener also accepts WebSocket
+connections without checking their `Origin`, so a web page that can reach the
+listener can call every method over WebSocket whichever flag is set. When the
+listener binds beyond loopback and allows every origin, the node logs a
+warning. Nodes that `thruput test --integration` starts send no CORS headers.
 
 The supervisor owns a random private faucet with 1,000,000 native tokens. Its
 key stays with the chain directory. The selected stored key receives 100 native
@@ -1008,16 +1110,25 @@ strings; contracts read the same value with `get_block_timepoint()`.
 | `dev_setNextBlockTimepoint` | `evm_setNextBlockTimestamp` | Set the time of the next block. |
 | `dev_increaseTime` | `evm_increaseTime` | Move the clock forward by `nanoseconds` for every later block. |
 | `dev_setBlockDriver` | `evm_setAutomine` | Change the block driver mode while the node runs. Switching to `instant` mines pending transactions. |
+| `dev_setBlockTimeStep` | `anvil_setBlockTimestampInterval` | Give blocks without a pinned time their parent's time plus `stepNanoseconds`. `"0"` freezes the clock; omit the field to follow the wall clock again. |
 
 After a time change, later blocks continue from the new time; they do not fall
 back to the wall clock. Blocks never move backward: a timepoint earlier than
 the chain tip's returns `-32602`.
 
-A contract view sees a time change only after a block exists at the new time,
-so produce one. The view time also depends on the runtime. hog-devnode 0.1.34
-and earlier run views at the wall clock, so a view does not see a block time
-ahead of it. Later runtimes run views at the later of the wall clock and the
-tip's time. For example, move 30 days ahead with an empty block:
+By default, a block without a pinned time takes the wall clock, so blocks
+produced after a time change land a little after it. A block time step makes
+block times exact instead: with `--block-time-step-ms 0` or
+`dev_setBlockTimeStep` `{"stepNanoseconds":"0"}`, every block until the next
+pin or time increase carries the same time. A simulation can then pin one
+block per tick with `dev_produceBlock` and have every transaction in the tick
+carry the tick's time. The step changes only what time a block gets; the block
+driver still decides when blocks are produced. While the tip is one of a fresh
+chain's initial blocks, the next block still takes the wall clock. Clearing the step
+continues from the tip's time, not from today.
+
+A contract view runs at the time the next block would get, so it sees a time
+change at once. For example, move 30 days ahead with an empty block:
 
 ```bash
 curl -s http://127.0.0.1:9545 -H 'content-type: application/json' \
@@ -1174,10 +1285,27 @@ thruput config unset default-key --profile staging --global
 thruput config use staging --global
 ```
 
-Editable fields are `network`, `rpc-url`, `network-hash`, and `default-key`.
+Editable fields are `network`, `rpc-url`, `network-hash`, `default-key`, and
+`default-wallet`.
 `config new` creates a profile; `config set` updates a profile that already
 exists in the selected layer. `config unset` removes only the selected layer's
 field, so removing a project override may reveal an inherited global value.
+
+`address-format` is a global setting, not a profile field. Set it without
+`--profile` or `--project`:
+
+```bash
+thruput config set address-format strkey   # show addresses as Z StrKeys
+thruput config unset address-format        # back to base58
+```
+
+It changes how human output shows account and contract addresses. JSON output,
+RPC and saved addresses stay base58. `--address-format base58|strkey` overrides
+it for one command. An invalid saved value gives a warning, and addresses show
+as base58.
+
+With `--json`, `config set`, `config unset` and `config use` report
+`data.schemaVersion` 2. `profile` is absent for `address-format`.
 
 Mutations always target one physical file:
 
@@ -1226,6 +1354,7 @@ can also use the active local node endpoint and runtime artifacts written by
 |------|-------------|
 | `-q`, `--quiet` | Suppress status messages |
 | `--json` | Emit structured JSON output |
+| `--address-format <base58\|strkey>` | Show addresses in this form in human output |
 
 `--json` output uses `camelCase` field names throughout. Values such as enum
 names and map keys taken from your own data (key, profile and contract names)
@@ -1237,7 +1366,8 @@ unversioned with `snake_case` fields.
 
 `--profile` selects runtime configuration on commands such as `build`, `test`,
 `deploy`, `call`, `storage`, and `status`. On `config set` and `config unset`,
-the required `--profile` names the mutation target instead. `--rpc-url` and
+`--profile` names the mutation target instead. It is required for every field
+except the global `address-format`. `--rpc-url` and
 `--runtime-manifest` are available on RPC-facing commands when you need a
 one-off endpoint or local-dev account override. Stored signing keys are global;
 profiles may name a default key.

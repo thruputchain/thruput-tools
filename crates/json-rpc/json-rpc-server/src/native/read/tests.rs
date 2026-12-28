@@ -23,8 +23,44 @@ struct Backend {
     history_error: Option<RpcServerError>,
     deployment: Option<out::ContractDeployment>,
     default_wallet: Option<out::ContractDeployment>,
+    /// Snapshot heights the view plane reports, one per simulation. The last
+    /// height repeats. When set, a batch below its floor fails as hogd's does.
+    view_heights: Option<Arc<std::sync::Mutex<std::collections::VecDeque<i64>>>>,
+    /// After this many simulations, each one stalls until the request
+    /// deadline and then times out, as a backend that enforces it does.
+    stall_after_views: Option<usize>,
+    views: Arc<AtomicUsize>,
 }
 impl Backend {
+    fn with_view_heights(heights: impl IntoIterator<Item = i64>) -> Self {
+        Self {
+            view_heights: Some(Arc::new(std::sync::Mutex::new(
+                heights.into_iter().collect(),
+            ))),
+            ..Default::default()
+        }
+    }
+    async fn maybe_stall(&self, context: RpcRequestContext) -> Result<(), RpcServerError> {
+        let view = self.views.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.stall_after_views.is_some_and(|limit| view > limit) {
+            if let Some(deadline) = context.deadline() {
+                tokio::time::sleep_until(deadline.into()).await;
+            }
+            return Err(RpcServerError::BackendTimeout);
+        }
+        Ok(())
+    }
+    fn view_height(&self) -> i64 {
+        let Some(heights) = &self.view_heights else {
+            return self.height.unwrap_or(42);
+        };
+        let mut heights = heights.lock().unwrap();
+        if heights.len() > 1 {
+            heights.pop_front().unwrap()
+        } else {
+            *heights.front().unwrap()
+        }
+    }
     async fn check(&self) -> Result<(), RpcServerError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         if self.slow {
@@ -43,7 +79,7 @@ impl ChainPlane for Backend {
         self.check().await?;
         let mut reading = TipReading::new(
             thruput_json_rpc_types::block::ChainTip {
-                height: 42.into(),
+                height: BlockHeight::from_blocks(42),
                 block_hash: thruput_json_rpc_types::base58::Base58(
                     thruput_xdr::types::SHA256Hash::from([8; 32]),
                 ),
@@ -71,7 +107,7 @@ impl NativeStatePlane for Backend {
         self.check().await?;
         Ok(out::ContractDeploymentResult {
             address,
-            state_block_height: self.height.unwrap_or(42).into(),
+            state_block_height: BlockHeight::from_blocks(self.height.unwrap_or(42)),
             deployment: self.deployment.clone(),
         })
     }
@@ -91,7 +127,7 @@ impl NativeStatePlane for Backend {
     ) -> Result<out::StorageResult, RpcServerError> {
         self.check().await?;
         Ok(out::StorageResult {
-            state_block_height: self.height.unwrap_or(42).into(),
+            state_block_height: BlockHeight::from_blocks(self.height.unwrap_or(42)),
             item: match key {
                 StateKey::ContractData(_) => Some(out::StorageItem::Bytestring {
                     bytes: HexBytes(vec![1, 2]),
@@ -114,7 +150,7 @@ impl NativeStatePlane for Backend {
             } else {
                 address
             },
-            state_block_height: self.height.unwrap_or(42).into(),
+            state_block_height: BlockHeight::from_blocks(self.height.unwrap_or(42)),
             configuration: None,
         })
     }
@@ -123,31 +159,46 @@ impl NativeStatePlane for Backend {
 impl NativeSimulationPlane for Backend {
     async fn simulate(
         &self,
-        _: RpcRequestContext,
+        context: RpcRequestContext,
         _: input::SimulateInvocationRequest,
         gas_limit: u64,
     ) -> Result<out::SimulationResult, RpcServerError> {
         self.check().await?;
+        self.maybe_stall(context).await?;
         assert!(gas_limit > 0);
         Ok(out::SimulationResult {
-            state_block_height: self.height.unwrap_or(42).into(),
+            state_block_height: BlockHeight::from_blocks(self.view_height()),
             output: out::InvocationOutput::Return {
                 return_data: HexBytes(vec![3]),
             },
             events: vec![],
             gas_used: 5,
+            trace: None,
         })
     }
     async fn simulate_batch(
         &self,
-        _: RpcRequestContext,
+        context: RpcRequestContext,
         request: input::SimulateInvocationsRequest,
         _: u64,
         _: ViewBatchConfig,
     ) -> Result<out::SimulationResults, RpcServerError> {
         self.check().await?;
+        self.maybe_stall(context).await?;
+        let height = self.view_height();
+        if let Some(requested) = request
+            .min_state_block_height
+            .filter(|min| self.view_heights.is_some() && min.as_blocks() > height)
+        {
+            return Err(RpcServerError::ViewHeightUnavailable(
+                thruput_json_rpc_types::view::ViewHeightUnavailable {
+                    requested,
+                    observed: BlockHeight::from_blocks(height),
+                },
+            ));
+        }
         Ok(out::SimulationResults {
-            state_block_height: self.height.unwrap_or(42).into(),
+            state_block_height: BlockHeight::from_blocks(height),
             results: request
                 .invocations
                 .iter()
@@ -155,6 +206,7 @@ impl NativeSimulationPlane for Backend {
                     output: out::InvocationOutput::Fault {},
                     events: vec![],
                     gas_used: 5,
+                    trace: None,
                 })
                 .collect(),
         })
@@ -191,7 +243,7 @@ async fn effective_contract_respects_context_and_explicit_precedence() {
                     .await
                     .unwrap();
                 assert_eq!(result.address, address);
-                assert_eq!(*result.state_block_height, 42);
+                assert_eq!(result.state_block_height.as_blocks(), 42);
                 match result.selection {
                     Some(out::EffectiveContract::ExplicitDeployment { contract }) => {
                         assert!(explicit);
@@ -299,7 +351,7 @@ fn batch(
 ) -> input::SimulateInvocationsRequest {
     input::SimulateInvocationsRequest {
         invocations,
-        min_state_block_height: min_state_block_height.map(Into::into),
+        min_state_block_height: min_state_block_height.map(BlockHeight::from_blocks),
     }
 }
 #[tokio::test]
@@ -323,7 +375,7 @@ async fn typed_requests_enforce_bounds_before_backend_dispatch() {
         invalid.push(request);
     }
     let mut request = invocation();
-    request.min_state_block_height = Some((-1).into());
+    request.min_state_block_height = Some(BlockHeight::from_blocks(-1));
     invalid.push(request);
     for request in invalid {
         assert_eq!(
@@ -393,7 +445,7 @@ async fn contract_reads_distinguish_snapshot_absence_and_unavailable_content() {
         .await
         .unwrap();
     assert_eq!(deployment.address, address);
-    assert_eq!(*deployment.state_block_height, 42);
+    assert_eq!(deployment.state_block_height.as_blocks(), 42);
     assert!(deployment.deployment.is_none());
     let hash =
         thruput_json_rpc_types::base58::Base58(thruput_xdr::types::SHA256Hash::from([7; 32]));
@@ -438,22 +490,25 @@ async fn simulation_bounds_accept_values_equal_to_each_limit() {
 async fn simulation_floors_accept_snapshots_at_or_above_the_requested_height() {
     let service = service(
         Backend::default(),
-        RpcServerConfig::default(),
+        RpcServerConfig {
+            view_timeout_ms: 20,
+            ..RpcServerConfig::default()
+        },
         NativeReadCapabilities::new(true, true),
     );
     for floor in [0, 41, 42] {
         let mut request = invocation();
-        request.min_state_block_height = Some(floor.into());
+        request.min_state_block_height = Some(BlockHeight::from_blocks(floor));
         let single = service.simulate_invocation(request).await.unwrap();
-        assert_eq!(*single.state_block_height, 42);
+        assert_eq!(single.state_block_height.as_blocks(), 42);
         let batch = service
             .simulate_invocations(batch(vec![call()], Some(floor)))
             .await
             .unwrap();
-        assert_eq!(*batch.state_block_height, 42);
+        assert_eq!(batch.state_block_height.as_blocks(), 42);
     }
     let mut request = invocation();
-    request.min_state_block_height = Some(43.into());
+    request.min_state_block_height = Some(BlockHeight::from_blocks(43));
     let error = service.simulate_invocation(request).await.unwrap_err();
     assert_eq!(error.code(), codes::STATE_HEIGHT_UNAVAILABLE);
     let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
@@ -467,6 +522,194 @@ async fn simulation_floors_accept_snapshots_at_or_above_the_requested_height() {
             .code(),
         codes::BACKEND_DATA_INVALID
     );
+}
+#[tokio::test]
+async fn simulation_floors_wait_for_the_view_to_reach_the_requested_height() {
+    for batch_call in [false, true] {
+        let backend = Backend::with_view_heights([40, 41, 42]);
+        let service = service(
+            backend.clone(),
+            RpcServerConfig::default(),
+            NativeReadCapabilities::new(true, true),
+        );
+        let height = if batch_call {
+            service
+                .simulate_invocations(batch(vec![call()], Some(42)))
+                .await
+                .unwrap()
+                .state_block_height
+        } else {
+            let mut request = invocation();
+            request.min_state_block_height = Some(BlockHeight::from_blocks(42));
+            service
+                .simulate_invocation(request)
+                .await
+                .unwrap()
+                .state_block_height
+        };
+        assert_eq!(height.as_blocks(), 42);
+        // Three views and one read of the committed tip.
+        assert_eq!(backend.calls.load(Ordering::SeqCst), 4);
+    }
+}
+#[tokio::test]
+async fn simulation_floors_report_the_observed_height_at_the_view_deadline() {
+    for batch_call in [false, true] {
+        let backend = Backend::with_view_heights([41]);
+        let service = service(
+            backend.clone(),
+            RpcServerConfig {
+                view_timeout_ms: 80,
+                ..RpcServerConfig::default()
+            },
+            NativeReadCapabilities::new(true, true),
+        );
+        let started = std::time::Instant::now();
+        let error = if batch_call {
+            service
+                .simulate_invocations(batch(vec![call()], Some(42)))
+                .await
+                .unwrap_err()
+        } else {
+            let mut request = invocation();
+            request.min_state_block_height = Some(BlockHeight::from_blocks(42));
+            service.simulate_invocation(request).await.unwrap_err()
+        };
+        assert!(started.elapsed() >= std::time::Duration::from_millis(80));
+        assert_eq!(error.code(), codes::STATE_HEIGHT_UNAVAILABLE);
+        let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
+        assert_eq!(data["requestedStateBlockHeight"], "42");
+        assert_eq!(data["observedStateBlockHeight"], "41");
+        assert!(backend.calls.load(Ordering::SeqCst) > 1);
+    }
+}
+#[tokio::test(start_paused = true)]
+async fn simulation_floors_stop_waiting_for_a_view_that_does_not_catch_up() {
+    for batch_call in [false, true] {
+        let backend = Backend::with_view_heights([41]);
+        let service = service(
+            backend.clone(),
+            RpcServerConfig::default(),
+            NativeReadCapabilities::new(true, true),
+        );
+        let started = tokio::time::Instant::now();
+        let error = if batch_call {
+            service
+                .simulate_invocations(batch(vec![call()], Some(42)))
+                .await
+                .unwrap_err()
+        } else {
+            let mut request = invocation();
+            request.min_state_block_height = Some(BlockHeight::from_blocks(42));
+            service.simulate_invocation(request).await.unwrap_err()
+        };
+        // The view timeout is 30 s; the wait stops at 2 s.
+        let waited = started.elapsed();
+        assert!(waited >= std::time::Duration::from_secs(2), "{waited:?}");
+        assert!(waited < std::time::Duration::from_secs(3), "{waited:?}");
+        assert_eq!(error.code(), codes::STATE_HEIGHT_UNAVAILABLE);
+        assert!(backend.calls.load(Ordering::SeqCst) > 2);
+    }
+}
+/// A view behind the floor, then retries that stall until the request
+/// deadline and time out. Returns the time waited for single and batch reads,
+/// after checking that each kept the observed height.
+async fn stalled_retry_waits(view_timeout_ms: u64) -> Vec<std::time::Duration> {
+    let mut waits = vec![];
+    for batch_call in [false, true] {
+        let backend = Backend {
+            stall_after_views: Some(1),
+            ..Backend::with_view_heights([41])
+        };
+        let service = service(
+            backend,
+            RpcServerConfig {
+                view_timeout_ms,
+                ..RpcServerConfig::default()
+            },
+            NativeReadCapabilities::new(true, true),
+        );
+        let started = tokio::time::Instant::now();
+        let error = if batch_call {
+            service
+                .simulate_invocations(batch(vec![call()], Some(42)))
+                .await
+                .unwrap_err()
+        } else {
+            let mut request = invocation();
+            request.min_state_block_height = Some(BlockHeight::from_blocks(42));
+            service.simulate_invocation(request).await.unwrap_err()
+        };
+        waits.push(started.elapsed());
+        assert_eq!(error.code(), codes::STATE_HEIGHT_UNAVAILABLE);
+        let data: serde_json::Value = serde_json::from_str(error.data().unwrap().get()).unwrap();
+        assert_eq!(data["observedStateBlockHeight"], "41");
+    }
+    waits
+}
+#[tokio::test(start_paused = true)]
+async fn simulation_floors_bound_a_stalled_retry_by_the_wait_limit() {
+    // The view timeout is 30 s; a stalled retry still ends at 2 s.
+    for waited in stalled_retry_waits(30_000).await {
+        assert!(waited >= std::time::Duration::from_secs(2), "{waited:?}");
+        assert!(
+            waited < std::time::Duration::from_millis(2_050),
+            "{waited:?}"
+        );
+    }
+}
+#[tokio::test]
+async fn simulation_floors_keep_the_observed_height_when_the_view_deadline_ends_first() {
+    // Real time: the request deadline comes from the system clock.
+    for waited in stalled_retry_waits(150).await {
+        assert!(
+            waited >= std::time::Duration::from_millis(150),
+            "{waited:?}"
+        );
+        assert!(waited < std::time::Duration::from_secs(1), "{waited:?}");
+    }
+}
+#[tokio::test]
+async fn simulation_floors_above_the_committed_tip_fail_at_once() {
+    // The committed tip is 42. Without the db plane it cannot be read.
+    for (floor, db) in [(43, true), (42, false)] {
+        let service = service(
+            Backend::with_view_heights([41]),
+            RpcServerConfig::default(),
+            NativeReadCapabilities::new(db, true),
+        );
+        for batch_call in [false, true] {
+            let started = std::time::Instant::now();
+            let error = if batch_call {
+                service
+                    .simulate_invocations(batch(vec![call()], Some(floor)))
+                    .await
+                    .unwrap_err()
+            } else {
+                let mut request = invocation();
+                request.min_state_block_height = Some(BlockHeight::from_blocks(floor));
+                service.simulate_invocation(request).await.unwrap_err()
+            };
+            assert!(started.elapsed() < std::time::Duration::from_secs(1));
+            assert_eq!(error.code(), codes::STATE_HEIGHT_UNAVAILABLE);
+            let data: serde_json::Value =
+                serde_json::from_str(error.data().unwrap().get()).unwrap();
+            assert_eq!(data["requestedStateBlockHeight"], floor.to_string());
+            assert_eq!(data["observedStateBlockHeight"], "41");
+        }
+    }
+}
+#[tokio::test]
+async fn simulation_without_a_floor_does_not_wait() {
+    let backend = Backend::with_view_heights([41, 42]);
+    let service = service(
+        backend.clone(),
+        RpcServerConfig::default(),
+        NativeReadCapabilities::new(true, true),
+    );
+    let result = service.simulate_invocation(invocation()).await.unwrap();
+    assert_eq!(result.state_block_height.as_blocks(), 41);
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1);
 }
 #[tokio::test]
 async fn direct_producers_refuse_unconfigured_planes_without_probing() {
@@ -594,7 +837,7 @@ impl crate::native::transaction::NativeTransactionReadPlane for Backend {
         self.check().await?;
         Ok(Some(out::TransactionReceipt {
             transaction_hash: hash,
-            block_height: 42.into(),
+            block_height: BlockHeight::from_blocks(42),
             execution: out::ReceiptExecution::Return {
                 return_data: HexBytes(vec![]),
             },
@@ -609,7 +852,21 @@ impl crate::native::transaction::NativeTransactionReadPlane for Backend {
     ) -> Result<out::TransactionStatus, crate::native::transaction::NativeReadError> {
         self.check().await?;
         Ok(out::TransactionStatus::Committed {
-            block_height: 42.into(),
+            block_height: BlockHeight::from_blocks(42),
+        })
+    }
+    async fn native_transaction(
+        &self,
+        _: RpcRequestContext,
+        _: thruput_json_rpc_types::transaction::TxHash,
+    ) -> Result<
+        crate::native::transaction::NativeTransactionRead,
+        crate::native::transaction::NativeReadError,
+    > {
+        self.check().await?;
+        Ok(crate::native::transaction::NativeTransactionRead {
+            receipt: Ok(None),
+            input: Ok(out::TransactionInputResult::Unavailable {}),
         })
     }
 }
@@ -647,6 +904,7 @@ async fn assembly_registers_each_configured_plane_independently() {
             expected.extend([
                 "getTransactionReceipt",
                 "getTransactionInput",
+                "getTransaction",
                 "getBlockByHeight",
                 "getEvents",
                 "getTransactionsByRootAddress",
@@ -688,7 +946,7 @@ async fn assembly_registers_each_configured_plane_independently() {
             before["result"]["supportedMethods"],
             serde_json::json!(expected)
         );
-        assert_eq!(before["result"]["wireFormat"], "14.6.0");
+        assert_eq!(before["result"]["wireFormat"], "14.12.0");
         assert_eq!(before["result"]["implementation"], "test-build");
         assert!(before["result"].get("releaseVersion").is_none());
         assert!(before["result"].get("bundleManifestDigest").is_none());
@@ -770,9 +1028,10 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
                 "getTransactionStatus",
                 "getTransactionReceipt",
                 "getTransactionInput",
+                "getTransaction",
             ]);
             expected.sort_unstable();
-            assert_eq!(expected.len(), 21);
+            assert_eq!(expected.len(), 22);
         }
         let module = assembled_service(
             backend.clone(),
@@ -789,7 +1048,7 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
             .request("getVersionInfo", ObjectParams::new())
             .await
             .unwrap();
-        assert_eq!(version["wireFormat"], "14.6.0");
+        assert_eq!(version["wireFormat"], "14.12.0");
         assert_eq!(version["supportedMethods"], serde_json::json!(expected));
         let limits: serde_json::Value = client
             .request("getServerLimits", ObjectParams::new())
@@ -887,6 +1146,16 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
             assert_eq!(receipt["gasUsed"], "99");
             assert!(receipt.get("status").is_none());
             assert!(receipt.get("height").is_none());
+            let mut query = ObjectParams::new();
+            query
+                .insert("transactionHash", sent["transactionHash"].as_str().unwrap())
+                .unwrap();
+            let combined: serde_json::Value =
+                client.request("getTransaction", query).await.unwrap();
+            assert_eq!(
+                combined,
+                serde_json::json!({"receipt":null,"input":{"status":"unavailable"}})
+            );
             backend.unavailable.store(true, Ordering::SeqCst);
             assert!(
                 client
@@ -915,7 +1184,7 @@ async fn candidate_http_serves_native_shapes_and_fixed_capabilities_during_outag
         handle.stop().unwrap();
         handle.stopped().await;
     }
-    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.6.0");
+    assert_eq!(thruput_json_rpc_api::WIRE_FORMAT_VERSION, "14.12.0");
 }
 
 #[test]
@@ -923,8 +1192,8 @@ fn native_error_evidence_distinguishes_freshness_corruption_and_absent_methods()
     let height_error = |requested: i64, observed: i64| {
         rpc_error(&RpcServerError::ViewHeightUnavailable(
             thruput_json_rpc_types::view::ViewHeightUnavailable {
-                requested: requested.into(),
-                observed: observed.into(),
+                requested: BlockHeight::from_blocks(requested),
+                observed: BlockHeight::from_blocks(observed),
             },
         ))
     };
@@ -1059,7 +1328,7 @@ impl NativeBlockPlane for Backend {
         height: BlockHeight,
     ) -> Result<out::BlockResult, RpcServerError> {
         self.check().await?;
-        if *height == 0 || *height > 42 {
+        if height.as_blocks() == 0 || height.as_blocks() > 42 {
             return Ok(None);
         }
         let hash = thruput_xdr::types::SHA256Hash::from([9; 32]);
@@ -1073,14 +1342,16 @@ impl NativeBlockPlane for Backend {
             },
             config_hash: hash.into(),
             proposer: thruput_json_rpc_types::base58::Base58([2; 32].into()),
-            block_timepoint: 123.into(),
-            block_height: self.height.unwrap_or(*height).into(),
+            block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(123),
+            block_height: BlockHeight::from_blocks(self.height.unwrap_or(height.as_blocks())),
             txs_hash: hash.into(),
             storage_hash: hash.into(),
             events_hash: hash.into(),
+            outbound_hash: hash.into(),
             prev_block_hash: hash.into(),
             proposal_txs_hash: hash.into(),
             upgrades: vec![],
+            transaction_count: 0,
         }))
     }
 }
@@ -1173,7 +1444,7 @@ async fn block_metadata_rejects_inconsistent_values_and_deadlines() {
         );
         let error = service
             .get_block_by_height(input::BlockQuery {
-                block_height: 1.into(),
+                block_height: BlockHeight::from_blocks(1),
             })
             .await
             .unwrap_err();
@@ -1188,7 +1459,7 @@ async fn block_metadata_rejects_inconsistent_values_and_deadlines() {
     assert_eq!(
         service
             .get_block_by_height(input::BlockQuery {
-                block_height: (-1).into()
+                block_height: BlockHeight::from_blocks(-1)
             })
             .await
             .unwrap_err()
@@ -1213,8 +1484,8 @@ impl NativeHistoryPlane for Backend {
         Ok(out::EventPage {
             events: vec![],
             next_cursor: None,
-            oldest_indexed_block_height: 0.into(),
-            latest_indexed_block_height: 42.into(),
+            oldest_indexed_block_height: BlockHeight::ZERO,
+            latest_indexed_block_height: BlockHeight::from_blocks(42),
         })
     }
     async fn native_root_transactions(
@@ -1233,8 +1504,8 @@ impl NativeHistoryPlane for Backend {
         Ok(out::TransactionRefPage {
             transactions: vec![],
             next_cursor: None,
-            oldest_indexed_block_height: 0.into(),
-            latest_indexed_block_height: 42.into(),
+            oldest_indexed_block_height: BlockHeight::ZERO,
+            latest_indexed_block_height: BlockHeight::from_blocks(42),
         })
     }
     async fn native_block_transactions(
@@ -1253,8 +1524,8 @@ impl NativeHistoryPlane for Backend {
         Ok(out::TransactionRefPage {
             transactions: vec![],
             next_cursor: None,
-            oldest_indexed_block_height: 1.into(),
-            latest_indexed_block_height: 42.into(),
+            oldest_indexed_block_height: BlockHeight::from_blocks(1),
+            latest_indexed_block_height: BlockHeight::from_blocks(42),
         })
     }
 }
@@ -1324,19 +1595,19 @@ fn reference_page() -> out::TransactionRefPage {
                 transaction_hash: thruput_json_rpc_types::transaction::TxHash(
                     thruput_json_rpc_types::base58::Base58([byte; 32].into()),
                 ),
-                block_height: 9.into(),
+                block_height: BlockHeight::from_blocks(9),
             })
             .collect(),
         next_cursor: Some(HexBytes(vec![2])),
-        oldest_indexed_block_height: 1.into(),
-        latest_indexed_block_height: 10.into(),
+        oldest_indexed_block_height: BlockHeight::from_blocks(1),
+        latest_indexed_block_height: BlockHeight::from_blocks(10),
     }
 }
 
 #[tokio::test]
 async fn reference_pages_enforce_order_height_and_progress() {
     let query = || input::BlockPageRequest {
-        block_height: 9.into(),
+        block_height: BlockHeight::from_blocks(9),
         start: Some(input::BlockStart {
             order: thruput_json_rpc_types::events::IterationOrder::Ascending,
         }),
@@ -1386,11 +1657,11 @@ async fn reference_pages_enforce_order_height_and_progress() {
     for change in 0..5 {
         let mut page = reference_page();
         match change {
-            0 => page.transactions[0].block_height = 8.into(),
+            0 => page.transactions[0].block_height = BlockHeight::from_blocks(8),
             1 => page.transactions[1] = page.transactions[0].clone(),
             2 => page.transactions.clear(),
-            3 => page.oldest_indexed_block_height = 0.into(),
-            _ => page.latest_indexed_block_height = 8.into(),
+            3 => page.oldest_indexed_block_height = BlockHeight::ZERO,
+            _ => page.latest_indexed_block_height = BlockHeight::from_blocks(8),
         }
         assert_eq!(
             run(page)
@@ -1408,7 +1679,7 @@ async fn reference_pages_enforce_order_height_and_progress() {
         .get_transactions_by_block(query())
         .await
         .unwrap();
-    terminal.latest_indexed_block_height = 8.into();
+    terminal.latest_indexed_block_height = BlockHeight::from_blocks(8);
     run(terminal.clone())
         .get_transactions_by_block(query())
         .await
@@ -1429,7 +1700,7 @@ async fn reference_pages_enforce_order_height_and_progress() {
 #[tokio::test]
 async fn block_continuations_may_target_the_latest_indexed_block() {
     let mut page = reference_page();
-    page.latest_indexed_block_height = 9.into();
+    page.latest_indexed_block_height = BlockHeight::from_blocks(9);
     let service = service(
         Backend {
             history_refs: Some(page),
@@ -1440,7 +1711,7 @@ async fn block_continuations_may_target_the_latest_indexed_block() {
     );
     service
         .get_transactions_by_block(input::BlockPageRequest {
-            block_height: 9.into(),
+            block_height: BlockHeight::from_blocks(9),
             start: None,
             cursor: Some(HexBytes(vec![1])),
             limit: Some(2),
@@ -1458,7 +1729,7 @@ async fn block_pages_accept_height_zero_and_reject_negative_heights_before_dispa
         NativeReadCapabilities::new(false, false),
     );
     let query = |height: i64| input::BlockPageRequest {
-        block_height: height.into(),
+        block_height: BlockHeight::from_blocks(height),
         start: Some(input::BlockStart {
             order: thruput_json_rpc_types::events::IterationOrder::Ascending,
         }),
@@ -1495,7 +1766,7 @@ async fn root_reference_pages_enforce_the_inclusive_anchor() {
         address: invocation().address,
         start: Some(input::HistoryStart::Ascending {
             anchor: input::AscendingAnchor::AtHeight {
-                block_height: 9.into(),
+                block_height: BlockHeight::from_blocks(9),
             },
         }),
         cursor: None,
@@ -1506,7 +1777,7 @@ async fn root_reference_pages_enforce_the_inclusive_anchor() {
         .await
         .unwrap();
     let mut wrong = reference_page();
-    wrong.transactions[0].block_height = 8.into();
+    wrong.transactions[0].block_height = BlockHeight::from_blocks(8);
     assert_eq!(
         run(wrong)
             .get_transactions_by_root_address(root)
@@ -1520,7 +1791,7 @@ async fn root_reference_pages_enforce_the_inclusive_anchor() {
 #[tokio::test]
 async fn history_preserves_backend_cursor_outcomes_and_deadlines() {
     let query = || input::BlockPageRequest {
-        block_height: 9.into(),
+        block_height: BlockHeight::from_blocks(9),
         start: None,
         cursor: Some(HexBytes(vec![1])),
         limit: None,

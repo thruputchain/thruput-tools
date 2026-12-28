@@ -215,7 +215,7 @@ pub struct LocalNodeOptions {
     /// Signing domain for a new chain. Omission initializes zero for fresh starts.
     /// Initialized directories reject this option and load their persisted identity instead.
     pub init_network_hash: Option<thruput_json_rpc_types::NetworkHashText>,
-    /// Override readiness timeout while waiting for hogd-dev.
+    /// Override readiness timeout while waiting for the devnode.
     pub startup_timeout: Option<Duration>,
     /// PID-file behavior for orphan detection.
     pub pid_file: LocalNodePidFile,
@@ -228,8 +228,14 @@ pub struct LocalNodeOptions {
     pub block_driver: Option<LocalNodeBlockDriverMode>,
     /// Override the interval used by timer-driven block production.
     pub block_interval: Option<Duration>,
+    /// Fixed step between blocks without a pinned timepoint; zero freezes the
+    /// block clock. `None` follows the wall clock.
+    pub block_time_step: Option<Duration>,
     /// Override the public JSON-RPC simultaneous connection cap.
     pub rpc_max_connections: Option<u32>,
+    /// Browser (CORS) access to the public JSON-RPC listener. Defaults to no
+    /// CORS headers; `thruput node` allows any origin unless told otherwise.
+    pub rpc_cors: thruput_node_supervisor::RpcCors,
     /// Override active plus buffered entries per JSON-RPC array (1..=1024).
     pub rpc_batch_concurrency: Option<thruput_node_supervisor::RpcBatchConcurrency>,
     /// Override the RAM database capacity in bytes hog-devnode reserves at startup.
@@ -245,7 +251,7 @@ pub struct LocalNodeOptions {
     pub bundle_identity: Option<thruput_bundle_identity::BundleIdentity>,
 }
 
-/// PID-file behavior for local hogd-dev startup.
+/// PID-file behavior for local devnode startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LocalNodePidFile {
@@ -260,7 +266,7 @@ pub enum LocalNodePidFile {
 
 /// Running local node and the startup metadata callers need for orchestration.
 #[derive(Debug)]
-#[must_use = "local nodes keep hogd-dev running until stop, stopped, or run_until consumes them"]
+#[must_use = "local nodes keep the devnode running until stop, stopped, or run_until consumes them"]
 pub struct StartedLocalNode {
     handle: thruput_node_supervisor::NodeSupervisorHandle,
     rpc_addr: SocketAddr,
@@ -300,7 +306,7 @@ impl StartedLocalNode {
         self.data_dir.as_deref()
     }
 
-    /// Wait until hogd-dev or the JSON-RPC server stops, then tear down the
+    /// Wait until the devnode or the JSON-RPC server stops, then tear down the
     /// remaining side.
     pub async fn stopped(self) -> Result<thruput_node_supervisor::SupervisorStop, CliError> {
         self.handle
@@ -309,7 +315,7 @@ impl StartedLocalNode {
             .map_err(|err| CliError::NodeSupervisor(err.to_string()))
     }
 
-    /// Wait until hogd-dev exits, the JSON-RPC server stops, or a caller-owned
+    /// Wait until the devnode exits, the JSON-RPC server stops, or a caller-owned
     /// stop signal completes, then tear down the remaining side.
     pub async fn run_until<F>(
         self,
@@ -324,7 +330,7 @@ impl StartedLocalNode {
             .map_err(|err| CliError::NodeSupervisor(err.to_string()))
     }
 
-    /// Stop the JSON-RPC server and shut hogd-dev down.
+    /// Stop the JSON-RPC server and shut the devnode down.
     pub async fn stop(self) -> Result<ExitStatus, CliError> {
         self.handle
             .stop()
@@ -573,7 +579,7 @@ pub(crate) fn prepare_stop_signal()
 }
 
 fn add_startup_account_report(payload: &mut serde_json::Value, started: &StartedLocalNode) {
-    match startup_wallet(started) {
+    match startup_wallet(started, crate::codec::format_contract_address) {
         Ok(wallet) => payload["selectedWallet"] = json!(wallet),
         Err(error) => payload["walletHint"] = json!(error.to_string()),
     }
@@ -607,7 +613,10 @@ struct StartupWallet {
     default_wallet_warning: Option<String>,
 }
 
-fn startup_wallet(started: &StartedLocalNode) -> Result<Option<StartupWallet>, CliError> {
+fn startup_wallet(
+    started: &StartedLocalNode,
+    format_address: thruput_client::codec::AddressFormatter,
+) -> Result<Option<StartupWallet>, CliError> {
     let Some(key) = started.selected_key.as_deref() else {
         return Ok(None);
     };
@@ -656,7 +665,7 @@ fn startup_wallet(started: &StartedLocalNode) -> Result<Option<StartupWallet>, C
                 .iter()
                 .any(|a| a.wallet_address.0 == address)
         });
-    let address = crate::codec::format_contract_address(&address);
+    let address = format_address(&address);
     let funding_hint = (!has_initial_allocation).then(|| {
         format!(
             "This wallet has no initial allocation. {}",
@@ -717,13 +726,13 @@ fn print_started_local_node(
                         format_args!(
                             "{} raw native token units to {} (nonce 0)",
                             account.initial_storage_tokens,
-                            crate::codec::format_contract_address(&account.wallet_address.0)
+                            print.address(&account.wallet_address.0)
                         ),
                     );
                 }
             }
         }
-        match startup_wallet(started) {
+        match startup_wallet(started, print.address_formatter()) {
             Ok(Some(wallet)) => {
                 print.detail(
                     "selected wallet",
@@ -1148,6 +1157,14 @@ fn local_node_config(
             "block interval must be at least 1 ms".into(),
         ));
     }
+    if options
+        .block_time_step
+        .is_some_and(|step| u64::try_from(step.as_nanos()).is_err())
+    {
+        return Err(CliError::Other(
+            "block time step must be at most 18446744073709 ms".into(),
+        ));
+    }
     if options.block_interval.is_some()
         && !matches!(
             options.block_driver,
@@ -1237,9 +1254,14 @@ fn local_node_config(
         Some(concurrency) => config.with_rpc_batch_concurrency(concurrency),
         None => config,
     };
-    let config = match (options.block_driver, options.block_interval) {
-        (None, None) => config,
-        (mode, interval) => {
+    let config = config.with_rpc_cors(options.rpc_cors);
+    let config = match (
+        options.block_driver,
+        options.block_interval,
+        options.block_time_step,
+    ) {
+        (None, None, None) => config,
+        (mode, interval, time_step) => {
             let mut block_driver = config.block_driver;
             if let Some(mode) = mode {
                 block_driver = block_driver.with_mode(match mode {
@@ -1256,6 +1278,9 @@ fn local_node_config(
             }
             if let Some(interval) = interval {
                 block_driver = block_driver.with_interval(interval);
+            }
+            if time_step.is_some() {
+                block_driver = block_driver.with_time_step(time_step);
             }
             config.with_block_driver(block_driver)
         }
@@ -1319,6 +1344,13 @@ fn map_node_supervisor_error(err: &thruput_node_supervisor::NodeSupervisorError)
         } => CliError::NodeSupervisorProtocolIntroRejected {
             message,
             expected_protocol: expected_protocol.clone(),
+        },
+        thruput_node_supervisor::NodeSupervisorError::ExitedBeforeReady {
+            program, status, ..
+        } => CliError::NodeExitedBeforeReady {
+            message,
+            program: program.clone(),
+            exit_code: status.code(),
         },
         _ => CliError::NodeSupervisor(message),
     }
@@ -1581,7 +1613,9 @@ mod tests {
             ],
             block_driver: Some(LocalNodeBlockDriverMode::Interval),
             block_interval: Some(Duration::from_millis(250)),
+            block_time_step: Some(Duration::ZERO),
             rpc_max_connections: Some(512),
+            rpc_cors: thruput_node_supervisor::RpcCors::AllowAny,
             rpc_batch_concurrency: Some(17.try_into().unwrap()),
             ramdb_bytes: Some(2_147_483_648),
             network_config_overrides: vec![(ConfigParamName::MaxRv32MemoryBytes, 16_777_216)],
@@ -1591,6 +1625,7 @@ mod tests {
         .expect("bug: local node config should build");
 
         assert_eq!(config.rpc_listen_address, "127.0.0.1:0");
+        assert_eq!(config.rpc_cors, thruput_node_supervisor::RpcCors::AllowAny);
         assert_eq!(config.hogd_dev.init_network_hash, Some([0xab; 32].into()));
         assert_eq!(config.hogd_dev.binary_path, Some(binary));
         assert_eq!(
@@ -1631,6 +1666,7 @@ mod tests {
             thruput_node_supervisor::BlockDriverMode::Interval
         );
         assert_eq!(config.block_driver.interval, Duration::from_millis(250));
+        assert_eq!(config.block_driver.time_step, Some(Duration::ZERO));
         assert_eq!(config.rpc_max_connections, 512);
         assert_eq!(config.rpc_batch_concurrency.get(), 17);
         assert_eq!(config.bundle_identity.as_ref(), Some(&supplied_identity));
@@ -1925,6 +1961,16 @@ mod tests {
     }
 
     #[test]
+    fn local_node_config_sends_no_cors_headers_by_default() {
+        // `thruput test --integration` uses default options; only `thruput
+        // node` allows browser access.
+        let config = local_node_config(LocalNodeOptions::default())
+            .expect("bug: default options should build");
+
+        assert_eq!(config.rpc_cors, thruput_node_supervisor::RpcCors::Disabled);
+    }
+
+    #[test]
     fn local_node_config_rejects_zero_block_interval() {
         let err = local_node_config(LocalNodeOptions {
             block_driver: Some(LocalNodeBlockDriverMode::Interval),
@@ -1934,6 +1980,22 @@ mod tests {
         .expect_err("zero interval should be rejected");
 
         assert!(matches!(err, CliError::Other(message) if message.contains("block interval")));
+    }
+
+    #[test]
+    fn local_node_config_rejects_a_block_time_step_beyond_u64_nanoseconds() {
+        let err = local_node_config(LocalNodeOptions {
+            block_time_step: Some(Duration::from_millis(18_446_744_073_710)),
+            ..LocalNodeOptions::default()
+        })
+        .expect_err("a step beyond u64 nanoseconds should be rejected");
+        assert!(matches!(err, CliError::Other(message) if message.contains("block time step")));
+
+        local_node_config(LocalNodeOptions {
+            block_time_step: Some(Duration::from_millis(18_446_744_073_709)),
+            ..LocalNodeOptions::default()
+        })
+        .expect("the largest step that fits is accepted");
     }
 
     #[test]
