@@ -29,6 +29,6 @@ async fn retained_hash_resumes_receipt_wait_without_submission() {
         .await
         .unwrap();
     assert_eq!(receipt.transaction_hash, hash);
-    assert_eq!(*receipt.block_height, 12);
+    assert_eq!(receipt.block_height.as_blocks(), 12);
     handle.stop().unwrap();
 }

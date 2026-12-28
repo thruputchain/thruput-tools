@@ -302,7 +302,8 @@ fn run_local_airdrop(
     let task = crate::print::progress::Task::start(print, "Requesting airdrop", true);
     task.print().phase(format_args!(
         "Airdropping {} native tokens to {}...",
-        prepared.amount_tokens, prepared.recipient_wallet
+        prepared.amount_tokens,
+        print.address_text(&prepared.recipient_wallet)
     ));
     let (path, _lock, request) = retain_local_funding_request(prepared)?;
     let runtime =
@@ -321,12 +322,12 @@ fn run_local_airdrop(
         |print| {
             print.status(format_args!("Airdrop sent: {tx_hash}"));
             if print.has_human_ui() {
-                print.detail("Recipient", &prepared.recipient_wallet);
+                print.detail("Recipient", print.address_text(&prepared.recipient_wallet));
                 print.detail(
                     "Amount",
                     format_args!("{} native tokens", prepared.amount_tokens),
                 );
-                print.detail("Height", *receipt.block_height);
+                print.detail("Height", receipt.block_height.as_blocks());
             }
         },
     );
@@ -418,7 +419,7 @@ async fn request_local_airdrop(
     .map_err(response_error)?;
     let receipt = poll_receipt(
         &client,
-        prepared.network_hash.clone().into_inner().into(),
+        prepared.network_hash.into_inner().into(),
         response.transaction_hash,
         None,
         ReceiptPollConfig::default(),
@@ -556,7 +557,8 @@ fn ensure_local_airdrop_success(
     receipt: &TransactionReceipt,
     tx_hash: &str,
 ) -> Result<(), CliError> {
-    let decoded_abort = crate::tx_utils::decode_receipt_abort(receipt, None);
+    let decoded_abort =
+        crate::tx_utils::decode_receipt_abort(receipt, None, format_contract_address);
     if matches!(receipt.execution, ReceiptExecution::Abort { .. })
         && crate::codec::is_erc20_too_large(decoded_abort.as_ref())
     {
@@ -576,11 +578,14 @@ fn print_low_faucet_warning(prepared: &LocalAirdropPlan, print: &Print) {
         return;
     }
 
-    print.status(format_args!("Local faucet: {}", prepared.faucet_wallet));
+    print.status(format_args!(
+        "Local faucet: {}",
+        print.address_text(&prepared.faucet_wallet)
+    ));
     print.status(format_args!(
         "Committed balance: {} native tokens at block {}",
         native_token::format_amount(prepared.funding_projection.committed_balance),
-        *prepared.faucet_balance_height
+        prepared.faucet_balance_height.as_blocks()
     ));
     print.status(format_args!(
         "Estimated max now: {} native tokens",
@@ -600,17 +605,17 @@ fn print_low_faucet_warning(prepared: &LocalAirdropPlan, print: &Print) {
 fn print_airdrop_plan(plan: &AirdropPlan, print: &Print) {
     match plan {
         AirdropPlan::Local(plan) => {
-            print.detail("recipient", &plan.recipient_wallet);
+            print.detail("recipient", print.address_text(&plan.recipient_wallet));
             print.detail(
                 "amount",
                 format_args!("{} native tokens", plan.amount_tokens),
             );
-            print.detail("faucet", &plan.faucet_wallet);
+            print.detail("faucet", print.address_text(&plan.faucet_wallet));
             print.detail("profile", &plan.profile_name);
             print_low_faucet_warning(plan, print);
         }
         AirdropPlan::Remote(plan) => {
-            print.detail("recipient", &plan.recipient_wallet);
+            print.detail("recipient", print.address_text(&plan.recipient_wallet));
             print.detail("amount", "set by the faucet");
             print.detail("profile", &plan.profile_name);
         }
@@ -705,7 +710,7 @@ fn observe_post_airdrop_balance(label: &str, rpc_url: &str, address: &str, print
             print.status(format_args!(
                 "{label}: {} native tokens at block {}",
                 native_token::format_amount(raw),
-                *balance.state_block_height
+                balance.state_block_height.as_blocks()
             ));
             Ok(json!({
                 "status": "observed",
@@ -732,7 +737,7 @@ fn run_remote_airdrop(
     let task = crate::print::progress::Task::start(print, "Requesting remote airdrop", true);
     task.print().phase(format_args!(
         "Requesting remote airdrop to {}...",
-        prepared.recipient_wallet
+        print.address_text(&prepared.recipient_wallet)
     ));
     let request: requests::AirdropRequest = serde_json::from_value(json!({
         "recipient": prepared.recipient_wallet,
@@ -752,9 +757,9 @@ fn run_remote_airdrop(
         |print| {
             print.status(format_args!("Airdrop sent: {tx_hash}"));
             if print.has_human_ui() {
-                print.detail("Recipient", &prepared.recipient_wallet);
+                print.detail("Recipient", print.address_text(&prepared.recipient_wallet));
                 print.detail("Raw amount", raw_amount);
-                print.detail("Height", *height);
+                print.detail("Height", height.as_blocks());
             }
         },
     );
@@ -840,7 +845,7 @@ async fn request_remote_airdrop(
             // The funding call is never repeated; only read the supplied transaction.
             let receipt = poll_receipt(
                 &client,
-                prepared.network_hash.clone().into_inner().into(),
+                prepared.network_hash.into_inner().into(),
                 hash,
                 None,
                 ReceiptPollConfig::default(),
@@ -1045,12 +1050,14 @@ fn print_dry_run(
             print.group(crate::print::Outcome::DryRun, "Airdrop", |print| {
                 print.status(format_args!(
                     "Prepared dry-run airdrop of {} native tokens to {}.",
-                    prepared.amount_tokens, prepared.recipient_wallet
+                    prepared.amount_tokens,
+                    print.address_text(&prepared.recipient_wallet)
                 ));
                 print.status(format_args!("  raw amount: {}", prepared.raw_amount));
                 print.status(format_args!(
                     "  faucet: {} ({})",
-                    prepared.faucet_wallet, prepared.faucet_role
+                    print.address_text(&prepared.faucet_wallet),
+                    prepared.faucet_role
                 ));
                 print.status("  submitted: no (--dry-run)");
             });
@@ -1078,7 +1085,7 @@ fn print_dry_run(
             print.group(crate::print::Outcome::DryRun, "Remote airdrop", |print| {
                 print.status(format_args!(
                     "Prepared dry-run remote airdrop to {}.",
-                    prepared.recipient_wallet
+                    print.address_text(&prepared.recipient_wallet)
                 ));
                 print.status(format_args!("  gateway: {}", prepared.rpc_url));
                 print.status("  submitted: no (--dry-run)");
@@ -1113,7 +1120,7 @@ fn print_remote_dry_run(
     print.group(crate::print::Outcome::DryRun, "Remote airdrop", |print| {
         print.status(format_args!(
             "Prepared dry-run remote airdrop to {}.",
-            prepared.recipient_wallet
+            print.address_text(&prepared.recipient_wallet)
         ));
         print.status(format_args!("  gateway: {}", prepared.rpc_url));
         print.status("  submitted: no (--dry-run)");
@@ -1604,7 +1611,7 @@ mod tests {
             raw_amount: 100_000_000,
             faucet_role: "faucet".into(),
             faucet_wallet: thruput_encoding::encode(&[0xcd; 32]),
-            faucet_balance_height: thruput_json_rpc_types::BlockHeight::from(42),
+            faucet_balance_height: thruput_json_rpc_types::BlockHeight::from_blocks(42),
             funding_projection: crate::balance::LocalFundingProjection {
                 committed_balance: 200_000_000,
                 transaction_storage_cost: 12_007,

@@ -31,7 +31,7 @@ pub struct ScenarioBuilder {
 }
 
 impl ScenarioBuilder {
-    /// Use hosted schema-3 deterministic bootstrap accounts. Local schema-4 rejects this adapter.
+    /// Use hosted deterministic bootstrap accounts. Local manifests reject this adapter.
     ///
     /// A local manifest carries public keys only, so it cannot supply signing
     /// keys. For an existing local node, use the scenario-owned accounts and
@@ -331,7 +331,7 @@ async fn acquire_network(
             runtime_manifest,
         } => {
             let manifest = load_runtime_manifest(&runtime_manifest)?;
-            let network = Network::connect(&rpc_url, &manifest, None).await?;
+            let network = Network::connect(&rpc_url, &manifest).await?;
             Ok((
                 network,
                 account_source(manifest, seed, use_bootstrap_accounts, accounts)?,
@@ -371,8 +371,7 @@ async fn acquire_network(
                 .runtime_manifest
                 .clone()
                 .ok_or(TestkitError::MissingRuntimeManifest)?;
-            let manual_block_producer = handle.manual_block_producer();
-            let network = Network::connect(&rpc_url, &manifest, manual_block_producer).await?;
+            let network = Network::connect(&rpc_url, &manifest).await?;
             Ok((
                 network,
                 account_source(manifest, seed, use_bootstrap_accounts, accounts)?,

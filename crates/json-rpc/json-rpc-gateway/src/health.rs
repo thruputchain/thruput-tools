@@ -16,9 +16,8 @@ use crate::{
     config::{GatewayConfig, HealthBackend},
     context::{
         BackendClient, DB_GATEWAY_NAMES, GatewayContext, INDEXER_NAMES, OptionalBackendNames,
-        QuarantinedScheduler, VIEW_GATEWAY_NAMES, clear_scheduler_if_current,
-        connect_optional_db_gateway, connect_optional_indexer, connect_optional_scheduler,
-        connect_optional_view_gateway,
+        VIEW_GATEWAY_NAMES, clear_scheduler_if_current, connect_optional_db_gateway,
+        connect_optional_indexer, connect_optional_scheduler, connect_optional_view_gateway,
     },
     handlers::SCHEDULER,
     metrics::{BackendReconnectOutcome, BackendRequestOutcome},
@@ -225,7 +224,7 @@ impl HealthSnapshot {
     #[allow(clippy::cast_precision_loss)]
     pub(crate) fn chain_tip_height(&self) -> Option<f64> {
         let height = self.chain_tip.height.as_ref()?;
-        Some(**height as f64)
+        Some(height.as_blocks() as f64)
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -259,7 +258,7 @@ impl HealthSnapshot {
         }
 
         let (height, age_ms) = chain_tip.map_or((None, None), |(height, age_ms)| {
-            (Some(BlockHeight::from(height)), Some(age_ms))
+            (Some(BlockHeight::from_blocks(height)), Some(age_ms))
         });
 
         Self {
@@ -487,10 +486,6 @@ fn backend_reconnect_timeout(config: &GatewayConfig) -> Duration {
     Duration::from_millis(config.backend_connect_timeout_ms.max(1))
 }
 
-fn scheduler_reconnect_grace(config: &GatewayConfig) -> Duration {
-    Duration::from_millis(config.scheduler_reconnect_grace_ms)
-}
-
 fn reconnect_error_outcome(error: &ConnectError) -> BackendReconnectOutcome {
     if matches!(error, ConnectError::StartupProbeTimedOut { .. }) {
         BackendReconnectOutcome::Timeout
@@ -546,17 +541,14 @@ async fn maintain_reconnects(ctx: &Arc<GatewayContext>, attempts: &mut Reconnect
                     if ctx.scheduler.read().await.is_none() {
                         let mut quarantine = ctx.scheduler_quarantine.write().await;
                         if quarantine.is_none() {
-                            *quarantine = Some(QuarantinedScheduler {
-                                client,
-                                ready_at: Instant::now() + scheduler_reconnect_grace(&ctx.config),
-                            });
+                            *quarantine = Some(client);
                             ctx.metrics.observe_backend_reconnect(
                                 HealthBackend::Scheduler,
                                 BackendReconnectOutcome::Success,
                             );
                             tracing::info!(
                                 backend = "scheduler",
-                                "backend connection re-established; readiness grace started"
+                                "backend connection re-established; awaiting tip validation"
                             );
                         }
                     }
@@ -688,7 +680,7 @@ async fn probe_once(
     let faucet = probes.faucet.result;
 
     if let Some(tip) = db_gateway.tip.as_ref() {
-        state.last_tip = Some(tip.clone());
+        state.last_tip = Some(*tip);
     }
     let chain_tip = state.last_tip.as_ref().map_or(
         ChainTipHealth {
@@ -696,7 +688,7 @@ async fn probe_once(
             age_ms: None,
         },
         |(height, seen_at)| ChainTipHealth {
-            height: Some(height.clone()),
+            height: Some(*height),
             age_ms: Some(u64::try_from(seen_at.elapsed().as_millis()).unwrap_or(u64::MAX)),
         },
     );
@@ -1005,7 +997,6 @@ fn successful_scheduler_probe(
             .value
             .proposal_header
             .network_hash
-            .clone()
             .into_inner()
             .into_inner(),
     );
@@ -1045,58 +1036,11 @@ async fn probe_quarantined_scheduler(
     state: &mut SchedulerProbeState,
 ) -> Option<SchedulerProbeResult> {
     let quarantined = { ctx.scheduler_quarantine.read().await.clone() }?;
-    let started_at = Instant::now();
-    let pending_count_result = tokio::time::timeout(
-        probe_timeout,
-        quarantined
-            .client
-            .probe_client()
-            .schedgateway_pending_tx_count(),
-    )
-    .instrument(crate::telemetry::backend_span(
-        "scheduler",
-        "schedgateway_pending_tx_count",
-    ))
-    .await;
-    let outcome = match &pending_count_result {
-        Err(_) => BackendRequestOutcome::Timeout,
-        Ok(Ok(_)) => BackendRequestOutcome::Ok,
-        Ok(Err(_)) => BackendRequestOutcome::Error,
-    };
-    ctx.metrics.observe_backend_request(
-        HealthBackend::Scheduler,
-        "schedgateway_pending_tx_count",
-        outcome,
-        started_at.elapsed(),
-    );
-    if !matches!(pending_count_result, Ok(Ok(_))) {
-        *ctx.scheduler_quarantine.write().await = None;
-        return Some(scheduler_probe_failure(
-            state,
-            "quarantined scheduler connection unavailable",
-        ));
-    }
-    if Instant::now() < quarantined.ready_at {
-        return Some(scheduler_probe_failure(
-            state,
-            "scheduler reconnect readiness grace active",
-        ));
-    }
-
-    probe_quarantined_scheduler_tip(ctx, quarantined, probe_timeout, state).await
-}
-
-async fn probe_quarantined_scheduler_tip(
-    ctx: &GatewayContext,
-    quarantined: QuarantinedScheduler,
-    probe_timeout: Duration,
-    state: &mut SchedulerProbeState,
-) -> Option<SchedulerProbeResult> {
-    let generation = quarantined.client.generation();
+    let generation = quarantined.generation();
     let started_at = Instant::now();
     let rpc_result = tokio::time::timeout(
         probe_timeout,
-        quarantined.client.probe_client().schedgateway_get_tip(),
+        quarantined.probe_client().schedgateway_get_tip(),
     )
     .instrument(crate::telemetry::backend_span(
         "scheduler",
@@ -1153,7 +1097,7 @@ async fn probe_quarantined_scheduler_tip(
     let mut quarantine_slot = ctx.scheduler_quarantine.write().await;
     if quarantine_slot
         .as_ref()
-        .is_none_or(|candidate| candidate.client.generation() != generation)
+        .is_none_or(|candidate| candidate.generation() != generation)
     {
         return Some(scheduler_probe_failure(
             state,
@@ -1176,7 +1120,7 @@ async fn probe_quarantined_scheduler_tip(
         return Some(result);
     }
 
-    let Some(candidate) = quarantine_slot.take().map(|candidate| candidate.client) else {
+    let Some(candidate) = quarantine_slot.take() else {
         return Some(scheduler_probe_failure(
             state,
             "validated scheduler quarantine disappeared before publication",
@@ -1194,7 +1138,7 @@ async fn clear_quarantined_scheduler_if_current(ctx: &GatewayContext, generation
     let mut quarantine = ctx.scheduler_quarantine.write().await;
     if quarantine
         .as_ref()
-        .is_some_and(|candidate| candidate.client.generation() == generation)
+        .is_some_and(|candidate| candidate.generation() == generation)
     {
         *quarantine = None;
     }
@@ -1522,7 +1466,7 @@ mod tests {
     use rpc_driver::{ProgramError, RpcServer, ServiceMap};
     use std::{
         net::SocketAddr,
-        sync::atomic::{AtomicUsize, Ordering},
+        sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     };
     use thruput_db_gateway::DbGatewayIntroOutcome;
     use thruput_db_gateway::{
@@ -1558,6 +1502,7 @@ mod tests {
         SchedulerTransactionOutcomeBatch,
         sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
     };
+    use thruput_trace::view::TransactionViewQuery;
     use thruput_view::ViewGatewayIntroOutcome;
     use thruput_view::{
         ViewGateway_ViewGateway1, ViewGateway_ViewGateway1_Dispatcher, ViewGatewayPayload,
@@ -1580,7 +1525,6 @@ mod tests {
             TxsHash,
         },
         validator::ValidatorID,
-        view::TransactionViewQuery,
     };
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
@@ -1735,19 +1679,21 @@ mod tests {
 
     #[derive(Clone, Default)]
     struct SchedulerCallCounts {
-        null: Arc<AtomicUsize>,
+        pending_count: Arc<AtomicUsize>,
         tip: Arc<AtomicUsize>,
         submit: HandlerGate,
     }
 
-    #[derive(Clone, Copy)]
+    #[derive(Clone)]
     enum TipBehavior {
         Ready,
         Pending,
+        /// Pending until the flag is set, then ready.
+        PendingUntil(Arc<AtomicBool>),
     }
 
     #[derive(Clone)]
-    enum NullBehavior {
+    enum PendingCountBehavior {
         Ready,
         Wait(Arc<tokio::sync::Notify>),
     }
@@ -1755,7 +1701,7 @@ mod tests {
     struct TestScheduler {
         calls: SchedulerCallCounts,
         tip_behavior: TipBehavior,
-        null_behavior: NullBehavior,
+        pending_count_behavior: PendingCountBehavior,
         lookup_gate: Option<HandlerGate>,
     }
 
@@ -1812,11 +1758,12 @@ mod tests {
                     network_hash: NetworkHash::new(SHA256Hash::from(network_hash)),
                     config_hash: ConfigHash::new(SHA256Hash::from([0; 32])),
                     proposer: ValidatorID::new([0x40; 32]),
-                    block_timepoint: TimePoint::new(1),
-                    block_height: 1.into(),
+                    block_timepoint: TimePoint::from_unix_nanos(1),
+                    block_height: BlockHeight::from_blocks(1),
                     txs_hash: TxsHash::new(SHA256Hash::from([0x43; 32])),
                     storage_hash: StorageShortHash::new(SHA256Hash::from([0x44; 32])),
                     events_hash: EventsHash::new(SHA256Hash::from([0x45; 32])),
+                    outbound_hash: SHA256Hash::from([0x47; 32]).into(),
                 },
                 proposal_txs_hash: ProposalTxsHash::new(SHA256Hash::from([0x46; 32])),
                 upgrades: VecM::default(),
@@ -1885,7 +1832,7 @@ mod tests {
                 &config,
                 &backends,
                 &ChainTipHealth {
-                    height: Some(1.into()),
+                    height: Some(BlockHeight::from_blocks(1)),
                     age_ms: Some(0),
                 },
             ),
@@ -1929,12 +1876,17 @@ mod tests {
 
         async fn schedgateway_get_tip(&self) -> Result<ExpectedDBTip, ProgramError> {
             self.calls.tip.fetch_add(1, Ordering::SeqCst);
-            match self.tip_behavior {
-                TipBehavior::Pending => std::future::pending().await,
-                TipBehavior::Ready => Ok(ExpectedDBTip::kRPCNone {
-                    db_tip: test_db_tip([0x41; 32]),
-                }),
+            let ready = match &self.tip_behavior {
+                TipBehavior::Ready => true,
+                TipBehavior::Pending => false,
+                TipBehavior::PendingUntil(ready) => ready.load(Ordering::SeqCst),
+            };
+            if !ready {
+                std::future::pending::<()>().await;
             }
+            Ok(ExpectedDBTip::kRPCNone {
+                db_tip: test_db_tip([0x41; 32]),
+            })
         }
 
         async fn schedgateway_lookup_tx(
@@ -1969,15 +1921,15 @@ mod tests {
                         error_source:
                             SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                         error_code: 0,
-                        height: 42.into(),
+                        height: BlockHeight::from_blocks(42),
                     })
                     .collect(),
             ))
         }
 
         async fn schedgateway_pending_tx_count(&self) -> Result<PendingTxCount, ProgramError> {
-            self.calls.null.fetch_add(1, Ordering::SeqCst);
-            if let NullBehavior::Wait(gate) = &self.null_behavior {
+            self.calls.pending_count.fetch_add(1, Ordering::SeqCst);
+            if let PendingCountBehavior::Wait(gate) = &self.pending_count_behavior {
                 gate.notified().await;
             }
             Ok(0)
@@ -2065,7 +2017,7 @@ mod tests {
         ) -> Result<DbGatewayResult, ProgramError> {
             Ok(DbGatewayResult::kRPCNone {
                 payload: DbGatewayPayload {
-                    block_height: 42.into(),
+                    block_height: BlockHeight::from_blocks(42),
                     items: VecM(
                         batch
                             .0
@@ -2103,8 +2055,9 @@ mod tests {
         ) -> Result<ViewGatewayResult, ProgramError> {
             Ok(ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     gas_consumed: 0,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                     output: InvocationFrameOutput::Return {
                         return_buffer: BytesM(vec![1, 2, 3]),
                     },
@@ -2131,7 +2084,7 @@ mod tests {
 
     impl LifecycleBackendCluster {
         #[allow(clippy::too_many_lines)]
-        async fn start(addresses: Option<LifecycleAddresses>) -> Self {
+        async fn start(addresses: Option<LifecycleAddresses>, scheduler_tip: TipBehavior) -> Self {
             let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
             let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel();
             let (completed_tx, completed_rx) = tokio::sync::oneshot::channel();
@@ -2182,8 +2135,8 @@ mod tests {
                     scheduler_services.add_service(Box::new(
                         SchedGateway_SchedGateway1_Dispatcher::new(Box::new(TestScheduler {
                             calls: SchedulerCallCounts::default(),
-                            tip_behavior: TipBehavior::Ready,
-                            null_behavior: NullBehavior::Ready,
+                            tip_behavior: scheduler_tip,
+                            pending_count_behavior: PendingCountBehavior::Ready,
                             lookup_gate: None,
                         })),
                     ));
@@ -2203,18 +2156,10 @@ mod tests {
                     ));
 
                     let mut handles = vec![
-                        RpcServer::new(scheduler_listener, scheduler_services)
-                            .start()
-                            .await,
-                        RpcServer::new(indexer_listener, indexer_services)
-                            .start()
-                            .await,
-                        RpcServer::new(db_gateway_listener, db_gateway_services)
-                            .start()
-                            .await,
-                        RpcServer::new(view_gateway_listener, view_gateway_services)
-                            .start()
-                            .await,
+                        RpcServer::new(scheduler_listener, scheduler_services).spawn(),
+                        RpcServer::new(indexer_listener, indexer_services).spawn(),
+                        RpcServer::new(db_gateway_listener, db_gateway_services).spawn(),
+                        RpcServer::new(view_gateway_listener, view_gateway_services).spawn(),
                     ];
                     ready_tx
                         .send(addresses)
@@ -2342,7 +2287,7 @@ mod tests {
             )),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle, intros, release)
     }
 
@@ -2364,7 +2309,7 @@ mod tests {
                 gate.clone(),
             ))),
         ));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle, gate)
     }
 
@@ -2389,7 +2334,7 @@ mod tests {
                 block_config,
             },
         ))));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle, gate)
     }
 
@@ -2409,7 +2354,7 @@ mod tests {
         services.add_service(Box::new(ViewGateway_ViewGateway1_Dispatcher::new(
             Box::new(SaturatedViewGateway(gate.clone())),
         )));
-        let handle = RpcServer::new(listener, services).start().await;
+        let handle = RpcServer::new(listener, services).spawn();
         (addr, handle, gate)
     }
 
@@ -2430,23 +2375,24 @@ mod tests {
             },
             forwarded_tokens: VecM(vec![]),
             invoke_flags: InvokeFlag::None.0.cast_unsigned(),
+            block_timepoint: thruput_xdr::types::TimePoint::from_unix_nanos(1),
         }
     }
 
     async fn start_test_scheduler(
         tip_behavior: TipBehavior,
-        null_behavior: NullBehavior,
+        pending_count_behavior: PendingCountBehavior,
     ) -> (
         std::net::SocketAddr,
         tokio::task::JoinHandle<Result<(), std::io::Error>>,
         SchedulerCallCounts,
     ) {
-        start_test_scheduler_with_lookup(tip_behavior, null_behavior, None).await
+        start_test_scheduler_with_lookup(tip_behavior, pending_count_behavior, None).await
     }
 
     async fn start_test_scheduler_with_lookup(
         tip_behavior: TipBehavior,
-        null_behavior: NullBehavior,
+        pending_count_behavior: PendingCountBehavior,
         lookup_gate: Option<HandlerGate>,
     ) -> (
         std::net::SocketAddr,
@@ -2465,12 +2411,12 @@ mod tests {
             Box::new(TestScheduler {
                 calls: calls.clone(),
                 tip_behavior,
-                null_behavior,
+                pending_count_behavior,
                 lookup_gate,
             }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle, calls)
     }
 
@@ -2595,7 +2541,7 @@ mod tests {
             .chain_tip(RpcRequestContext::unbounded())
             .await
             .expect("chain tip should be available");
-        assert_eq!(*tip.tip.height, 1);
+        assert_eq!(tip.tip.height.as_blocks(), 1);
 
         let status = backend
             .native_status(RpcRequestContext::unbounded(), lifecycle_tx_hash())
@@ -2611,7 +2557,7 @@ mod tests {
             )
             .await
             .expect("storage read should be available");
-        assert_eq!(*storage.state_block_height, 42);
+        assert_eq!(storage.state_block_height.as_blocks(), 42);
         assert!(storage.item.is_none());
 
         let simulation = backend
@@ -2622,7 +2568,7 @@ mod tests {
             )
             .await
             .expect("simulation should be available");
-        assert_eq!(*simulation.state_block_height, 42);
+        assert_eq!(simulation.state_block_height.as_blocks(), 42);
         assert!(matches!(
             simulation.output,
             InvocationOutput::Return { return_data } if return_data.0 == vec![1, 2, 3]
@@ -2735,7 +2681,7 @@ mod tests {
             }
             // A prior fresh tip must not hide a currently unavailable required DB.
             snapshot.chain_tip = ChainTipHealth {
-                height: Some(42.into()),
+                height: Some(BlockHeight::from_blocks(42)),
                 age_ms: Some(0),
             };
             snapshot.status = readiness_status(&config, &snapshot.backends, &snapshot.chain_tip);
@@ -2777,7 +2723,7 @@ mod tests {
             &config,
             &backends,
             &ChainTipHealth {
-                height: Some(BlockHeight::from(1i64)),
+                height: Some(BlockHeight::from_blocks(1i64)),
                 age_ms: Some(0),
             },
         );
@@ -2818,7 +2764,7 @@ mod tests {
             &config,
             &backends,
             &ChainTipHealth {
-                height: Some(BlockHeight::from(1i64)),
+                height: Some(BlockHeight::from_blocks(1i64)),
                 age_ms: Some(0),
             },
         );
@@ -2832,13 +2778,11 @@ mod tests {
             request_timeout_ms: 60_000,
             health_probe_interval_ms: 5_000,
             backend_connect_timeout_ms: 30_000,
-            scheduler_reconnect_grace_ms: 20_000,
             ..GatewayConfig::default()
         };
 
         assert_eq!(backend_probe_timeout(&config), Duration::from_secs(5));
         assert_eq!(backend_reconnect_timeout(&config), Duration::from_secs(30));
-        assert_eq!(scheduler_reconnect_grace(&config), Duration::from_secs(20));
     }
 
     #[test]
@@ -2926,7 +2870,7 @@ mod tests {
     #[tokio::test]
     async fn slow_optional_reconnect_keeps_degraded_readiness_fresh() {
         let (scheduler_addr, _scheduler_server, _) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let scheduler = connect_optional_scheduler(
             X23MultiplexConnections::default(),
             &scheduler_addr.to_string(),
@@ -3017,13 +2961,12 @@ mod tests {
     #[tokio::test]
     async fn initial_scheduler_connection_enters_quarantine() {
         let (scheduler_addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Pending, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Pending, PendingCountBehavior::Ready).await;
         let config = GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             indexer_address: None,
             db_gateway_address: None,
             view_gateway_address: None,
-            scheduler_reconnect_grace_ms: 25,
             ..GatewayConfig::default()
         };
         let metrics = GatewayMetrics::for_tests();
@@ -3034,7 +2977,7 @@ mod tests {
 
         assert!(ctx.scheduler.read().await.is_none());
         assert!(ctx.scheduler_quarantine.read().await.is_some());
-        assert_eq!(calls.null.load(Ordering::SeqCst), 0);
+        assert_eq!(calls.pending_count.load(Ordering::SeqCst), 0);
         assert_eq!(calls.tip.load(Ordering::SeqCst), 0);
     }
 
@@ -3229,13 +3172,12 @@ mod tests {
     #[tokio::test]
     async fn scheduler_quarantine_tip_timeout_never_publishes_and_retries() {
         let (scheduler_addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Pending, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Pending, PendingCountBehavior::Ready).await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             indexer_address: None,
             db_gateway_address: None,
             view_gateway_address: None,
-            scheduler_reconnect_grace_ms: 30_000,
             ..GatewayConfig::default()
         });
         let metrics = GatewayMetrics::for_tests();
@@ -3263,32 +3205,8 @@ mod tests {
         .expect("scheduler reconnect should enter quarantine");
         let mut scheduler_state = SchedulerProbeState::default();
 
-        let grace_result =
-            probe_scheduler(&ctx, Duration::from_millis(25), &mut scheduler_state).await;
-        assert!(!grace_result.up);
-        assert_eq!(
-            grace_result.error.as_deref(),
-            Some("scheduler reconnect readiness grace active")
-        );
-        assert!(ctx.scheduler.read().await.is_none());
-        assert!(ctx.scheduler_quarantine.read().await.is_some());
-        assert_eq!(calls.null.load(Ordering::SeqCst), 1);
         assert_eq!(calls.tip.load(Ordering::SeqCst), 0);
 
-        let before_deadline =
-            probe_scheduler(&ctx, Duration::from_millis(25), &mut scheduler_state).await;
-        assert!(!before_deadline.up);
-        assert!(ctx.scheduler.read().await.is_none());
-        assert!(ctx.scheduler_quarantine.read().await.is_some());
-        assert_eq!(calls.null.load(Ordering::SeqCst), 2);
-        assert_eq!(calls.tip.load(Ordering::SeqCst), 0);
-
-        ctx.scheduler_quarantine
-            .write()
-            .await
-            .as_mut()
-            .expect("scheduler should remain quarantined")
-            .ready_at = Instant::now();
         let timeout_result =
             probe_scheduler(&ctx, Duration::from_millis(25), &mut scheduler_state).await;
         assert!(!timeout_result.up);
@@ -3298,8 +3216,9 @@ mod tests {
         );
         assert!(ctx.scheduler.read().await.is_none());
         assert!(ctx.scheduler_quarantine.read().await.is_none());
-        assert_eq!(calls.null.load(Ordering::SeqCst), 3);
         assert_eq!(calls.tip.load(Ordering::SeqCst), 1);
+        // The tip probe is the only RPC a quarantined connection receives.
+        assert_eq!(calls.pending_count.load(Ordering::SeqCst), 0);
 
         tokio::time::timeout(Duration::from_secs(1), async {
             loop {
@@ -3320,9 +3239,6 @@ mod tests {
             .gather(&snapshot)
             .expect("metrics should encode");
         assert!(body.contains(
-            "groundhog_gateway_backend_requests_total{backend=\"scheduler\",operation=\"schedgateway_pending_tx_count\",outcome=\"ok\"} 3"
-        ));
-        assert!(body.contains(
             "groundhog_gateway_backend_requests_total{backend=\"scheduler\",operation=\"schedgateway_get_tip\",outcome=\"timeout\"} 1"
         ));
     }
@@ -3332,7 +3248,7 @@ mod tests {
         let gate = HandlerGate::default();
         let (scheduler_addr, server, _) = start_test_scheduler_with_lookup(
             TipBehavior::Ready,
-            NullBehavior::Ready,
+            PendingCountBehavior::Ready,
             Some(gate.clone()),
         )
         .await;
@@ -3342,7 +3258,6 @@ mod tests {
             indexer_address: None,
             db_gateway_address: None,
             view_gateway_address: None,
-            scheduler_reconnect_grace_ms: 0,
             ..GatewayConfig::default()
         };
         let ctx = Arc::new(
@@ -3382,7 +3297,6 @@ mod tests {
                 .await
                 .as_ref()
                 .unwrap()
-                .client
                 .clone();
             let mut requests = Vec::new();
             for _ in 0..8 {
@@ -3417,14 +3331,13 @@ mod tests {
     #[tokio::test]
     async fn quarantined_scheduler_identity_mismatch_is_never_published() {
         let (scheduler_addr, _server, _calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             network_hash: Some(NetworkHashText::from([0x42; 32])),
             indexer_address: None,
             db_gateway_address: None,
             view_gateway_address: None,
-            scheduler_reconnect_grace_ms: 0,
             ..GatewayConfig::default()
         });
         let ctx = Arc::new(GatewayContext::assemble(
@@ -3480,7 +3393,7 @@ mod tests {
     #[tokio::test]
     async fn active_scheduler_identity_mismatch_is_evicted() {
         let (scheduler_addr, _server, _calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Ready).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Ready).await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             network_hash: Some(NetworkHashText::from([0x42; 32])),
@@ -3521,7 +3434,8 @@ mod tests {
     async fn scheduler_probe_lane_remains_available_during_handler_saturation() {
         let gate = Arc::new(tokio::sync::Notify::new());
         let (scheduler_addr, _server, calls) =
-            start_test_scheduler(TipBehavior::Ready, NullBehavior::Wait(gate.clone())).await;
+            start_test_scheduler(TipBehavior::Ready, PendingCountBehavior::Wait(gate.clone()))
+                .await;
         let config = Arc::new(GatewayConfig {
             scheduler_address: scheduler_addr.to_string(),
             indexer_address: None,
@@ -3551,7 +3465,7 @@ mod tests {
         let blocking_call =
             tokio::spawn(async move { client.schedgateway_pending_tx_count().await });
         tokio::time::timeout(Duration::from_secs(1), async {
-            while calls.null.load(Ordering::SeqCst) == 0 {
+            while calls.pending_count.load(Ordering::SeqCst) == 0 {
                 tokio::task::yield_now().await;
             }
         })
@@ -3755,7 +3669,7 @@ mod tests {
     #[tokio::test]
     #[allow(clippy::too_many_lines)]
     async fn four_backend_restart_recovers_without_rebuilding_gateway() {
-        let cluster = LifecycleBackendCluster::start(None).await;
+        let cluster = LifecycleBackendCluster::start(None, TipBehavior::Ready).await;
         let addresses = cluster.addresses;
         let config = GatewayConfig {
             scheduler_address: addresses.scheduler.to_string(),
@@ -3767,7 +3681,6 @@ mod tests {
             health_probe_interval_ms: 500,
             health_chain_tip_max_age_ms: 60_000,
             backend_connect_timeout_ms: 1_000,
-            scheduler_reconnect_grace_ms: 60_000,
             ..GatewayConfig::default()
         };
         let metrics = GatewayMetrics::for_tests();
@@ -3780,12 +3693,7 @@ mod tests {
         let backend = GatewayBackend::new(ctx.clone());
 
         assert!(ctx.scheduler.read().await.is_none());
-        ctx.scheduler_quarantine
-            .write()
-            .await
-            .as_mut()
-            .expect("initial scheduler should be quarantined")
-            .ready_at = Instant::now();
+        assert!(ctx.scheduler_quarantine.read().await.is_some());
         let (health_shutdown_tx, health_shutdown_rx) = tokio::sync::oneshot::channel();
         let health_handle =
             spawn_health_probe_with_shutdown(ctx.clone(), health.clone(), health_shutdown_rx);
@@ -3824,9 +3732,16 @@ mod tests {
         assert_eq!(http_status(observability.local_addr, "/readyz").await, 503);
         assert_eq!(http_status(observability.local_addr, "/health").await, 503);
 
-        let restarted_cluster = LifecycleBackendCluster::start(Some(addresses)).await;
+        // The restarted scheduler accepts connections but does not answer tip
+        // probes yet, so it stays unpublished while the other backends return.
+        let scheduler_answers = Arc::new(AtomicBool::new(false));
+        let restarted_cluster = LifecycleBackendCluster::start(
+            Some(addresses),
+            TipBehavior::PendingUntil(scheduler_answers.clone()),
+        )
+        .await;
         assert_eq!(restarted_cluster.addresses, addresses);
-        let quarantine_snapshot = wait_for_health_snapshot(&health, |snapshot| {
+        let unpublished_snapshot = wait_for_health_snapshot(&health, |snapshot| {
             snapshot.status() == HealthStatus::Error
                 && !snapshot.backend_up(HealthBackend::Scheduler)
                 && snapshot.backend_up(HealthBackend::Indexer)
@@ -3835,33 +3750,24 @@ mod tests {
         })
         .await;
         assert!(ctx.scheduler.read().await.is_none());
-        assert!(ctx.scheduler_quarantine.read().await.is_some());
         assert!(ctx.indexer.read().await.is_some());
         assert!(ctx.db_gateway.read().await.is_some());
         assert!(ctx.view_gateway.read().await.is_some());
 
-        assert_eq!(quarantine_snapshot.status(), HealthStatus::Error);
-        assert!(!quarantine_snapshot.backend_up(HealthBackend::Scheduler));
-        assert!(quarantine_snapshot.backend_up(HealthBackend::Indexer));
-        assert!(quarantine_snapshot.backend_up(HealthBackend::DbGateway));
-        assert!(quarantine_snapshot.backend_up(HealthBackend::ViewGateway));
-        assert!(ctx.scheduler.read().await.is_none());
-        assert!(
-            ctx.scheduler_quarantine
-                .read()
-                .await
-                .as_ref()
-                .expect("scheduler should remain quarantined")
-                .ready_at
-                > Instant::now()
-        );
+        assert_eq!(unpublished_snapshot.status(), HealthStatus::Error);
+        assert!(!unpublished_snapshot.backend_up(HealthBackend::Scheduler));
+        assert!(unpublished_snapshot.backend_up(HealthBackend::Indexer));
+        assert!(unpublished_snapshot.backend_up(HealthBackend::DbGateway));
+        assert!(unpublished_snapshot.backend_up(HealthBackend::ViewGateway));
         assert_eq!(http_status(observability.local_addr, "/readyz").await, 503);
         assert_eq!(http_status(observability.local_addr, "/health").await, 503);
 
         let receipt = backend
             .native_receipt(RpcRequestContext::unbounded(), lifecycle_tx_hash())
             .await
-            .expect("indexer-backed receipt lookup should recover during scheduler quarantine");
+            .expect(
+                "indexer-backed receipt lookup should recover before the scheduler is published",
+            );
         assert!(receipt.is_none());
         let storage = backend
             .native_storage(
@@ -3870,8 +3776,8 @@ mod tests {
                 StateKey::ContractData([0x99; 32]),
             )
             .await
-            .expect("db gateway should recover during scheduler quarantine");
-        assert_eq!(*storage.state_block_height, 42);
+            .expect("db gateway should recover before the scheduler is published");
+        assert_eq!(storage.state_block_height.as_blocks(), 42);
         let simulation = backend
             .simulate(
                 RpcRequestContext::unbounded(),
@@ -3879,22 +3785,18 @@ mod tests {
                 1_000,
             )
             .await
-            .expect("view gateway should recover during scheduler quarantine");
-        assert_eq!(*simulation.state_block_height, 42);
+            .expect("view gateway should recover before the scheduler is published");
+        assert_eq!(simulation.state_block_height.as_blocks(), 42);
         assert!(
             backend
                 .chain_tip(RpcRequestContext::unbounded())
                 .await
                 .is_ok(),
-            "DB-backed tip reads should recover during scheduler quarantine"
+            "DB-backed tip reads should recover before the scheduler is published"
         );
 
-        ctx.scheduler_quarantine
-            .write()
-            .await
-            .as_mut()
-            .expect("scheduler should still be quarantined before promotion")
-            .ready_at = Instant::now();
+        assert!(ctx.scheduler.read().await.is_none());
+        scheduler_answers.store(true, Ordering::SeqCst);
         wait_for_health_snapshot(&health, |snapshot| snapshot.status() == HealthStatus::Ok).await;
         assert!(ctx.scheduler.read().await.is_some());
         assert!(ctx.scheduler_quarantine.read().await.is_none());

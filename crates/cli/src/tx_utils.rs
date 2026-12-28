@@ -41,9 +41,12 @@ pub fn command_error_for_exec_status(status: &ReceiptExecution) -> Option<Comman
 pub(crate) fn decode_receipt_abort(
     receipt: &TransactionReceipt,
     metadata: Option<&CallMetadata>,
+    addresses: crate::codec::AddressFormatter,
 ) -> Option<Result<DecodedAbort, AbortDecodeError>> {
     match &receipt.execution {
-        ReceiptExecution::Abort { abort_data } => Some(decode_abort(&abort_data.0, metadata)),
+        ReceiptExecution::Abort { abort_data } => {
+            Some(decode_abort(&abort_data.0, metadata, addresses))
+        }
         _ => None,
     }
 }
@@ -157,8 +160,9 @@ pub(crate) fn print_receipt_data(
     print: &Print,
 ) {
     for event in &receipt.events {
-        if let Ok(event) = serde_json::to_string(event) {
-            print.detail("event", terminal_safe(&event));
+        if let Ok(mut display) = serde_json::to_value(event) {
+            display["address"] = print.address(&event.address.0).into();
+            print.detail("event", terminal_safe(&display.to_string()));
         }
     }
     print_failed_receipt_data(receipt, decoded_abort, print);

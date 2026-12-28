@@ -249,7 +249,7 @@ mod tests {
         let tx = validate_raw_transaction_bytes(canonical_bytes(), &NetworkConfigParams::default())
             .expect("bug: canonical hash vector should validate as XDR");
 
-        assert_eq!(*tx.block_expiry_height, 1_000_000);
+        assert_eq!(tx.block_expiry_height.as_blocks(), 1_000_000);
     }
 
     #[test]

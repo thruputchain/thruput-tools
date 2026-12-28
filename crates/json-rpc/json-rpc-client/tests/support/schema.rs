@@ -1,8 +1,22 @@
 //! Offline schema validation with exact decimal range extensions.
 use serde_json::{Value, json};
 
+/// A decimal integer in the union of the signed and unsigned 128-bit ranges.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Wide {
+    Negative(i128),
+    Nonnegative(u128),
+}
+
+fn wide(text: &str) -> Option<Wide> {
+    text.parse::<u128>()
+        .map(Wide::Nonnegative)
+        .or_else(|_| text.parse::<i128>().map(Wide::Negative))
+        .ok()
+}
+
 struct IntegerBound {
-    value: i128,
+    value: Wide,
     minimum: bool,
 }
 impl<'i> jsonschema::Keyword<'i> for IntegerBound {
@@ -16,16 +30,13 @@ impl<'i> jsonschema::Keyword<'i> for IntegerBound {
         }
     }
     fn is_valid(&self, instance: &'i Value) -> bool {
-        instance
-            .as_str()
-            .and_then(|v| v.parse::<i128>().ok())
-            .is_some_and(|v| {
-                if self.minimum {
-                    v >= self.value
-                } else {
-                    v <= self.value
-                }
-            })
+        instance.as_str().and_then(wide).is_some_and(|v| {
+            if self.minimum {
+                v >= self.value
+            } else {
+                v <= self.value
+            }
+        })
     }
 }
 
@@ -35,13 +46,13 @@ pub fn at(document: &Value, pointer: &str) -> jsonschema::Validator {
     jsonschema::options()
         .with_keyword("x-integer-minimum", |_, bound: &Value, _| {
             Ok(Box::new(IntegerBound {
-                value: bound.as_str().unwrap().parse().unwrap(),
+                value: wide(bound.as_str().unwrap()).unwrap(),
                 minimum: true,
             }))
         })
         .with_keyword("x-integer-maximum", |_, bound: &Value, _| {
             Ok(Box::new(IntegerBound {
-                value: bound.as_str().unwrap().parse().unwrap(),
+                value: wide(bound.as_str().unwrap()).unwrap(),
                 minimum: false,
             }))
         })

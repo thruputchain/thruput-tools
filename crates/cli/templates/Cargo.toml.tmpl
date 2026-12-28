@@ -57,3 +57,12 @@ optional = true
 # keeping the library itself no_std for guest builds.
 [dev-dependencies]
 {{PROJECT_NAME}} = { path = ".", features = ["dev"] }
+
+# `as` casts that can drop or change a value do so silently on-chain, even
+# with overflow checks on. Convert with `T::try_from(x)` and handle the error
+# (the SDK's `or_throw`), or, where the value provably fits, mark the cast
+# `#[expect(clippy::cast_possible_truncation, reason = "...")]`.
+[lints.clippy]
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"

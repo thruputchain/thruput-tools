@@ -18,6 +18,42 @@ const FUTURENET_RPC_URL: &str = "https://rpc.thruput.network";
 const FUTURENET_NETWORK_HASH: &str = "DFizVugYrvktaiKivvCx2P1ApArLuyYmH6vN3HN7FcNT";
 const NATIVE_TOKEN_CONTRACT_ADDRESS: &str = "11111111111111111111111111111112";
 
+#[derive(Debug, Clone, Copy, Default, clap::ValueEnum, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum AddressFormat {
+    #[default]
+    Base58,
+    Strkey,
+}
+
+impl AddressFormat {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Base58 => "base58",
+            Self::Strkey => "strkey",
+        }
+    }
+}
+
+pub(crate) fn load_address_format() -> Result<Option<AddressFormat>, CliError> {
+    load_global_field("address_format")
+}
+
+pub(crate) fn save_address_format(format: Option<AddressFormat>) -> Result<bool, CliError> {
+    transact_config_file(|document, _| {
+        if let Some(format) = format {
+            insert_preserving_decor(
+                document.as_table_mut(),
+                "address_format",
+                value(format.as_str()),
+            );
+        } else {
+            document.remove("address_format");
+        }
+        Ok(())
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LocalRuntimeState {
     pub node_id: String,

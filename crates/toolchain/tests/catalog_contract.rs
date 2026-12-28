@@ -7,33 +7,34 @@ const PUBLIC_BASE_URL: &str =
 fn embedded_catalog_pins_the_published_default_matrix() {
     let catalog = Catalog::embedded().expect("bug: embedded catalog should validate");
 
-    assert_eq!(catalog.default_version(), "0.1.34");
+    let version = "0.1.38-rc.6";
+    assert_eq!(catalog.default_version(), version);
     assert_eq!(
         catalog.resolve_version(None).expect("bug: default exists"),
-        "0.1.34"
+        version
     );
 
     let expected = [
         (
             HostTarget::LinuxX86_64,
-            "ad78109881cca4e7ff5f26f35b75404a17872b622a33fe9b688c2a3ead4f9f7a",
-            9_586_108,
+            "8213b9a405f5b26484db93625ed486b10743b87620f75a2b4931bc66505d6175",
+            13_340_060,
         ),
         (
             HostTarget::LinuxAarch64,
-            "31b6d47f02b42345b931fd07bd6ff0cf2f3358a8fb40367b77881fe4b37380a7",
-            8_812_794,
+            "e6afd708fc0cecc2195e16b10c8f8ea2caf41a717fc7f9e3119c773e33b8acd9",
+            12_814_317,
         ),
         (
             HostTarget::MacosAarch64,
-            "6a1fb3a5cfd29ea419041596febf6bb36dc1cf7db29a18156f1468b1807ea763",
-            10_865_327,
+            "581cfbac9d02500dcadd29512e4c91dc82e5695d8d6a3cba8db2c94ccae8a2c4",
+            11_213_590,
         ),
     ];
 
     for (target, sha256, size) in expected {
         let artifact = catalog
-            .artifact("0.1.34", target)
+            .artifact(version, target)
             .expect("bug: default target should exist");
         assert_eq!(artifact.sha256(), sha256);
         assert_eq!(artifact.size(), size);
@@ -74,6 +75,15 @@ fn embedded_catalog_keeps_earlier_releases_selectable() {
         "0.1.31",
         "0.1.32",
         "0.1.33",
+        "0.1.34",
+        "0.1.35",
+        "0.1.36",
+        "0.1.37",
+        "0.1.38-rc.1",
+        "0.1.38-rc.2",
+        "0.1.38-rc.3",
+        "0.1.38-rc.4",
+        "0.1.38-rc.5",
     ] {
         assert_eq!(
             catalog

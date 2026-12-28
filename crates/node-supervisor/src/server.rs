@@ -25,11 +25,17 @@ use thruput_json_rpc_types::protocol_token::protocol_text;
 use thruput_json_rpc_types::{NetworkHash, network_info::NetworkInfo};
 use thruput_xdr::PROTOCOL_VERSION;
 
+use http::HeaderValue;
+use tower_http::cors::{self, AllowOrigin, CorsLayer};
+
 use crate::{
     BlockDriverConfig, HogdDevProcess, HogdDevReadiness, NodeSupervisorConfig, NodeSupervisorError,
+    RpcCors,
     airdrop::{LocalAirdropContext, LocalAirdropRpc},
-    block_driver::{BlockDriverTask, ManualBlockProducer},
+    block_control::LocalBlockControl,
+    block_driver::{BlockDriverTask, BlockProducer, Parent, SharedBlockClock},
     hogd_dev::{DEFAULT_HOGD_DEV_BINARY, validate_runtime_identity},
+    normalize_cors_origin,
     read_backend::{HogdDevReadBackend, HogdDevStorageReadBackend},
     rpc_backend::HogdDevSchedulerBackend,
     stub_backend::StubBackend,
@@ -146,7 +152,7 @@ pub struct NodeSupervisorHandle {
     rpc_handle: ServerHandle,
     rpc_addr: SocketAddr,
     backend_planes: BackendPlanes,
-    manual_block_producer: Option<ManualBlockProducer>,
+    block_producer: BlockProducer,
     block_driver: Option<BlockDriverTask>,
 }
 
@@ -184,6 +190,8 @@ impl NodeSupervisorHandle {
             .local_airdrop
             .validate()
             .map_err(|reason| NodeSupervisorError::InvalidLocalAirdropConfig { reason })?;
+        // Check origins before starting hog-devnode, so a typo fails fast.
+        cors_layer(&config.rpc_cors)?;
         let mut hogd =
             HogdDevProcess::start_with_inherited_file(&config.hogd_dev, inherited_file).await?;
 
@@ -232,7 +240,7 @@ impl NodeSupervisorHandle {
                     rpc_handle: started.handle,
                     rpc_addr: started.addr,
                     backend_planes: started.backend_planes,
-                    manual_block_producer: started.block_driver.manual_producer(),
+                    block_producer: started.block_driver.producer(),
                     block_driver: Some(started.block_driver),
                 })
             }
@@ -271,9 +279,9 @@ impl NodeSupervisorHandle {
         self.hogd.child_id()
     }
 
-    /// In-process block production control when the supervisor runs in manual mode.
-    pub fn manual_block_producer(&self) -> Option<ManualBlockProducer> {
-        self.manual_block_producer.clone()
+    /// In-process block production and block clock control, in every mode.
+    pub fn block_producer(&self) -> BlockProducer {
+        self.block_producer.clone()
     }
 
     /// Wait until either hogd-dev exits or the JSON-RPC server stops, then
@@ -374,6 +382,38 @@ impl NodeSupervisorHandle {
     }
 }
 
+/// Connect the scheduler and the view backend. Views run at the timepoint of
+/// the next block, from a clock the block driver will publish. The clock
+/// starts from the tip validated at startup, so a restarted chain keeps its
+/// time in views.
+async fn connect_scheduler_and_view(
+    config: &NodeSupervisorConfig,
+    readiness: &HogdDevReadiness,
+    protocol_version: &str,
+) -> Result<
+    (
+        HogdDevSchedulerBackend,
+        HogdDevViewBackend,
+        SharedBlockClock,
+    ),
+    NodeSupervisorError,
+> {
+    let (scheduler_backend, startup_tip) =
+        connect_scheduler_backend(readiness, protocol_version).await?;
+    let shared_clock = SharedBlockClock::default();
+    shared_clock.seed_tip(startup_tip);
+    let view = HogdDevViewBackend::connect_optional(
+        readiness.endpoints.view_gateway,
+        protocol_version,
+        readiness.protocol.as_deref(),
+        config.view_timeout,
+        shared_clock.clone(),
+        Some(scheduler_backend.scheduler_client().clone()),
+    )
+    .await?;
+    Ok((scheduler_backend, view, shared_clock))
+}
+
 async fn start_rpc_server(
     config: &NodeSupervisorConfig,
     readiness: &HogdDevReadiness,
@@ -391,15 +431,8 @@ async fn start_rpc_server(
     })?;
     let network_hash = manifest.network_hash.to_network_hash().into_inner();
     let network_info = NetworkInfo::new(NetworkHash::from(network_hash));
-    let scheduler_backend = connect_scheduler_backend(readiness, protocol_version).await?;
-
-    let view = HogdDevViewBackend::connect_optional(
-        readiness.endpoints.view_gateway,
-        protocol_version,
-        readiness.protocol.as_deref(),
-        config.view_timeout,
-    )
-    .await?;
+    let (scheduler_backend, view, shared_clock) =
+        connect_scheduler_and_view(config, readiness, protocol_version).await?;
     let view_status = view.plane_status();
     let db_gateway = readiness.endpoints.db_gateway;
 
@@ -427,6 +460,7 @@ async fn start_rpc_server(
             view,
             rpc_server_options(
                 config,
+                shared_clock.clone(),
                 network_info,
                 Some(local_airdrop),
                 BackendPlanes {
@@ -453,6 +487,7 @@ async fn start_rpc_server(
             view,
             rpc_server_options(
                 config,
+                shared_clock.clone(),
                 network_info,
                 None,
                 BackendPlanes::hogd_dev_storage_only(view_status),
@@ -470,6 +505,7 @@ async fn start_rpc_server(
             view,
             rpc_server_options(
                 config,
+                shared_clock.clone(),
                 network_info,
                 None,
                 BackendPlanes {
@@ -482,10 +518,11 @@ async fn start_rpc_server(
     }
 }
 
+/// Connect to the scheduler and return it with the tip it validated.
 async fn connect_scheduler_backend(
     readiness: &HogdDevReadiness,
     protocol_version: &str,
-) -> Result<HogdDevSchedulerBackend, NodeSupervisorError> {
+) -> Result<(HogdDevSchedulerBackend, Parent), NodeSupervisorError> {
     let scheduler_gateway = readiness.endpoints.scheduler_gateway.ok_or_else(|| {
         NodeSupervisorError::InvalidRuntimeManifest {
             program: DEFAULT_HOGD_DEV_BINARY.to_owned(),
@@ -499,14 +536,15 @@ async fn connect_scheduler_backend(
         readiness.protocol.as_deref(),
     )
     .await?;
-    scheduler_backend
+    let tip = scheduler_backend
         .require_dev_genesis(&readiness.network_hash)
         .await?;
-    Ok(scheduler_backend)
+    Ok((scheduler_backend, Parent::of(&tip.value.proposal_header)))
 }
 
 fn rpc_server_options(
     config: &NodeSupervisorConfig,
+    shared_clock: SharedBlockClock,
     network_info: NetworkInfo,
     local_airdrop: Option<LocalAirdropContext>,
     backend_planes: BackendPlanes,
@@ -519,9 +557,11 @@ fn rpc_server_options(
         view_batch: config.view_batch,
         view_timeout_ms: u64::try_from(config.view_timeout.as_millis()).unwrap_or(u64::MAX),
         block_driver_config: config.block_driver,
+        shared_clock,
         rpc_max_connections: config.rpc_max_connections,
         rpc_batch_concurrency: config.rpc_batch_concurrency,
         bundle_identity: config.bundle_identity.clone(),
+        rpc_cors: config.rpc_cors.clone(),
     }
 }
 
@@ -547,9 +587,58 @@ struct RpcServerOptions {
     backend_planes: BackendPlanes,
     view_gas_limit: u64,
     block_driver_config: BlockDriverConfig,
+    shared_clock: SharedBlockClock,
     rpc_max_connections: u32,
     rpc_batch_concurrency: thruput_json_rpc_server::batch::RpcBatchConcurrency,
     bundle_identity: Option<BundleIdentity>,
+    rpc_cors: RpcCors,
+}
+
+/// The CORS layer for the public listener, or `None` when CORS is disabled.
+///
+/// Allowed requests may use any method and header; only the origin varies.
+fn cors_layer(cors: &RpcCors) -> Result<Option<CorsLayer>, NodeSupervisorError> {
+    let origins = match cors {
+        RpcCors::Disabled => return Ok(None),
+        RpcCors::AllowAny => AllowOrigin::any(),
+        RpcCors::Origins(origins) => {
+            let origins = origins
+                .iter()
+                .map(|origin| {
+                    // Browsers send origins normalized, and CORS compares them exactly.
+                    let origin = normalize_cors_origin(origin)
+                        .map_err(|source| NodeSupervisorError::InvalidRpcCorsOrigin { source })?;
+                    Ok(HeaderValue::from_str(&origin)
+                        .expect("bug: an ASCII origin serialization is a valid header value"))
+                })
+                .collect::<Result<Vec<_>, NodeSupervisorError>>()?;
+            AllowOrigin::list(origins)
+        }
+    };
+    Ok(Some(
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods(cors::Any)
+            .allow_headers(cors::Any),
+    ))
+}
+
+/// The bound listener address. Warns when any web page can call a listener
+/// that other hosts can reach.
+fn listener_addr<H, R>(
+    server: &Server<H, R>,
+    cors: &RpcCors,
+) -> Result<SocketAddr, NodeSupervisorError> {
+    let rpc_addr = server
+        .local_addr()
+        .map_err(|source| NodeSupervisorError::RpcLocalAddr { source })?;
+    if *cors == RpcCors::AllowAny && !rpc_addr.ip().is_loopback() {
+        tracing::warn!(
+            %rpc_addr,
+            "JSON-RPC listens beyond loopback and allows HTTP CORS from any origin; any web page can call funding and dev_ methods. --allow-origin and --no-cors limit HTTP only, not WebSocket"
+        );
+    }
+    Ok(rpc_addr)
 }
 
 async fn start_rpc_server_with_read<R, V>(
@@ -576,9 +665,11 @@ where
         backend_planes,
         view_gas_limit,
         block_driver_config,
+        shared_clock,
         rpc_max_connections,
         rpc_batch_concurrency,
         bundle_identity,
+        rpc_cors,
     } = options;
     ensure_rpc_nofile_limit(rpc_max_connections)?;
     let max_response_body_size = jsonrpsee::core::TEN_MB_SIZE_BYTES;
@@ -593,8 +684,10 @@ where
         jsonrpsee::core::middleware::RpcServiceBuilder::new().layer_fn(move |inner| {
             ConcurrentBatchService::new(inner, max_response_body_size, rpc_batch_concurrency)
         });
+    let http_middleware = tower::ServiceBuilder::new().option_layer(cors_layer(&rpc_cors)?);
     let server = Server::builder()
         .set_config(server_config)
+        .set_http_middleware(http_middleware)
         .set_rpc_middleware(rpc_middleware)
         .build(listen_address)
         .await
@@ -602,13 +695,13 @@ where
             address: listen_address.to_string(),
             source,
         })?;
-    let rpc_addr = server
-        .local_addr()
-        .map_err(|source| NodeSupervisorError::RpcLocalAddr { source })?;
+    let rpc_addr = listener_addr(&server, &rpc_cors)?;
 
     let block_driver = BlockDriverTask::start(
         scheduler_backend.scheduler_client().clone(),
+        scheduler_backend.scheduler_gateway_client().clone(),
         block_driver_config,
+        shared_clock,
     );
     let block_driver_trigger = block_driver.trigger();
     let scheduler_backend = scheduler_backend.with_block_driver(block_driver_trigger.clone());
@@ -620,7 +713,7 @@ where
             block_driver_trigger,
         )
     });
-    let core_rpc = NativeService::new(
+    let mut core_rpc = NativeService::new(
         scheduler_backend.clone(),
         scheduler_backend,
         read,
@@ -638,11 +731,11 @@ where
             matches!(backend_planes.view, PlaneStatus::ViewGateway),
         ),
     )
-    .with_local_pending_count();
-    let core_rpc = match bundle_identity.as_ref() {
-        Some(identity) => core_rpc.with_bundle_identity(identity),
-        None => core_rpc,
-    };
+    .with_local_pending_count()
+    .with_block_control(LocalBlockControl::new(block_driver.producer()));
+    if let Some(identity) = &bundle_identity {
+        core_rpc = core_rpc.with_bundle_identity(identity);
+    }
     let module = match local_airdrop {
         Some(funding) => core_rpc
             .with_funding(funding)

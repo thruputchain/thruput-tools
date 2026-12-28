@@ -62,7 +62,7 @@ fn init_configures_profiles_and_succeeds() {
 
     // Pre-store a key so the wizard does not prompt for key generation.
     thruput_cli::keys::generate(
-        &Some("default".into()),
+        Some("default"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -143,7 +143,7 @@ owner_public_key = "0x2222222222222222222222222222222222222222222222222222222222
     )
     .unwrap();
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -198,7 +198,7 @@ fn init_preserves_ignored_legacy_executor_config() {
     fs::write(tmp.path().join("thruput/config.toml"), legacy).unwrap();
 
     thruput_cli::keys::generate(
-        &Some("default".into()),
+        Some("default"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",
@@ -248,7 +248,7 @@ fn init_rejects_dangling_project_key_despite_global_default() {
     let _config_home = EnvGuard::set("XDG_CONFIG_HOME", tmp.path());
 
     thruput_cli::keys::generate(
-        &Some("alice".into()),
+        Some("alice"),
         thruput_cli::keys::KeyScheme::Ed25519,
         false,
         "keys.generate",

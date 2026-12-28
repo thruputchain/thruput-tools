@@ -114,13 +114,13 @@ pub struct KeySummary {
 
 /// Generate a new signing key of the given scheme.
 pub fn generate(
-    name: &Option<String>,
+    name: Option<&str>,
     scheme: KeyScheme,
     fund: bool,
     cmd: &'static str,
     print: &Print,
 ) -> Result<(), CliError> {
-    let name = name.as_deref().unwrap_or(DEFAULT_KEY_NAME);
+    let name = name.unwrap_or(DEFAULT_KEY_NAME);
     validate_stored_key_name(name)?;
 
     let path = key_path(name)?;
@@ -152,7 +152,7 @@ pub fn generate(
     print.group(crate::print::Outcome::Success, "Key generated", |print| {
         print.success(format_args!("Generated {} key `{name}`", info.scheme));
         print.detail("public key", info.public_key_label());
-        print.detail("account address", &info.address);
+        print.detail("account address", print.address_text(&info.address));
         if fund {
             print.note("Faucet funding is not implemented yet; generated key only");
         }
@@ -213,7 +213,7 @@ pub fn import(name: &str, cmd: &'static str, print: &Print) -> Result<(), CliErr
             &[
                 ("Name".into(), name.into()),
                 ("Public key".into(), public_key_strkey.clone()),
-                ("Account address".into(), info.address.clone()),
+                ("Account address".into(), print.address_text(&info.address)),
                 (
                     "Default".into(),
                     match is_default {
@@ -235,7 +235,7 @@ pub fn import(name: &str, cmd: &'static str, print: &Print) -> Result<(), CliErr
         }
         print.success(format_args!("Imported key `{name}`"));
         print.detail("public key", &public_key_strkey);
-        print.detail("account address", &info.address);
+        print.detail("account address", print.address_text(&info.address));
     }
     let report = KeysImportReport {
         schema_version: KEYS_IMPORT_JSON_SCHEMA_VERSION,
@@ -301,7 +301,7 @@ pub fn list(cmd: &'static str, print: &Print) -> Result<(), CliError> {
                 } else {
                     key.name.clone()
                 },
-                key.address.clone(),
+                print.address_text(&key.address),
                 key.public_key_label(),
             ]
         })
@@ -317,7 +317,7 @@ pub fn list(cmd: &'static str, print: &Print) -> Result<(), CliError> {
                 "{marker} {} public-key={} account-address={}",
                 key.name,
                 key.public_key_label(),
-                key.address
+                print.address_text(&key.address)
             )
         }),
     )
@@ -480,7 +480,7 @@ pub fn remove(name: &str, force: bool, cmd: &'static str, print: &Print) -> Resu
     Ok(())
 }
 
-fn validate_key_name(name: &str) -> Result<(), CliError> {
+pub(crate) fn validate_key_name(name: &str) -> Result<(), CliError> {
     if name.is_empty() {
         return Err(CliError::KeyNameEmpty);
     }
@@ -587,6 +587,17 @@ pub(crate) fn load_local_public_key(name: &str) -> Result<Option<PublicKey>, Cli
         Err(error) => return Err(error),
     };
     keyfile_public_key(&keyfile).map(Some)
+}
+
+/// Read the owner identity used for Ed25519-only wallet operations.
+pub(crate) fn load_ed25519_public_key(name: &str, operation: &str) -> Result<[u8; 32], CliError> {
+    let public_key =
+        load_local_public_key(name)?.ok_or_else(|| CliError::KeyNotFound(name.into()))?;
+    ed25519_public_key_bytes(&public_key).ok_or_else(|| CliError::KeySchemeUnsupported {
+        key_name: name.into(),
+        scheme: public_key_scheme_and_bytes(&public_key).0.into(),
+        operation: operation.into(),
+    })
 }
 
 /// The stored scheme name and raw encoded bytes of a public key.

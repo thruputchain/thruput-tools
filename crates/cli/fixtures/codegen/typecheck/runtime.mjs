@@ -19,6 +19,7 @@ export const fromHex = (hex) =>
 
 export const createContractCodecContext = (typeDefs) => ({ typeDefs });
 export const defineContractMethod = (definition) => definition;
+export const defineSignedOperation = (options) => options;
 
 export function defineContractEvent(definition) {
   const { name, signature, codecs } = definition;

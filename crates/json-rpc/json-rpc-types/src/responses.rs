@@ -46,7 +46,7 @@ impl<'de, T: DeserializeOwned + ResponseData> Deserialize<'de> for DecodedRespon
 
 /// Reader-only unfamiliar tagged payload. It cannot be constructed with a
 /// malformed or known tag through the response deserializer.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(transparent)]
 pub struct UnknownVariant(Value);
 
@@ -70,6 +70,8 @@ macro_rules! response_object {
                 #[derive(Deserialize, JsonSchema)]
                 #[serde(rename_all = "camelCase")]
                 struct Fields { $($(#[$attr])* $field: $ty),* }
+                // An object without fields reads nothing from `fields`.
+                #[allow(unused_variables)]
                 let fields: Fields = crate::requests::fields::map_object(d)?;
                 Ok(Self { $($field: fields.$field),* })
             }
@@ -156,6 +158,7 @@ macro_rules! scalar_data {
 }
 scalar_data!(
     String,
+    bool,
     u32,
     i32,
     u64,
@@ -168,6 +171,11 @@ scalar_data!(
     crate::hex::Topic,
     crate::transaction::TxHash
 );
+impl<T> ResponseData for crate::decimal::Decimal<T> {
+    fn is_supported(&self) -> bool {
+        true
+    }
+}
 impl<T> ResponseData for crate::base58::Base58<T> {
     fn is_supported(&self) -> bool {
         true
@@ -184,16 +192,20 @@ impl<T: ResponseData> ResponseData for Option<T> {
     }
 }
 
+mod block_control;
 mod discovery;
 mod fields;
 mod funding;
 mod history;
 mod simulation;
 mod state;
+mod trace;
 mod transaction;
+pub use block_control::*;
 pub use discovery::*;
 pub use funding::*;
 pub use history::*;
 pub use simulation::*;
 pub use state::*;
+pub use trace::*;
 pub use transaction::*;

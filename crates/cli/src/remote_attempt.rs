@@ -3,13 +3,12 @@
 //! A retry must reuse the original client nonce, so each command records it
 //! in a JSON file under the cache directory with a lock beside it.
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fs2::FileExt as _;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
@@ -67,13 +66,10 @@ fn lock_attempt_within(
     let file = options.open(&lock_path)?;
     let deadline = Instant::now() + retry_window;
     loop {
-        let Err(error) = file.try_lock_exclusive() else {
-            return Ok(file);
-        };
-        let contended = error.kind() == std::io::ErrorKind::WouldBlock
-            || error.raw_os_error() == fs2::lock_contended_error().raw_os_error();
-        if !contended {
-            return Err(error.into());
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => return Err(error.into()),
         }
         if Instant::now() >= deadline {
             return Err(CliError::Other(format!(
@@ -213,10 +209,7 @@ mod tests {
         let child = PausedChild::spawn();
         drop(first);
         let probe = File::open(attempt.with_extension("lock")).unwrap();
-        assert!(
-            probe.try_lock_exclusive().is_err(),
-            "the child holds the lock"
-        );
+        assert!(probe.try_lock().is_err(), "the child holds the lock");
         let released = child.release_after(Duration::from_millis(50));
         lock_attempt_within(&attempt, "airdrop", "recipient", Duration::from_secs(30)).unwrap();
         released.join().unwrap();

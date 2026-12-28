@@ -17,7 +17,7 @@ fn contract_address(byte: u8) -> ContractAddress {
 fn raw_event_conversion_preserves_every_shared_field() {
     let event = IdentifiedEvent {
         tx_hash: tx_hash(0x11),
-        block_height: BlockHeight::from(42),
+        block_height: BlockHeight::from_blocks(42),
         sequence_number: 3,
         event: EmittedEvent {
             contract_address: contract_address(0x22),
@@ -29,7 +29,7 @@ fn raw_event_conversion_preserves_every_shared_field() {
     let item = EventListItemReport::from(event);
 
     assert_eq!(item.raw.tx_hash, tx_hash(0x11));
-    assert_eq!(item.raw.block_height, BlockHeight::from(42));
+    assert_eq!(item.raw.block_height, BlockHeight::from_blocks(42));
     assert_eq!(item.raw.sequence_number, 3);
     assert_eq!(item.raw.contract_address, contract_address(0x22));
     assert_eq!(item.raw.topics, vec![Topic([0x33; 32])]);
@@ -43,7 +43,7 @@ fn raw_event_conversion_preserves_every_shared_field() {
 fn raw_event_serialization_includes_final_decoding_placeholders() {
     let item = EventListItemReport::from(IdentifiedEvent {
         tx_hash: tx_hash(0x11),
-        block_height: BlockHeight::from(42),
+        block_height: BlockHeight::from_blocks(42),
         sequence_number: 3,
         event: EmittedEvent {
             contract_address: contract_address(0x22),

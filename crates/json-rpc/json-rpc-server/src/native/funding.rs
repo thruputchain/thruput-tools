@@ -99,7 +99,7 @@ pub fn airdrop_result(
             status: ExecStatus::Ok,
             return_data: Some(return_data),
             ..
-        } if *height >= 0 => Ok(out::AirdropAttempt::Succeeded {
+        } if height.as_blocks() >= 0 => Ok(out::AirdropAttempt::Succeeded {
             recipient,
             raw_amount,
             transaction_hash: tx_hash,
@@ -173,7 +173,7 @@ pub fn rpc_error_with_evidence(
         return rpc_error(&error);
     }
     match error {
-        RpcServerError::TxRejected(_) => ErrorObjectOwned::owned(
+        error if error.is_tx_rejection() => ErrorObjectOwned::owned(
             codes::FUNDING_ATTEMPT_STOPPED,
             error.to_string(),
             Some(ErrorData::FundingAttemptStopped(stopped(evidence))),
@@ -186,7 +186,7 @@ pub fn rpc_error_with_evidence(
             }
             let cause = cause
                 .as_deref()
-                .filter(|error| matches!(error, RpcServerError::TxRejected(_)))
+                .filter(|error| error.is_tx_rejection())
                 .map(|_| FundingCause::FundingAttemptStopped(stopped(Some(evidence))));
             ErrorObjectOwned::owned(
                 codes::LOCAL_FUNDING_UNRESOLVED,
@@ -218,7 +218,7 @@ mod tests {
             recipient: Base58([1; 32].into()),
             tx_hash: TxHash(Base58([2; 32].into())),
             raw_amount: raw_amount.into(),
-            height: height.into(),
+            height: thruput_xdr::types::BlockHeight::from_blocks(height),
             status,
             return_data,
         }
@@ -293,7 +293,7 @@ mod tests {
         )
         .unwrap();
         assert!(
-            matches!(result, out::AirdropAttempt::Succeeded { block_height, .. } if *block_height == 0)
+            matches!(result, out::AirdropAttempt::Succeeded { block_height, .. } if block_height.as_blocks() == 0)
         );
         let error = airdrop_result(
             address,
