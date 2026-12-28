@@ -504,6 +504,10 @@ fn first_dispatch_refusal_requires_known_evidence_for_the_expected_hash() {
     for (raw, expected_refusal) in [
         (json!({"code":-32001,"message":"refused"}), false),
         (
+            json!({"code":codes::RATE_LIMITED,"message":"refused","data":{"kind":"rateLimited","retryAfterMs":"123"}}),
+            true,
+        ),
+        (
             json!({"code":-32001,"message":"refused","data":{"kind":"future","admission":"rejected"}}),
             false,
         ),

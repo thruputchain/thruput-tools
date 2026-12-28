@@ -544,7 +544,15 @@ log "Runtime manifest: $RUNTIME_MANIFEST"
 GATEWAY_PORT="$(free_tcp_port)"
 GATEWAY_RPC_URL="http://127.0.0.1:$GATEWAY_PORT"
 log "Starting standalone gateway: $GATEWAY_RPC_URL"
-"$GATEWAY" --runtime-manifest "$RUNTIME_MANIFEST" --listen "127.0.0.1:$GATEWAY_PORT" \
+# All load comes from loopback, so the default per-client budget would throttle
+# the bench instead of measuring the backend.
+cat > "$WORK/gateway.toml" <<'TOML'
+[client_admission]
+max_in_flight_per_connection = 100000
+client_rate_per_sec = 1000000
+client_burst = 10000000
+TOML
+"$GATEWAY" --config "$WORK/gateway.toml" --runtime-manifest "$RUNTIME_MANIFEST" --listen "127.0.0.1:$GATEWAY_PORT" \
     > "$WORK/gateway.out" 2> "$WORK/gateway.err" &
 GATEWAY_PID=$!
 

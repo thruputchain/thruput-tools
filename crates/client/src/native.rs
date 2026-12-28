@@ -231,6 +231,10 @@ pub fn first_submission_not_admitted(error: &NativeClientError, expected_hash: T
     let DecodedError::Known { data, .. } = data.as_ref() else {
         return false;
     };
+    // A rate-limited call is refused before the gateway contacts a backend.
+    if matches!(data.as_ref(), ErrorData::RateLimited { .. }) {
+        return true;
+    }
     let (ErrorData::TransactionInvalid {
         admission,
         transaction_hash: hash,

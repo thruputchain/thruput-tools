@@ -95,6 +95,8 @@ pub(crate) struct Admission {
     connections: [Mutex<HashMap<ConnectionId, u32>>; SHARDS],
     clients: [Mutex<ClientShard>; SHARDS],
     tracked: AtomicUsize,
+    /// The next shard to sweep while tracking is full.
+    full_sweep: AtomicUsize,
     overflow: Mutex<Bucket>,
     metrics: GatewayMetrics,
     simulation_batch_calls: usize,
@@ -122,6 +124,7 @@ impl Admission {
                 })
             }),
             tracked: AtomicUsize::new(0),
+            full_sweep: AtomicUsize::new(0),
             overflow: Mutex::new(Bucket::new(config.client_burst.get(), Instant::now())),
             config,
             metrics,
@@ -135,28 +138,7 @@ impl Admission {
             if let Some(bucket) = clients.buckets.get_mut(&key) {
                 return bucket.take(cost, &self.config, now);
             }
-            // Rotating client identities must not trigger a full shard scan on
-            // every insert. The clock is sampled by the caller before locking.
-            if now.saturating_duration_since(clients.last_sweep) >= Duration::from_secs(1) {
-                let idle = Duration::from_mins(1)
-                    + Duration::from_nanos(
-                        u64::try_from(
-                            (self.config.client_burst.get() as u128 * 1_000_000_000)
-                                .div_ceil(self.config.client_rate_per_sec.get() as u128),
-                        )
-                        .expect("bug: validated bucket duration fits u64 nanoseconds"),
-                    );
-                let before = clients.buckets.len();
-                clients
-                    .buckets
-                    .retain(|_, bucket| now.saturating_duration_since(bucket.touched) <= idle);
-                clients.last_sweep = now;
-                let removed = before - clients.buckets.len();
-                self.tracked.fetch_sub(removed, Ordering::Relaxed);
-                self.metrics.admission().tracked_clients.sub(f64::from(
-                    u32::try_from(removed).expect("bug: tracked client bound fits u32"),
-                ));
-            }
+            self.sweep(&mut clients, now);
             // Reserve a slot atomically across shards before inserting.
             if self
                 .tracked
@@ -172,8 +154,40 @@ impl Admission {
                     .or_insert_with(|| Bucket::new(self.config.client_burst.get(), now))
                     .take(cost, &self.config, now);
             }
+            // The cap is global, so idle clients in other shards can fill it.
+            // Sweep one of those shards per refused insert; within a few calls
+            // a slot frees and new clients are tracked again.
+            drop(clients);
+            let next = self.full_sweep.fetch_add(1, Ordering::Relaxed) % SHARDS;
+            self.sweep(&mut lock(&self.clients[next]), now);
         }
         lock(&self.overflow).take(cost, &self.config, now)
+    }
+
+    /// Drop a shard's idle clients, at most once per second: rotating client
+    /// identities must not trigger a full shard scan on every insert.
+    fn sweep(&self, clients: &mut ClientShard, now: Instant) {
+        if now.saturating_duration_since(clients.last_sweep) < Duration::from_secs(1) {
+            return;
+        }
+        let idle = Duration::from_mins(1)
+            + Duration::from_nanos(
+                u64::try_from(
+                    (self.config.client_burst.get() as u128 * 1_000_000_000)
+                        .div_ceil(self.config.client_rate_per_sec.get() as u128),
+                )
+                .expect("bug: validated bucket duration fits u64 nanoseconds"),
+            );
+        let before = clients.buckets.len();
+        clients
+            .buckets
+            .retain(|_, bucket| now.saturating_duration_since(bucket.touched) <= idle);
+        clients.last_sweep = now;
+        let removed = before - clients.buckets.len();
+        self.tracked.fetch_sub(removed, Ordering::Relaxed);
+        self.metrics.admission().tracked_clients.sub(f64::from(
+            u32::try_from(removed).expect("bug: tracked client bound fits u32"),
+        ));
     }
 
     fn acquire(
@@ -281,11 +295,18 @@ fn explicit_cost(method: &str, simulation_batch_calls: usize) -> Option<usize> {
         | "getEffectiveContract"
         | "getContractArtifact"
         | "getBlockByHeight"
+        | "getTransaction"
         | "getTransactionInput"
         | "getTransactionReceipt"
         | "getTransactionStatus"
         | "dev_fundAccount"
-        | "dev_getPendingTransactionCount" => 1,
+        | "dev_getPendingTransactionCount"
+        | "dev_increaseTime"
+        | "dev_produceBlock"
+        | "dev_produceBlocks"
+        | "dev_setBlockDriver"
+        | "dev_setBlockTimeStep"
+        | "dev_setNextBlockTimepoint" => 1,
         "sendTransaction" => 2,
         "getEvents" | "getTransactionsByRootAddress" | "getTransactionsByBlock" => 5,
         "simulateInvocation" => 10,
@@ -529,6 +550,28 @@ mod tests {
                 .to_bits(),
             3.0_f64.to_bits()
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_clients_in_other_shards_do_not_hold_the_cap() {
+        let admission =
+            admission("client_rate_per_sec = 1\nclient_burst = 100\nmax_tracked_clients = 1");
+        let newcomer = (2..10_000_u32)
+            .map(|address| ClientKey::from(IpAddr::V4(address.into())))
+            .find(|candidate| shard(candidate) != shard(&key(1)))
+            .unwrap();
+        assert_eq!(admission.charge(Some(key(1)), 1, Instant::now()), Ok(()));
+        // Past the idle threshold: one minute plus the 100 s bucket refill.
+        tokio::time::advance(Duration::from_secs(161)).await;
+        for _ in 0..=SHARDS {
+            assert_eq!(admission.charge(Some(newcomer), 1, Instant::now()), Ok(()));
+        }
+        assert!(
+            lock(&admission.clients[shard(&newcomer)])
+                .buckets
+                .contains_key(&newcomer)
+        );
+        assert_eq!(admission.tracked.load(Ordering::Relaxed), 1);
     }
 
     #[test]

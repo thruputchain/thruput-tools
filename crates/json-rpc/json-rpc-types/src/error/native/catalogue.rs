@@ -247,7 +247,13 @@ pub fn method_error_codes(method: &str) -> Option<&'static [i32]> {
             RATE_LIMITED,
             BACKEND_DATA_INVALID,
         ],
-        "dev_setBlockDriver" => &[INVALID_PARAMS, BACKEND_UNAVAILABLE, BACKEND_TIMEOUT],
+        "dev_setBlockDriver" => &[
+            INVALID_PARAMS,
+            BACKEND_UNAVAILABLE,
+            BACKEND_TIMEOUT,
+            OVERLOADED,
+            RATE_LIMITED,
+        ],
         _ => return None,
     })
 }

@@ -37,8 +37,9 @@ pub(crate) fn start(
     let rpc_middleware = jsonrpsee::core::middleware::RpcServiceBuilder::new()
         .layer_fn(move |inner| rpc_middleware::RpcMetricsService::new(inner, rpc_metrics.clone()))
         .layer_fn(move |inner| batch_config.batch_service(inner, max_response_body_size))
-        .layer_fn(move |inner| RpcAdmissionService::new(inner, admission.clone()))
-        .layer_fn(rpc_middleware::RpcTracingService::new);
+        // Outside admission, so refused calls are traced too.
+        .layer_fn(rpc_middleware::RpcTracingService::new)
+        .layer_fn(move |inner| RpcAdmissionService::new(inner, admission.clone()));
     let builder = Server::builder()
         .set_config(server_config)
         .set_http_middleware(http_middleware)

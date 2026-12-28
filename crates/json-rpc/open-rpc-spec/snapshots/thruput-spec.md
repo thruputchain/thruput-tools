@@ -639,6 +639,8 @@ Change how the local node produces blocks while it runs.
 | -32602 | `InvalidParams` | `"invalidParams"` |
 | -32050 | `BackendUnavailable` | `"backendUnavailable"` |
 | -32051 | `BackendTimeout` | `"backendTimeout"` |
+| -32053 | `Overloaded` | `"overloaded"` |
+| -32055 | `RateLimited` | `"rateLimited"` |
 
 ## Errors
 
