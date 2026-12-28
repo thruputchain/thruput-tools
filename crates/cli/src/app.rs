@@ -21,6 +21,9 @@ struct Cli {
 #[allow(clippy::struct_excessive_bools)]
 #[command(next_help_heading = "Global options")]
 struct GlobalArgs {
+    /// Display account and contract addresses in this format (human output only)
+    #[arg(long, global = true, value_enum)]
+    address_format: Option<crate::config::AddressFormat>,
     /// Suppress status messages
     #[arg(long, short, global = true)]
     quiet: bool,
@@ -114,6 +117,26 @@ impl From<RpcTargetArgs> for crate::config::ProfileOverrides {
             rpc_url: value.rpc_url,
             runtime_manifest: value.runtime_manifest,
         }
+    }
+}
+
+/// Accept `*` or a browser origin for `--allow-origin`.
+fn parse_allow_origin(value: &str) -> Result<String, thruput_node_supervisor::CorsOriginError> {
+    if value != "*" {
+        thruput_node_supervisor::validate_cors_origin(value)?;
+    }
+    Ok(value.to_owned())
+}
+
+/// Anvil-style CORS: any origin unless origins are listed, none with `--no-cors`.
+fn rpc_cors(no_cors: bool, origins: Vec<String>) -> thruput_node_supervisor::RpcCors {
+    use thruput_node_supervisor::RpcCors;
+    if no_cors {
+        RpcCors::Disabled
+    } else if origins.is_empty() || origins.iter().any(|origin| origin == "*") {
+        RpcCors::AllowAny
+    } else {
+        RpcCors::Origins(origins)
     }
 }
 
@@ -213,6 +236,11 @@ enum Command {
     Test(TestArgs),
     /// Deploy a contract
     Deploy(DeployArgs),
+    /// Search offline for a vanity wallet or contract address
+    Vanity {
+        #[command(subcommand)]
+        command: VanityCommand,
+    },
     /// Submit a transaction that calls a deployed contract method
     #[command(long_about = "Submit a signed transaction that calls a deployed \
                       contract method. Named methods use local or built \
@@ -313,6 +341,7 @@ impl Command {
             Self::Build(..) => "build",
             Self::Test(..) => "test",
             Self::Deploy(..) => "deploy",
+            Self::Vanity { command } => command.command_name(),
             Self::Call(..) => "call",
             Self::Transfer(..) => "transfer",
             Self::Airdrop(..) => "airdrop",
@@ -359,6 +388,7 @@ impl Command {
             Self::Build(args) => args.run(ctx),
             Self::Test(args) => args.run(ctx),
             Self::Deploy(args) => args.run(ctx),
+            Self::Vanity { command } => command.run(ctx),
             Self::Call(args) => args.run(ctx),
             Self::Transfer(args) => args.run(ctx),
             Self::Airdrop(args) => args.run(ctx),
@@ -787,8 +817,54 @@ impl TestArgs {
     }
 }
 
+#[derive(Subcommand)]
+enum VanityCommand {
+    /// Search account nonces for an existing Ed25519 key
+    Wallet {
+        /// Existing Ed25519 key name
+        #[arg(long)]
+        key: String,
+        #[command(flatten)]
+        search: crate::vanity::SearchOptions,
+    },
+    /// Search deployment nonces for an exact contract artifact
+    Contract {
+        /// Deploying wallet address (Base58 or Z `StrKey`)
+        #[arg(long)]
+        deployer: String,
+        /// Path to the compiled .rv32a artifact
+        #[arg(long)]
+        artifact: PathBuf,
+        #[command(flatten)]
+        search: crate::vanity::SearchOptions,
+    },
+}
+
+impl VanityCommand {
+    fn command_name(&self) -> &'static str {
+        match self {
+            Self::Wallet { .. } => crate::vanity::WALLET_COMMAND,
+            Self::Contract { .. } => crate::vanity::CONTRACT_COMMAND,
+        }
+    }
+
+    fn run(self, ctx: &Ctx) -> Result<(), CliError> {
+        match self {
+            Self::Wallet { key, search } => crate::vanity::wallet(key, &search, &ctx.print),
+            Self::Contract {
+                deployer,
+                artifact,
+                search,
+            } => crate::vanity::contract(&deployer, &artifact, &search, &ctx.print),
+        }
+    }
+}
+
 #[derive(Args)]
 struct DeployArgs {
+    /// Deploy at the address from a vanity contract match JSON file
+    #[arg(long, value_name = "MATCH_JSON", conflicts_with = "estimate")]
+    vanity: Option<PathBuf>,
     /// Inspect deployment storage funding without signing or submitting
     #[arg(long, conflicts_with_all = ["dry_run", "fund"])]
     estimate: bool,
@@ -844,6 +920,7 @@ impl DeployArgs {
             self.artifact.as_deref(),
             &crate::deploy::DeploymentOptions {
                 estimate: self.estimate,
+                vanity: self.vanity.as_deref(),
                 fund: self.fund.as_deref(),
                 init_method: self.init.as_deref(),
                 init_args: &self.init_arg,
@@ -1139,7 +1216,7 @@ struct NodeArgs {
     #[arg(long, value_name = "FILE", conflicts_with_all = ["key", "initial_account_tokens"])]
     bootstrap_accounts: Option<PathBuf>,
     /// Explicit hog-devnode binary path
-    #[arg(long = "hog-devnode-binary", value_name = "THRUPUT_DEVNODE_BINARY")]
+    #[arg(long = "hog-devnode-binary", value_name = "PATH_TO_DEVNODE_BINARY")]
     hogd_dev_binary: Option<std::path::PathBuf>,
     /// Contract artifact directory passed to hog-devnode; may be repeated
     #[arg(long = "contract-artifacts-dir", value_name = "DIR")]
@@ -1166,9 +1243,22 @@ struct NodeArgs {
     /// Timer interval for --block-driver interval
     #[arg(long)]
     block_interval_ms: Option<u64>,
+    /// Give blocks without a pinned time their parent's time plus this many
+    /// milliseconds, instead of the wall clock; 0 freezes the block clock
+    #[arg(long, value_name = "MS")]
+    block_time_step_ms: Option<u64>,
     /// Maximum simultaneous public JSON-RPC connections
     #[arg(long)]
     rpc_max_connections: Option<u32>,
+    /// Browser origin allowed to call the JSON-RPC listener over HTTP (CORS): an
+    /// http or https scheme, a host, and an optional port (repeatable). Default:
+    /// any origin (*). WebSocket connections are not origin-checked
+    #[arg(long, value_name = "ORIGIN", value_parser = parse_allow_origin, conflicts_with = "no_cors")]
+    allow_origin: Vec<String>,
+    /// Send no CORS headers, so browser apps on other origins cannot call the node
+    /// over HTTP. WebSocket connections are not origin-checked
+    #[arg(long)]
+    no_cors: bool,
 
     /// Concurrent entries per JSON-RPC array (1..=1024, default 128)
     #[arg(long)]
@@ -1214,7 +1304,11 @@ impl NodeArgs {
         }
         options.block_driver = self.block_driver.map(Into::into);
         options.block_interval = self.block_interval_ms.map(std::time::Duration::from_millis);
+        options.block_time_step = self
+            .block_time_step_ms
+            .map(std::time::Duration::from_millis);
         options.rpc_max_connections = self.rpc_max_connections;
+        options.rpc_cors = rpc_cors(self.no_cors, self.allow_origin);
         options.rpc_batch_concurrency = self.rpc_batch_concurrency;
         options.ramdb_bytes = self.ramdb_bytes;
         options.network_config_overrides = crate::node::with_profile_network_config(
@@ -1325,7 +1419,7 @@ impl KeysCommand {
         let (cmd, print) = (ctx.cmd_name, &ctx.print);
         match self {
             Self::Generate { name, scheme, fund } => {
-                crate::keys::generate(&name, scheme, fund, cmd, print)
+                crate::keys::generate(name.as_deref(), scheme, fund, cmd, print)
             }
             Self::Import { name } => crate::keys::import(&name, cmd, print),
             Self::Ls => crate::keys::list(cmd, print),
@@ -1408,21 +1502,23 @@ enum ConfigCommand {
         #[arg(long)]
         project: bool,
     },
-    /// Set one typed field in a profile layer
+    /// Set a profile field or the global address format
     #[command(
-        long_about = "Set network, rpc-url, network-hash, or default-key on an existing \
-                      profile in one config layer. The profile must already exist in that layer. \
-                      Inside a project, pass --global or --project; outside a project, omitted \
-                      scope means global."
+        long_about = "Set address-format to base58 or strkey globally without --profile. \
+                      Or set network, rpc-url, network-hash, default-key, or default-wallet on \
+                      an existing profile in one config layer. The profile must already exist \
+                      in that layer. Inside a project, pass --global or --project; outside a \
+                      project, omitted scope means global."
     )]
     Set {
-        /// Field to set: network, rpc-url, network-hash, or default-key
+        /// Field to set: address-format, network, rpc-url, network-hash, default-key, or
+        /// default-wallet
         field: String,
         /// New field value
         value: String,
-        /// Profile to update
+        /// Profile to update (required except for address-format)
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Update the global config layer
         #[arg(long)]
         global: bool,
@@ -1430,18 +1526,19 @@ enum ConfigCommand {
         #[arg(long)]
         project: bool,
     },
-    /// Remove one typed field from a profile layer
-    #[command(
-        long_about = "Remove network, rpc-url, network-hash, or default-key from one config \
-                      layer. Missing fields and missing target-layer profiles are no-ops. Removing \
-                      a project override may reveal the inherited global value."
-    )]
+    /// Remove a profile field or reset the global address format
+    #[command(long_about = "Reset address-format to base58 without --profile. \
+                      Or remove network, rpc-url, network-hash, default-key, or default-wallet \
+                      from one config layer. Missing fields and missing target-layer profiles \
+                      are no-ops. Removing a project override may reveal the inherited global \
+                      value.")]
     Unset {
-        /// Field to remove: network, rpc-url, network-hash, or default-key
+        /// Field to remove: address-format, network, rpc-url, network-hash, default-key, or
+        /// default-wallet
         field: String,
-        /// Profile to update
+        /// Profile to update (required except for address-format)
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Update the global config layer
         #[arg(long)]
         global: bool,
@@ -1533,15 +1630,30 @@ impl ConfigCommand {
                 profile,
                 global,
                 project,
-            } => {
-                crate::config_cmd::set(&cwd, &profile, &field, &value, global, project, cmd, print)
-            }
+            } => crate::config_cmd::set(
+                &cwd,
+                profile.as_deref(),
+                &field,
+                &value,
+                global,
+                project,
+                cmd,
+                print,
+            ),
             Self::Unset {
                 field,
                 profile,
                 global,
                 project,
-            } => crate::config_cmd::unset(&cwd, &profile, &field, global, project, cmd, print),
+            } => crate::config_cmd::unset(
+                &cwd,
+                profile.as_deref(),
+                &field,
+                global,
+                project,
+                cmd,
+                print,
+            ),
             Self::Use {
                 profile,
                 global,
@@ -1622,6 +1734,9 @@ enum WalletCommand {
         /// Existing key name that should own the new wallet
         #[arg(long)]
         key: Option<String>,
+        /// Use a vanity wallet match JSON file
+        #[arg(long, value_name = "MATCH_JSON", requires = "name")]
+        vanity: Option<PathBuf>,
         /// Saved wallet name; defaults to the resolved key name
         #[arg(long)]
         name: Option<String>,
@@ -1670,6 +1785,7 @@ impl WalletCommand {
             }
             Self::Create {
                 key,
+                vanity,
                 name,
                 dry_run,
                 prefund,
@@ -1678,6 +1794,7 @@ impl WalletCommand {
                 target_args,
             } => crate::wallet::create(
                 key.as_deref(),
+                vanity.as_deref(),
                 name.as_deref(),
                 dry_run,
                 prefund.as_deref(),
@@ -2092,10 +2209,13 @@ fn parse_cli(bundle_identity: &thruput_bundle_identity::BundleIdentity) -> Cli {
 
 /// Parses the command line, runs the command and exits the process on failure.
 pub fn main() {
+    // Before any HTTPS client exists, so each one offers post-quantum key exchange.
+    thruput_json_rpc_client::install_crypto_provider();
     let bundle_identity = crate::bundle_identity();
     let cli = parse_cli(&bundle_identity);
     let ctx = Ctx {
         print: Print::new(cli.global.quiet, cli.global.json)
+            .with_address_format(cli.global.address_format)
             .with_no_ui(cli.global.no_ui)
             .with_non_interactive(cli.global.non_interactive)
             .with_command_trace(cli.global.show_cargo_commands),
@@ -2408,7 +2528,7 @@ mod tests {
                     global: false,
                     ..
                 }
-            } if profile == "devnet"
+            } if profile.as_deref() == Some("devnet")
         ));
 
         let unset = Cli::parse_from([
@@ -2637,6 +2757,48 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn node_cors_flags_select_the_listener_policy() {
+        use thruput_node_supervisor::RpcCors;
+
+        let parse = |args: &[&str]| {
+            let mut argv = vec!["thruput", "node"];
+            argv.extend_from_slice(args);
+            match Cli::try_parse_from(argv).map(|cli| cli.command) {
+                Ok(Command::Node(NodeArgs {
+                    allow_origin,
+                    no_cors,
+                    ..
+                })) => Ok(rpc_cors(no_cors, allow_origin)),
+                Ok(_) => panic!("expected node command"),
+                Err(error) => Err(error),
+            }
+        };
+
+        assert_eq!(
+            parse(&[]).unwrap(),
+            RpcCors::AllowAny,
+            "default: any origin"
+        );
+        assert_eq!(parse(&["--allow-origin", "*"]).unwrap(), RpcCors::AllowAny);
+        assert_eq!(
+            parse(&[
+                "--allow-origin",
+                "http://127.0.0.1:5173",
+                "--allow-origin",
+                "https://app.example",
+            ])
+            .unwrap(),
+            RpcCors::Origins(vec![
+                "http://127.0.0.1:5173".into(),
+                "https://app.example".into()
+            ])
+        );
+        assert_eq!(parse(&["--no-cors"]).unwrap(), RpcCors::Disabled);
+        assert!(parse(&["--allow-origin", "127.0.0.1:5173"]).is_err());
+        assert!(parse(&["--no-cors", "--allow-origin", "http://localhost:3000"]).is_err());
     }
 
     #[test]

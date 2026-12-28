@@ -122,6 +122,7 @@ pub const METHODS: &[&str] = &[
     "getTransactionStatus",
     "getTransactionReceipt",
     "getTransactionInput",
+    "getTransaction",
     "simulateInvocation",
     "simulateInvocations",
     "getStorage",
@@ -141,6 +142,7 @@ pub const METHODS: &[&str] = &[
     "dev_produceBlocks",
     "dev_setNextBlockTimepoint",
     "dev_increaseTime",
+    "dev_setBlockTimeStep",
     "dev_setBlockDriver",
 ];
 
@@ -212,6 +214,7 @@ pub fn method_error_codes(method: &str) -> Option<&'static [i32]> {
         | "getTransactionStatus"
         | "getTransactionReceipt"
         | "getTransactionInput"
+        | "getTransaction"
         | "getStorage"
         | "getBalance"
         | "getRegisteredAuth"
@@ -221,7 +224,8 @@ pub fn method_error_codes(method: &str) -> Option<&'static [i32]> {
         | "dev_produceBlock"
         | "dev_produceBlocks"
         | "dev_setNextBlockTimepoint"
-        | "dev_increaseTime" => &[
+        | "dev_increaseTime"
+        | "dev_setBlockTimeStep" => &[
             INVALID_PARAMS,
             BACKEND_UNAVAILABLE,
             BACKEND_TIMEOUT,
@@ -280,7 +284,11 @@ pub(super) fn allowed_evidence(method: &str, kind: &str, field: &str) -> bool {
                 | "overloaded"
                 | "backendDataInvalid"
         ),
-        "observation" => method == "getTransactionReceipt" && kind == "backendDataInvalid",
+        // getTransaction fails with its receipt half's error, evidence included.
+        "observation" => {
+            matches!(method, "getTransactionReceipt" | "getTransaction")
+                && kind == "backendDataInvalid"
+        }
         "transactionHash" | "signedTransaction" => {
             matches!(kind, "fundingAttemptStopped" | "localFundingUnresolved")
         }

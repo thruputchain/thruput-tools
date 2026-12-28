@@ -52,11 +52,14 @@ fn assert_scaffold_cargo_config(dir: &std::path::Path) {
     assert!(config.contains("[target.riscv32im-unknown-none-elf]"));
     // The canonical rv32 flag set, verbatim: `+relax` and the two extra link
     // args are measured size wins, and a substring match on the bare
-    // `+unaligned-scalar-mem` would not notice them going missing.
+    // `+unaligned-scalar-mem` would not notice them going missing. Without
+    // `-expand-div-rem-bits=128`, a 128-bit division never reaches the SDK's
+    // `U128MulDivRem` path.
     assert_contains_all(
         &config,
         &[
             "target-feature=+unaligned-scalar-mem,+relax",
+            "llvm-args=-expand-div-rem-bits=128",
             "link-arg=-Tthruput-rv32.ld",
             "link-arg=--icf=all",
             "link-arg=--relax-gp",
@@ -73,6 +76,10 @@ fn assert_scaffold_cargo_config(dir: &std::path::Path) {
     // Dependencies come from crates.io, so no registry is configured.
     assert!(!config.contains("[registries"));
     assert!(!config.contains("[source"));
+    // Release builds trap on integer overflow, as native tests panic, and no
+    // per-package entry turns the checks back off.
+    assert!(config.contains("\noverflow-checks = true\n"));
+    assert!(!config.contains("overflow-checks = false"));
 
     // The overlay is `build-std` and nothing else: cargo JOINS target
     // rustflags across config layers, so a `[target.*]` section here would
@@ -225,6 +232,17 @@ fn scaffold_counter_creates_expected_files() {
     // entrypoints feature is enabled.
     assert!(cargo.contains("test = false"));
     assert!(cargo.contains("bench = false"));
+    // `as` casts that can drop or change a value are flagged: overflow
+    // checks do not cover them.
+    assert_contains_all(
+        &cargo,
+        &[
+            "[lints.clippy]",
+            "cast_possible_truncation = \"warn\"",
+            "cast_possible_wrap = \"warn\"",
+            "cast_sign_loss = \"warn\"",
+        ],
+    );
 
     let gitignore = fs::read_to_string(dir.join(".gitignore")).unwrap();
     assert!(gitignore.contains("/target/"));

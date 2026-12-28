@@ -12,7 +12,6 @@ use thruput_xdr::event::{kMaxEventLength, kMaxTopics};
 use xdr_common::VecM;
 
 use crate::account_resolution::resolve_address_target;
-use crate::codec::format_contract_address;
 use crate::config::{ProfileOverrides, resolve_profile_with_overrides};
 use crate::event_spec::ValidatedEventSpec;
 use crate::events_json::{
@@ -94,7 +93,7 @@ pub fn list(
     let _ = task.finish();
     let spec_report = event_spec.as_ref().map(|spec| spec.report(selected_event));
     let events = match &event_spec {
-        Some(spec) => spec.decode_events(page.events),
+        Some(spec) => spec.decode_events(page.events, print.address_formatter()),
         None => page
             .events
             .into_iter()
@@ -216,7 +215,7 @@ fn validate_event_page(page: &EventPage, requested_limit: u32) -> Result<(), Cli
         if u32::try_from(event.event.topics.len()).map_or(true, |len| len > kMaxTopics) {
             return Err(invalid_response(format!(
                 "event at height {} sequence {} returned {} topics; maximum is {kMaxTopics}",
-                *event.block_height,
+                event.block_height.as_blocks(),
                 event.sequence_number,
                 event.event.topics.len(),
             )));
@@ -233,7 +232,8 @@ fn validate_event_page(page: &EventPage, requested_limit: u32) -> Result<(), Cli
         if serialized_bytes > max_event_length {
             return Err(invalid_response(format!(
                 "event at height {} sequence {} is {serialized_bytes} bytes; maximum is {kMaxEventLength}",
-                *event.block_height, event.sequence_number,
+                event.block_height.as_blocks(),
+                event.sequence_number,
             )));
         }
     }
@@ -251,8 +251,8 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
     if print.is_quiet() {
         return;
     }
-    let address = format_contract_address(&report.contract_address.0);
-    if !report.contract_input.eq_ignore_ascii_case(&address) {
+    let address = print.address(&report.contract_address.0);
+    if print.address_text(&report.contract_input) != address {
         print.detail("contract", terminal_safe(&report.contract_input));
     }
     print.detail("emitter", &address);
@@ -262,8 +262,8 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
             print.detail("selected event", terminal_safe(selected_event));
         }
     }
-    print.detail("latest indexed block", *report.latest_block);
-    print.detail("oldest retained block", *report.oldest_block);
+    print.detail("latest indexed block", report.latest_block.as_blocks());
+    print.detail("oldest retained block", report.oldest_block.as_blocks());
 
     if report.events.is_empty() {
         let message = if !report.cursor.0.is_empty() {
@@ -278,14 +278,11 @@ fn print_event_list(report: &EventListReport, continuation_requested: bool, prin
         for item in &report.events {
             print.status("");
             print.status("event");
-            print.detail("height", *item.raw.block_height);
+            print.detail("height", item.raw.block_height.as_blocks());
             print.detail("sequence", item.raw.sequence_number);
             print.detail("txn", format_tx_hash(&item.raw.tx_hash));
             if item.raw.contract_address != report.contract_address {
-                print.detail(
-                    "event emitter",
-                    format_contract_address(&item.raw.contract_address.0),
-                );
+                print.detail("event emitter", print.address(&item.raw.contract_address.0));
             }
             let decoded = item.decoded.as_ref();
             if let Some(decoded) = decoded {

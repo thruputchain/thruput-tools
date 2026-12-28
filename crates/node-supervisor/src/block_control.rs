@@ -85,6 +85,21 @@ impl NativeBlockControlPlane for LocalBlockControl {
             .map_err(|error| rpc_failure(&error))
     }
 
+    async fn set_block_time_step(
+        &self,
+        request: input::SetBlockTimeStepRequest,
+    ) -> RpcResult<out::BlockTimeStep> {
+        let step_nanoseconds = request.step_nanoseconds;
+        self.producer
+            .set_block_time_step(step_nanoseconds.map(Duration::from_nanos))
+            .await
+            .map(|next_block_timepoint| out::BlockTimeStep {
+                step_nanoseconds,
+                next_block_timepoint,
+            })
+            .map_err(|error| rpc_failure(&error))
+    }
+
     async fn set_block_driver(
         &self,
         request: input::SetBlockDriverRequest,
@@ -103,9 +118,11 @@ impl NativeBlockControlPlane for LocalBlockControl {
     }
 }
 
+// By value: both callers pass it to `map` over owned blocks.
+#[allow(clippy::needless_pass_by_value)]
 fn produced_block(block: ProducedBlock) -> out::ProducedBlock {
     out::ProducedBlock {
-        block_height: block.height.into(),
+        block_height: thruput_xdr::types::BlockHeight::from_blocks(block.height),
         block_timepoint: block.timepoint,
     }
 }

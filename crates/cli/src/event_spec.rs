@@ -11,9 +11,7 @@ use thruput_json_rpc_types::events::IdentifiedEvent;
 use thruput_json_rpc_types::hex::Topic;
 
 use crate::CliError;
-use crate::codec::{
-    TypeDefIndex, build_type_def_index, decode_event_spec_value_from_reader, spec_string_text,
-};
+use crate::codec::{AddressFormatter, TypeDefIndex, build_type_def_index, spec_string_text};
 use crate::contract_spec::load_contract_spec_from_xdr;
 use crate::events_json::{
     DecodedEventReport, EventDecodeStatus, EventListItemReport, EventSpecReport, EventSpecSource,
@@ -76,12 +74,16 @@ impl ValidatedEventSpec {
         }
     }
 
-    pub(crate) fn decode_events(&self, events: Vec<IdentifiedEvent>) -> Vec<EventListItemReport> {
+    pub(crate) fn decode_events(
+        &self,
+        events: Vec<IdentifiedEvent>,
+        addresses: AddressFormatter,
+    ) -> Vec<EventListItemReport> {
         let type_defs = build_type_def_index(&self.spec.type_defs)
             .expect("bug: validated event spec must have unique type definitions");
         events
             .into_iter()
-            .map(|event| self.decode_event(event, &type_defs))
+            .map(|event| self.decode_event(event, &type_defs, addresses))
             .collect()
     }
 
@@ -89,6 +91,7 @@ impl ValidatedEventSpec {
         &self,
         event: IdentifiedEvent,
         type_defs: &TypeDefIndex<'_>,
+        addresses: AddressFormatter,
     ) -> EventListItemReport {
         let raw: crate::events_json::RawEventReport = event.into();
         let Some(signature) = raw.topics.first().map(|topic| topic.0) else {
@@ -102,7 +105,7 @@ impl ValidatedEventSpec {
             .expect("bug: validated event name must be text")
             .to_owned();
 
-        match decode_known_event(event_def, &raw.topics, &raw.data.0, type_defs) {
+        match decode_known_event(event_def, &raw.topics, &raw.data.0, type_defs, addresses) {
             Ok(decoded) => EventListItemReport {
                 raw,
                 decode_status: EventDecodeStatus::Decoded,
@@ -479,8 +482,7 @@ fn validate_type(
         | ContractType::I128
         | ContractType::U256
         | ContractType::I256
-        | ContractType::String
-        | ContractType::Bytes
+        | ContractType::String { .. }
         | ContractType::Address => Ok(usize::from(count_values)),
         ContractType::Option { option_inner } => validate_type(
             option_inner,
@@ -539,8 +541,11 @@ fn validate_type(
             }
             Ok(values)
         }
+        ContractType::Named { named } if !named.args.is_empty() => Err(SpecError::Unsupported {
+            construct: "generic types in event payloads",
+        }),
         ContractType::Named { named } => validate_named_type(
-            named,
+            &named.name,
             type_defs,
             visiting,
             remaining_visits,
@@ -804,6 +809,7 @@ fn decode_known_event(
     topics: &[Topic],
     data: &[u8],
     type_defs: &TypeDefIndex<'_>,
+    addresses: AddressFormatter,
 ) -> Result<DecodedEventReport, CliError> {
     let name = spec_string_text(&event.name.declared)?.to_owned();
     let expected_topics = event.topics.len() + 1;
@@ -828,12 +834,13 @@ fn decode_known_event(
         let path = format!("fields.{field_name}");
         fields.insert(
             field_name.to_owned(),
-            decode_event_spec_value_from_reader(
+            thruput_client::codec::decode_event_value_with_addresses(
                 &field.ty,
                 &mut reader,
                 type_defs,
                 &path,
                 &mut remaining_values,
+                addresses,
             )?,
         );
     }
@@ -873,8 +880,9 @@ fn invalid_spec(path: &str, message: &str) -> CliError {
 #[cfg(test)]
 mod tests {
     use thruput_contract_spec::{
-        ContractEnumDef, ContractEnumVariant, ContractEventDef, ContractField, ContractSpec,
-        ContractSpecId, ContractSpecString, ContractStructDef, ContractType, ContractTypeDef,
+        ContractEnumDef, ContractEnumVariant, ContractEventDef, ContractField, ContractNamedType,
+        ContractSpec, ContractSpecId, ContractSpecString, ContractStructDef, ContractType,
+        ContractTypeDef,
     };
     use thruput_json_rpc_types::events::{EmittedEvent, IdentifiedEvent};
     use thruput_json_rpc_types::hex::{HexBytes, Topic};
@@ -902,6 +910,15 @@ mod tests {
         }
     }
 
+    fn named(name: ContractSpecId) -> ContractType {
+        ContractType::Named {
+            named: ContractNamedType {
+                name,
+                args: vec![].try_into().unwrap(),
+            },
+        }
+    }
+
     fn field(name: &str, ty: ContractType) -> ContractField {
         ContractField {
             name: spec_string(name),
@@ -923,22 +940,19 @@ mod tests {
     }
 
     fn named_chain(definitions: usize) -> ContractSpec {
-        let mut spec = event_spec(ContractType::Named {
-            named: spec_id("Type0"),
-        });
+        let mut spec = event_spec(named(spec_id("Type0")));
         spec.type_defs = VecM(
             (0..definitions)
                 .map(|index| ContractTypeDef::TypeDefStruct {
                     struct_def: ContractStructDef {
                         name: spec_id(&format!("Type{index}")),
+                        type_params: vec![].try_into().unwrap(),
                         fields: VecM(vec![field(
                             "value",
                             if index + 1 == definitions {
                                 ContractType::U64
                             } else {
-                                ContractType::Named {
-                                    named: spec_id(&format!("Type{}", index + 1)),
-                                }
+                                named(spec_id(&format!("Type{}", index + 1)))
                             },
                         )]),
                     },
@@ -979,7 +993,7 @@ mod tests {
             tx_hash: thruput_json_rpc_types::transaction::TxHash(
                 thruput_xdr::types::SHA256Hash::from([0x22; 32]).into(),
             ),
-            block_height: BlockHeight::from(42),
+            block_height: BlockHeight::from_blocks(42),
             sequence_number: 3,
             event: EmittedEvent {
                 contract_address: ContractAddress::from(thruput_xdr::types::ContractAddress::from(
@@ -1004,17 +1018,46 @@ mod tests {
     }
 
     #[test]
+    fn address_display_changes_typed_values_but_not_identical_strings() {
+        let spec = validated(event_spec(ContractType::Tuple {
+            tuple: vec![
+                ContractType::Address,
+                ContractType::String { max_len: u32::MAX },
+            ]
+            .try_into()
+            .unwrap(),
+        }));
+        let address = thruput_xdr::types::ContractAddress::from([7; 32]);
+        let text = crate::codec::format_contract_address(&address);
+        let encoded = xdrs::cxs::encode(&(address, text.clone())).unwrap();
+        let items = spec.decode_events(
+            vec![identified_event(0x11, 2, encoded)],
+            thruput_signing::strkey::format_contract_address,
+        );
+        assert_eq!(
+            items[0].decoded.as_ref().unwrap().fields["value"],
+            serde_json::json!([
+                thruput_signing::strkey::format_contract_address(&address),
+                text
+            ])
+        );
+    }
+
+    #[test]
     fn decoding_preserves_mixed_raw_events_and_item_statuses() {
         let spec = validated(event_spec(ContractType::U64));
         let encoded = xdrs::cxs::encode(&7_u64).unwrap();
         let mut trailing = encoded.clone();
         trailing.extend([0, 0, 0, 0]);
 
-        let items = spec.decode_events(vec![
-            identified_event(0x11, 2, encoded),
-            identified_event(0x99, 1, vec![]),
-            identified_event(0x11, 2, trailing.clone()),
-        ]);
+        let items = spec.decode_events(
+            vec![
+                identified_event(0x11, 2, encoded),
+                identified_event(0x99, 1, vec![]),
+                identified_event(0x11, 2, trailing.clone()),
+            ],
+            crate::codec::format_contract_address,
+        );
 
         assert_eq!(items[0].decode_status, EventDecodeStatus::Decoded);
         assert_eq!(items[0].decoded.as_ref().unwrap().fields["value"], "7");
@@ -1041,7 +1084,10 @@ mod tests {
         let encoded = xdrs::cxs::encode(&(thruput_sdk::U256::MAX, thruput_sdk::I256::MIN)).unwrap();
 
         let item = spec
-            .decode_events(vec![identified_event(0x11, 3, encoded)])
+            .decode_events(
+                vec![identified_event(0x11, 3, encoded)],
+                crate::codec::format_contract_address,
+            )
             .remove(0);
 
         assert_eq!(item.decode_status, EventDecodeStatus::Decoded);
@@ -1056,9 +1102,7 @@ mod tests {
 
     #[test]
     fn event_decoding_rejects_unknown_enum_but_call_codec_remains_permissive() {
-        let enum_type = ContractType::Named {
-            named: spec_id("Mode"),
-        };
+        let enum_type = named(spec_id("Mode"));
         let mut contract_spec = event_spec(enum_type.clone());
         contract_spec.type_defs = VecM(vec![ContractTypeDef::TypeDefEnum {
             enum_def: ContractEnumDef {
@@ -1073,7 +1117,10 @@ mod tests {
         let encoded = xdrs::cxs::encode(&9_i32).unwrap();
 
         let item = spec
-            .decode_events(vec![identified_event(0x11, 2, encoded.clone())])
+            .decode_events(
+                vec![identified_event(0x11, 2, encoded.clone())],
+                crate::codec::format_contract_address,
+            )
             .remove(0);
         assert_eq!(item.decode_status, EventDecodeStatus::Malformed);
         assert!(
@@ -1159,9 +1206,7 @@ mod tests {
 
     #[test]
     fn validation_rejects_unresolved_types_and_duplicate_field_names() {
-        let unresolved = event_spec(ContractType::Named {
-            named: spec_id("Missing"),
-        });
+        let unresolved = event_spec(named(spec_id("Missing")));
         assert!(matches!(
             validate_spec(&unresolved).unwrap_err(),
             SpecError::UnresolvedType { name } if name == "demo::Missing (demo@1)"
@@ -1249,7 +1294,10 @@ mod tests {
         let encoded = xdrs::cxs::encode(&u32::try_from(MAX_EVENT_VALUES).unwrap()).unwrap();
 
         let item = spec
-            .decode_events(vec![identified_event(0x11, 2, encoded)])
+            .decode_events(
+                vec![identified_event(0x11, 2, encoded)],
+                crate::codec::format_contract_address,
+            )
             .remove(0);
 
         assert_eq!(item.decode_status, EventDecodeStatus::Malformed);
@@ -1275,7 +1323,10 @@ mod tests {
         let encoded = xdrs::cxs::encode(&true).unwrap();
 
         let item = spec
-            .decode_events(vec![identified_event(0x11, 2, encoded)])
+            .decode_events(
+                vec![identified_event(0x11, 2, encoded)],
+                crate::codec::format_contract_address,
+            )
             .remove(0);
 
         assert_eq!(item.decode_status, EventDecodeStatus::Decoded);
@@ -1303,9 +1354,7 @@ mod tests {
         let ContractTypeDef::TypeDefStruct { struct_def } = &mut spec.type_defs.0[1] else {
             unreachable!()
         };
-        struct_def.fields.0[0].ty = ContractType::Named {
-            named: spec_id("Type0"),
-        };
+        struct_def.fields.0[0].ty = named(spec_id("Type0"));
 
         assert!(matches!(
             validate_spec(&spec).unwrap_err(),

@@ -111,7 +111,7 @@ async fn read_after_each_commit(node: &NodeSupervisorHandle, sender: &LocalSigne
             target_calldata: &calldata,
             target_gas_limit: GAS,
             gas_limit: GAS,
-            block_expiry_height: *tip.block_height + 100,
+            block_expiry_height: tip.block_height.as_blocks() + 100,
             nonce,
         })?;
         let hash = TxHash(Base58(transaction_hash(&tx)?));
@@ -126,7 +126,7 @@ async fn read_after_each_commit(node: &NodeSupervisorHandle, sender: &LocalSigne
         // Instant mode produces the block; no block is requested here.
         let receipt = poll_receipt(
             &native,
-            Base58(network.clone().into_inner()),
+            Base58(network.into_inner()),
             hash,
             None,
             ReceiptPollConfig {
@@ -145,14 +145,15 @@ async fn read_after_each_commit(node: &NodeSupervisorHandle, sender: &LocalSigne
                     caller: Some(Base58(account.address())),
                     assumed_auth: None,
                     gas_limit: Some(GAS),
-                    min_state_block_height: Some(receipt.block_height.clone()),
+                    min_state_block_height: Some(receipt.block_height),
                 })
                 .await?,
         )?;
         if view.state_block_height < receipt.block_height {
             return Err(format!(
                 "view at {} is below receipt height {}",
-                *view.state_block_height, *receipt.block_height
+                view.state_block_height.as_blocks(),
+                receipt.block_height.as_blocks()
             )
             .into());
         }
@@ -168,7 +169,7 @@ async fn read_after_each_commit(node: &NodeSupervisorHandle, sender: &LocalSigne
             caller: Some(Base58(account.address())),
             assumed_auth: None,
             gas_limit: Some(GAS),
-            min_state_block_height: Some((*tip.block_height + 1000).into()),
+            min_state_block_height: Some(tip.block_height + 1000),
         })
         .await;
     let fast = started.elapsed() < Duration::from_secs(1);

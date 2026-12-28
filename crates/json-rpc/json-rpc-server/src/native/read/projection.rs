@@ -6,9 +6,9 @@ use thruput_json_rpc_types::{network_config as legacy, responses as out};
 pub(super) fn tip(
     value: &thruput_json_rpc_types::block::ChainTip,
 ) -> Result<out::ChainTip, RpcServerError> {
-    super::service::snapshot(&value.height)?;
+    super::service::snapshot(value.height)?;
     Ok(out::ChainTip {
-        block_height: value.height.clone(),
+        block_height: value.height,
         block_hash: value.block_hash,
     })
 }
@@ -110,7 +110,7 @@ mod tests {
     fn reading() -> TipReading {
         TipReading::new(
             ChainTip {
-                height: 7.into(),
+                height: thruput_xdr::types::BlockHeight::from_blocks(7),
                 block_hash: thruput_json_rpc_types::base58::Base58(
                     thruput_xdr::types::SHA256Hash::from([8; 32]),
                 ),
@@ -157,7 +157,7 @@ mod tests {
             ));
         }
         let mut execution = execution();
-        execution.observed_tip.height = 8.into();
+        execution.observed_tip.height = thruput_xdr::types::BlockHeight::from_blocks(8);
         assert!(config(reading().with_execution(execution)).is_err());
     }
     #[test]

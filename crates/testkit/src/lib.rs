@@ -96,6 +96,8 @@
 //! - [`Network::produce_blocks`] produces several, optionally an interval apart.
 //! - [`Network::set_next_block_timepoint`] pins the next block's timepoint.
 //! - [`Network::increase_time`] moves the clock forward without a block.
+//! - [`Network::set_block_time_step`] gives unpinned blocks a fixed step from
+//!   their parent instead of the wall clock; a zero step freezes the clock.
 //! - [`Network::set_block_driver`] switches between instant, interval and
 //!   manual block production.
 //!
@@ -112,7 +114,7 @@
 //! // Thirty days pass; an empty block makes the new time visible to views.
 //! ctx.network().increase_time(Duration::from_hours(30 * 24)).await?;
 //! let block = ctx.network().produce_block().await?;
-//! println!("block {} at {}", block.height, *block.timepoint);
+//! println!("block {} at {} ns since the Unix epoch", block.height, block.timepoint.as_unix_nanos());
 //! # Ok(())
 //! # }
 //! ```

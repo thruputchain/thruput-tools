@@ -413,7 +413,7 @@ fn build_rv32_project_compiles_and_lowers_elf_without_global_setup() {
     );
     let spec_json: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&processed_spec_json).unwrap()).unwrap();
-    assert_eq!(spec_json["format"], "thruput_contract_spec_v1");
+    assert_eq!(spec_json["format"], "thruput_contract_spec_v2");
     assert_eq!(spec_json["interfaces"][0]["name"], "Counter");
     assert_eq!(spec_json["interfaces"][0]["methods"][0]["name"], "get");
     let spec_xdr = fs::read(&processed_spec_xdr).unwrap();

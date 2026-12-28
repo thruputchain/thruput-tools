@@ -504,7 +504,7 @@ pub fn build_rv32_project(
     let elf_bytes = fs::read(&elf)?;
     let mut lowered = thruput_rv32_lower::lower_with(
         &elf_bytes,
-        &thruput_rv32_lower::LowerOptions {
+        thruput_rv32_lower::LowerOptions {
             memory_bytes: layout.memory_bytes(),
         },
     )?;
@@ -579,7 +579,14 @@ pub fn build_rv32_project(
         if let Some(ref finalized) = finalized {
             print.phase("Generating TypeScript bindings...");
             let ts_path = rv32.with_extension("ts");
-            let ts = crate::codegen::generate_ts_bindings(&finalized.spec, source_name)?;
+            let ts = crate::codegen::generate_ts_bindings_with_warnings(
+                &finalized.spec,
+                source_name,
+                &mut warnings,
+            )?;
+            for warning in &warnings {
+                print.warn(&warning.message);
+            }
             fs::write(&ts_path, ts.as_bytes())?;
             print.status(format_args!("Wrote {}", ts_path.display()));
             Some(ts_path)
@@ -1606,6 +1613,7 @@ mod tests {
         spec.type_defs.0.push(ContractTypeDef::TypeDefStruct {
             struct_def: ContractStructDef {
                 name,
+                type_params: vec![].try_into().unwrap(),
                 fields: vec![].try_into().unwrap(),
             },
         });

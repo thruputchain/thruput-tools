@@ -81,6 +81,22 @@ pub enum CliError {
     #[error("--fund and --init require a native wallet")]
     #[hint("existing legacy wallets retain their own deployment funding behavior")]
     NativeDeploymentOptionsForLegacy,
+    #[error("invalid vanity pattern: {message}")]
+    #[details]
+    InvalidVanityPattern { message: String },
+    #[error("vanity search cancelled")]
+    VanitySearchCancelled,
+    #[error("vanity search exhausted after {attempts} attempts")]
+    #[details]
+    VanitySearchExhausted { attempts: u64 },
+    #[error("invalid vanity match file {path}: {message}")]
+    #[details]
+    InvalidVanityMatch { path: String, message: String },
+    #[error("vanity match does not match the {field}")]
+    #[details]
+    VanityMatchMismatch { field: &'static str },
+    #[error("--vanity requires a native deployment wallet")]
+    VanityRequiresNativeWallet,
     #[error("invalid deployment initializer: {message}")]
     #[details]
     InvalidDeploymentInitializer { message: String },
@@ -217,12 +233,15 @@ pub enum CliError {
     #[hint("use a non-empty profile name without control characters")]
     ProfileNameInvalid(&'static str),
     #[error("unsupported config field `{0}`")]
-    #[hint("supported fields: network, rpc-url, network-hash, default-key")]
+    #[hint(
+        "supported fields: network, rpc-url, network-hash, default-key, default-wallet, address-format"
+    )]
     ConfigFieldUnsupported(String),
     #[error("invalid value for config field `{field}`: {message}")]
     #[hint(
         "use local, futurenet, devnet (compatibility alias), or mainnet for network; absolute HTTP(S) URLs; \
-         base58 encoding of exactly 32 bytes for network-hash; and a non-empty default key"
+         base58 encoding of exactly 32 bytes for network-hash; a non-empty default key; \
+         and base58 or strkey for address-format"
     )]
     #[details]
     ConfigValueInvalid { field: String, message: String },
@@ -624,18 +643,6 @@ pub enum CliError {
         key_name: String,
         /// Specific metadata lookup or validation failure.
         message: String,
-    },
-    #[error(
-        "multiple wallets are saved for key `{key_name}` in profile `{profile}`: {wallet_names:?}"
-    )]
-    #[hint(
-        "set `default_wallet` in the selected profile or pass the command's explicit wallet option"
-    )]
-    #[details]
-    SavedWalletAmbiguous {
-        key_name: String,
-        profile: String,
-        wallet_names: Vec<String>,
     },
     #[error("wallet `{wallet_name}` is not saved in profile `{profile}`")]
     #[hint("run `thruput wallet ls` and select a saved wallet name")]

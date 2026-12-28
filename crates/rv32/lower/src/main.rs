@@ -108,7 +108,7 @@ fn run(cli: &Cli) -> Result<(), LowerError> {
             .memory_bytes
             .unwrap_or(LowerOptions::default().memory_bytes),
     };
-    let lowered = lower_with(&elf_bytes, &options)?;
+    let lowered = lower_with(&elf_bytes, options)?;
     // Open every destination without truncating before checking identities.
     // This also catches initially absent paths and symlink/hard-link aliases.
     let mut output = open_output(out)?;

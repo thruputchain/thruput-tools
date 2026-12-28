@@ -335,7 +335,9 @@ impl LocalAirdropRpc {
             let tip = self.backend.chain_tip(context).await?;
             let signed = self.builder.build(
                 attempt.request.recipient,
-                (*tip.height).saturating_add(DEFAULT_BLOCK_EXPIRY_OFFSET),
+                tip.height
+                    .as_blocks()
+                    .saturating_add(DEFAULT_BLOCK_EXPIRY_OFFSET),
                 attempt
                     .request
                     .amount()
@@ -358,7 +360,7 @@ impl LocalAirdropRpc {
         let receipt = self.backend.receipt(context, hash).await?;
         if receipt.as_ref().is_some_and(|receipt| {
             receipt.tx_hash != hash
-                || *receipt.height < 0
+                || receipt.height.as_blocks() < 0
                 || !receipt.has_consistent_execution_output()
         }) {
             return Err(RpcServerError::invalid_data(
@@ -500,7 +502,7 @@ impl LocalAirdropRpc {
                 )
             })?;
         let tip = self.backend.chain_tip(context).await?;
-        if *tx.block_expiry_height <= *tip.height {
+        if tx.block_expiry_height.as_blocks() <= tip.height.as_blocks() {
             return Err(RpcServerError::BackendUnavailable("retained funding expired with no authoritative outcome; reconcile its hash instead of creating another transfer".into()));
         }
         Ok(())
@@ -571,7 +573,7 @@ impl LocalAirdropRpc {
                 Err(error) => Some(classify_backend_error(error)),
             }
         };
-        if let Some(error) = submit_error.take_if(|error| is_deterministic_failure(error)) {
+        if let Some(error) = submit_error.take_if(|error| error.is_tx_rejection()) {
             attempt.set_terminal(true)?;
             return Err(error);
         }
@@ -817,7 +819,7 @@ pub(crate) fn validate_retained_funding(
     }
     .build(
         request.recipient,
-        *retained_tx.tx.uniquifier.block_expiry_height,
+        retained_tx.tx.uniquifier.block_expiry_height.as_blocks(),
         request.amount()?,
     )
     .map_err(|_| "could not validate retained funding intent")?;
@@ -1035,10 +1037,6 @@ fn classify_backend_error(error: RpcServerError) -> RpcServerError {
         )),
         other => other,
     }
-}
-
-fn is_deterministic_failure(error: &RpcServerError) -> bool {
-    matches!(error, RpcServerError::TxRejected(_))
 }
 
 fn dropped_funding_error(error: &SchedulerTransactionError) -> RpcServerError {

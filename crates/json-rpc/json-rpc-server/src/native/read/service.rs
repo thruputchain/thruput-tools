@@ -171,17 +171,18 @@ impl<C, R: super::NativeBlockPlane, V> NativeReadService<C, R, V> {
     ) -> RpcResult<out::BlockResult> {
         let context = self.context();
         self.within(context, async {
-            if *request.block_height < 0 {
+            if request.block_height.as_blocks() < 0 {
                 return Err(RpcServerError::InvalidParam(
                     "blockHeight must be nonnegative".into(),
                 ));
             }
             let result = self
                 .state
-                .native_block(context, request.block_height.clone())
+                .native_block(context, request.block_height)
                 .await?;
             if let Some(block) = &result {
-                if *block.block_height <= 0 || block.block_height != request.block_height {
+                if block.block_height.as_blocks() <= 0 || block.block_height != request.block_height
+                {
                     return Err(invalid("block metadata has an unexpected height"));
                 }
                 if block.network_hash != self.network_hash {
@@ -209,7 +210,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                     .state
                     .native_contract_deployment(context, request.address)
                     .await?;
-                snapshot(&deployed.state_block_height)?;
+                snapshot(deployed.state_block_height)?;
                 if deployed.address != request.address {
                     return Err(invalid("deployment read returned another address"));
                 }
@@ -217,7 +218,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                     Some(out::EffectiveContract::ExplicitDeployment { contract })
                 } else if request.context == input::InvocationContext::Root {
                     let tip = self.chain.chain_tip(context).await?;
-                    snapshot(&tip.tip.height)?;
+                    snapshot(tip.tip.height)?;
                     if tip.tip.height != deployed.state_block_height {
                         continue;
                     }
@@ -255,7 +256,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                 .state
                 .native_contract_deployment(context, request.address)
                 .await?;
-            snapshot(&result.state_block_height)?;
+            snapshot(result.state_block_height)?;
             if result.address != request.address {
                 return Err(invalid("deployment read returned another address"));
             }
@@ -312,7 +313,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                 .state
                 .native_storage(context, request.address, StateKey::ContractData(key))
                 .await?;
-            snapshot(&result.state_block_height)?;
+            snapshot(result.state_block_height)?;
             Ok(result)
         })
         .await
@@ -326,7 +327,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                 .state
                 .native_storage(context, request.address, StateKey::FreeNativeTokenBalance)
                 .await?;
-            snapshot(&result.state_block_height)?;
+            snapshot(result.state_block_height)?;
             let raw_balance = match result.item {
                 None => 0,
                 Some(out::StorageItem::NonnegativeInt { value }) if value >= 0 => value,
@@ -352,7 +353,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                 .state
                 .native_registered_auth(context, request.address)
                 .await?;
-            snapshot(&result.state_block_height)?;
+            snapshot(result.state_block_height)?;
             if result.address != request.address {
                 return Err(invalid("authorization response has a different address"));
             }
@@ -396,9 +397,9 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
             };
             let (error, requested) = match outcome {
                 Err(RpcServerError::ViewHeightUnavailable(value))
-                    if *value.observed >= 0 && value.observed < value.requested =>
+                    if value.observed.as_blocks() >= 0 && value.observed < value.requested =>
                 {
-                    let requested = *value.requested;
+                    let requested = value.requested.as_blocks();
                     (RpcServerError::ViewHeightUnavailable(value), requested)
                 }
                 // A retry that reached the deadline keeps the observed height.
@@ -437,7 +438,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
             return false;
         }
         match self.chain.chain_tip(context).await {
-            Ok(reading) => *reading.tip.height >= height,
+            Ok(reading) => reading.tip.height.as_blocks() >= height,
             Err(error) => {
                 tracing::debug!(%error, "tip unreadable; floored view is not retried");
                 false
@@ -461,15 +462,14 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                 request.gas_limit,
                 &self.config,
             )?;
-            let min = request.min_state_block_height.clone();
+            let min = request.min_state_block_height;
             self.await_view_height(context, || async {
                 let result = self
                     .simulation
                     .simulate(context, request.clone(), gas)
                     .await?;
-                snapshot(&result.state_block_height)?;
-                if let Some(requested) = min.clone().filter(|min| result.state_block_height < *min)
-                {
+                snapshot(result.state_block_height)?;
+                if let Some(requested) = min.filter(|min| result.state_block_height < *min) {
                     return Err(RpcServerError::ViewHeightUnavailable(
                         thruput_json_rpc_types::view::ViewHeightUnavailable {
                             requested,
@@ -522,7 +522,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                         )
                     })?;
             }
-            let min = request.min_state_block_height.clone();
+            let min = request.min_state_block_height;
             let result = self
                 .await_view_height(context, || {
                     self.simulation.simulate_batch(
@@ -533,7 +533,7 @@ impl<C: ChainPlane, R: NativeStatePlane, V: NativeSimulationPlane> NativeReadSer
                     )
                 })
                 .await?;
-            snapshot(&result.state_block_height)?;
+            snapshot(result.state_block_height)?;
             if result.results.len() != count {
                 return Err(RpcServerError::invalid_data(
                     super::BackendDataInvalidReason::InvalidCardinality,
@@ -561,20 +561,20 @@ const VIEW_HEIGHT_RETRY_MAX: Duration = Duration::from_millis(100);
 /// catching up, and the client gets `StateHeightUnavailable` to retry.
 const VIEW_HEIGHT_MAX_WAIT: Duration = Duration::from_secs(2);
 
-pub(super) fn snapshot(height: &BlockHeight) -> Result<(), RpcServerError> {
-    if **height == -1 {
+pub(super) fn snapshot(height: BlockHeight) -> Result<(), RpcServerError> {
+    if height.as_blocks() == -1 {
         return Err(RpcServerError::BackendUnavailable(
             "no committed snapshot".into(),
         ));
     }
-    if **height < 0 {
+    if height.as_blocks() < 0 {
         Err(invalid("negative committed snapshot height"))
     } else {
         Ok(())
     }
 }
 fn floor(height: Option<&BlockHeight>) -> Result<(), RpcServerError> {
-    if height.is_some_and(|height| **height < 0) {
+    if height.is_some_and(|height| height.as_blocks() < 0) {
         Err(RpcServerError::InvalidParam(
             "minStateBlockHeight must be nonnegative".into(),
         ))

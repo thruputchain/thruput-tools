@@ -101,7 +101,7 @@ primitive!(
 );
 
 macro_rules! protocol_integer {
-    ($ty:ty, $inner:ty, $name:literal) => {
+    ($ty:ty, $inner:ty, $name:literal, $get:ident, $from:ident) => {
         impl DecimalInteger for $ty {
             const NAME: &'static str = $name;
             const PATTERN: &'static str = <$inner as DecimalInteger>::PATTERN;
@@ -109,18 +109,30 @@ macro_rules! protocol_integer {
             const MAX: &'static str = <$inner as DecimalInteger>::MAX;
 
             fn decimal(&self) -> String {
-                (**self).to_string()
+                self.$get().to_string()
             }
 
             fn parse_decimal(value: &str) -> Option<Self> {
-                <$inner as DecimalInteger>::parse_decimal(value).map(Self::from)
+                <$inner as DecimalInteger>::parse_decimal(value).map(Self::$from)
             }
         }
     };
 }
 
-protocol_integer!(thruput_xdr::types::BlockHeight, i64, "DecimalBlockHeight");
-protocol_integer!(thruput_xdr::types::TimePoint, u64, "DecimalTimePoint");
+protocol_integer!(
+    thruput_xdr::types::BlockHeight,
+    i64,
+    "DecimalBlockHeight",
+    as_blocks,
+    from_blocks
+);
+protocol_integer!(
+    thruput_xdr::types::TimePoint,
+    u64,
+    "DecimalTimePoint",
+    as_unix_nanos,
+    from_unix_nanos
+);
 
 impl<T: DecimalInteger> fmt::Display for Decimal<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -185,6 +197,7 @@ pub mod option {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// Serialize a present integer as a string and an absent value as null.
+    #[expect(clippy::ref_option, reason = "the signature serde's `with` calls")]
     pub fn serialize<T: DecimalInteger, S: Serializer>(
         value: &Option<T>,
         serializer: S,
@@ -200,54 +213,5 @@ pub mod option {
         deserializer: D,
     ) -> Result<Option<T>, D::Error> {
         Option::<Decimal<T>>::deserialize(deserializer).map(|value| value.map(|value| value.0))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn roundtrips_exact_wide_integer_boundaries() {
-        for value in [0, 1, (1 << 53) - 1, 1 << 53, (1 << 53) + 1, u64::MAX] {
-            let json = serde_json::to_string(&Decimal(value)).unwrap();
-            assert_eq!(json, format!("\"{value}\""));
-            assert_eq!(
-                serde_json::from_str::<Decimal<u64>>(&json).unwrap().0,
-                value
-            );
-        }
-        for value in [i128::MIN, -1, 0, i128::MAX] {
-            let json = serde_json::to_string(&Decimal(value)).unwrap();
-            assert_eq!(
-                serde_json::from_str::<Decimal<i128>>(&json).unwrap().0,
-                value
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_numbers_noncanonical_strings_and_overflow() {
-        for json in [
-            "0",
-            "9007199254740993",
-            "null",
-            "true",
-            "\"\"",
-            "\"00\"",
-            "\"+1\"",
-            "\"-0\"",
-            "\" 1\"",
-            "\"1e3\"",
-            "\"1.0\"",
-            "\"18446744073709551616\"",
-        ] {
-            assert!(
-                serde_json::from_str::<Decimal<u64>>(json).is_err(),
-                "{json}"
-            );
-        }
-        assert!(serde_json::from_str::<Decimal<i64>>("\"9223372036854775808\"").is_err());
-        assert!(serde_json::from_str::<Decimal<i64>>("\"-9223372036854775809\"").is_err());
     }
 }

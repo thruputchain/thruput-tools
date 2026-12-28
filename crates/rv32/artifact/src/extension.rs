@@ -24,7 +24,7 @@
 //!
 //! /// The body of a `kRv32ExtensionContractSpec` extension.
 //! struct Rv32ContractSpecExtension {
-//!   unsigned int schema_version;  // 1: spec = XDR(ContractSpec)
+//!   unsigned int schema_version;  // 2: spec = XDR(ContractSpec)
 //!   opaque spec<>;
 //! };
 //! ```

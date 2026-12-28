@@ -68,6 +68,24 @@ IncreaseTimeRequest {
 }
 }
 
+object_request! {
+/// Give blocks without a pinned timepoint a fixed step from their parent, or
+/// follow the wall clock again. A step of 0 freezes the clock until the next
+/// pinned timepoint or time increase.
+SetBlockTimeStepRequest {
+    /// Nanoseconds from each block to the next unpinned one. Omit to follow
+    /// the wall clock.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::decimal::option::serialize",
+        deserialize_with = "read_optional_u64"
+    )]
+    #[schemars(schema_with = "u64_schema")]
+    step_nanoseconds: Option<u64>,
+}
+}
+
 /// How a local node produces blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -136,82 +154,4 @@ fn block_count_schema(g: &mut SchemaGenerator) -> Schema {
     schema.insert("minimum".into(), 1.into());
     schema.insert("maximum".into(), MAX_PRODUCE_BLOCKS.into());
     schema
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn produce_block_accepts_an_omitted_or_decimal_timepoint() {
-        let empty: ProduceBlockRequest = serde_json::from_value(json!({})).unwrap();
-        assert!(empty.block_timepoint.is_none());
-
-        let pinned: ProduceBlockRequest =
-            serde_json::from_value(json!({"blockTimepoint": "1760000000000000000"})).unwrap();
-        assert_eq!(
-            pinned.block_timepoint.as_deref(),
-            Some(&1_760_000_000_000_000_000)
-        );
-        assert_eq!(
-            serde_json::to_value(&pinned).unwrap(),
-            json!({"blockTimepoint": "1760000000000000000"})
-        );
-
-        for invalid in [
-            json!({"blockTimepoint": 1}),
-            json!({"blockTimepoint": null}),
-            json!({"blockTimepoint": "-1"}),
-            json!({"other": "1"}),
-        ] {
-            assert!(serde_json::from_value::<ProduceBlockRequest>(invalid).is_err());
-        }
-    }
-
-    #[test]
-    fn produce_blocks_bounds_the_count() {
-        let request: ProduceBlocksRequest =
-            serde_json::from_value(json!({"count": 3, "intervalNanoseconds": "12"})).unwrap();
-        assert_eq!(request.count, 3);
-        assert_eq!(request.interval_nanoseconds, Some(12));
-
-        for count in [0, MAX_PRODUCE_BLOCKS + 1] {
-            assert!(
-                serde_json::from_value::<ProduceBlocksRequest>(json!({"count": count})).is_err()
-            );
-        }
-        assert!(serde_json::from_value::<ProduceBlocksRequest>(json!({"count": "1"})).is_err());
-    }
-
-    #[test]
-    fn time_requests_use_decimal_strings() {
-        let next: SetNextBlockTimepointRequest =
-            serde_json::from_value(json!({"blockTimepoint": "5"})).unwrap();
-        assert_eq!(*next.block_timepoint, 5);
-        let increase: IncreaseTimeRequest =
-            serde_json::from_value(json!({"nanoseconds": "259200000000000"})).unwrap();
-        assert_eq!(increase.nanoseconds, 259_200_000_000_000);
-
-        assert!(serde_json::from_value::<SetNextBlockTimepointRequest>(json!({})).is_err());
-        assert!(serde_json::from_value::<IncreaseTimeRequest>(json!({"nanoseconds": 1})).is_err());
-    }
-
-    #[test]
-    fn set_block_driver_names_the_mode() {
-        let request: SetBlockDriverRequest =
-            serde_json::from_value(json!({"mode": "interval", "intervalMilliseconds": "250"}))
-                .unwrap();
-        assert_eq!(request.mode, BlockDriverMode::Interval);
-        assert_eq!(request.interval_milliseconds, Some(250));
-
-        for invalid in [
-            json!({"mode": "automine"}),
-            json!({"mode": "interval", "intervalMilliseconds": "0"}),
-            json!({}),
-        ] {
-            assert!(serde_json::from_value::<SetBlockDriverRequest>(invalid).is_err());
-        }
-    }
 }

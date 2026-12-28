@@ -28,6 +28,16 @@ impl From<RpcServerError> for NativeReadError {
     }
 }
 
+/// Both halves of one indexed transaction read, before service checks.
+///
+/// Each half carries the projection and error that the single-method read
+/// (`native_receipt` or `native_input`) would produce from the same record.
+#[derive(Debug)]
+pub struct NativeTransactionRead {
+    pub receipt: Result<Option<responses::TransactionReceipt>, NativeReadError>,
+    pub input: Result<responses::TransactionInputResult, NativeReadError>,
+}
+
 /// Submit exactly once while carrying attempt evidence through queueing and dispatch.
 #[async_trait]
 pub trait NativeSubmitPlane: Send + Sync + 'static {
@@ -57,6 +67,13 @@ pub trait NativeTransactionReadPlane: Send + Sync + 'static {
         context: RpcRequestContext,
         hash: TxHash,
     ) -> Result<responses::TransactionStatus, NativeReadError>;
+    /// Read both halves with exactly one backend transaction lookup. An outer
+    /// error means that lookup failed; per-half errors mean projection failed.
+    async fn native_transaction(
+        &self,
+        context: RpcRequestContext,
+        hash: TxHash,
+    ) -> Result<NativeTransactionRead, NativeReadError>;
 }
 
 /// Keep one read deadline without stripping validated observation on backend errors.

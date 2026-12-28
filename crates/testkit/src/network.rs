@@ -4,6 +4,7 @@
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use thruput_node_supervisor::{BlockDriverConfig, BlockDriverMode, LogLevel};
@@ -16,7 +17,8 @@ use thruput_json_rpc_client::{HttpClient, HttpClientBuilder};
 use thruput_json_rpc_types::runtime_manifest::RuntimeManifest;
 use thruput_json_rpc_types::transaction::TxHash;
 use thruput_json_rpc_types::{
-    NetworkHash,
+    BlockHeight, NetworkHash,
+    error::native::codes,
     requests::{self, EmptyRequest, EventQuery, TransactionQuery},
     responses::{
         BlockDriverStatus, ChainTip, DecodedResponse, EventPage, SimulationResult, StorageResult,
@@ -31,6 +33,10 @@ use crate::error::{Result, TestkitError};
 
 const RECEIPT_POLL_INTERVAL: Duration = Duration::from_millis(250);
 const RECEIPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Retry budget for a read below the floor: `stateHeightUnavailable` from a
+/// pre-14.6.1 server, or a `getStorage` answer from an older state.
+const READ_FLOOR_WAIT: Duration = Duration::from_secs(2);
+const READ_FLOOR_RETRY_INTERVAL: Duration = Duration::from_millis(25);
 const PENDING_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const PENDING_POLL_ATTEMPTS: usize = 400; // ~10 seconds at the interval above.
 
@@ -182,6 +188,11 @@ struct NetworkInner {
     local_faucet: Option<ContractAddress>,
     local_funding:
         tokio::sync::Mutex<std::collections::HashMap<ContractAddress, LocalFundingAttempt>>,
+    /// Highest committed block height this handle has seen in a receipt or a
+    /// produced block; 0 before any. Contract and storage reads use it as
+    /// their freshness floor, so a read after a block or receipt never runs on
+    /// an older state.
+    observed_height: AtomicI64,
 }
 
 impl fmt::Debug for Network {
@@ -197,6 +208,9 @@ impl Network {
     /// Connect to a live target, require it to serve the manifest's network, and
     /// retain its explicit bootstrap faucet adapter.
     pub(crate) async fn connect(rpc_url: &str, manifest: &RuntimeManifest) -> Result<Self> {
+        // A test process has no `main` of ours to do this, and connects many times.
+        static TLS_PROVIDER: std::sync::Once = std::sync::Once::new();
+        TLS_PROVIDER.call_once(thruput_json_rpc_client::install_crypto_provider);
         let transport = HttpClientBuilder::default()
             .build(rpc_url)
             .map_err(|e| TestkitError::rpc("connect", e))?;
@@ -229,6 +243,7 @@ impl Network {
                 faucet: tokio::sync::Mutex::new(crate::manifest::derive_faucet(manifest)?),
                 local_faucet: local_faucet(manifest)?,
                 local_funding: tokio::sync::Mutex::new(std::collections::HashMap::new()),
+                observed_height: AtomicI64::new(0),
             }),
         })
     }
@@ -243,6 +258,7 @@ impl Network {
                 faucet: tokio::sync::Mutex::new(None),
                 local_faucet: None,
                 local_funding: tokio::sync::Mutex::new(std::collections::HashMap::new()),
+                observed_height: AtomicI64::new(0),
             }),
         }
     }
@@ -299,6 +315,9 @@ impl Network {
                 receipt: Box::new(observed.clone()),
             });
         }
+        if let Some(receipt) = &receipt {
+            self.observe_height(receipt.block_height.as_blocks());
+        }
         if receipt
             .as_ref()
             .is_some_and(|r| r.transaction_hash == tx_hash)
@@ -339,6 +358,7 @@ impl Network {
         .map_err(|source| TestkitError::ReceiptWait {
             source: Box::new(source),
         })?;
+        self.observe_height(receipt.block_height.as_blocks());
         self.inner.local_funding.lock().await.retain(|_, attempt| {
             !attempt
                 .admitted
@@ -432,11 +452,15 @@ impl Network {
             self.require_client(METHOD)?.produce_blocks(request).await,
             METHOD,
         )?;
-        Ok(produced
+        let blocks: Vec<ProducedBlock> = produced
             .blocks
             .into_iter()
             .map(ProducedBlock::from)
-            .collect())
+            .collect();
+        if let Some(last) = blocks.last() {
+            self.observe_height(last.height);
+        }
+        Ok(blocks)
     }
 
     /// Give the next block exactly `timepoint`. Later blocks continue from it.
@@ -464,6 +488,28 @@ impl Network {
         };
         known(
             self.require_client(METHOD)?.increase_time(request).await,
+            METHOD,
+        )
+        .map(|clock| clock.next_block_timepoint)
+    }
+
+    /// Give blocks without a pinned timepoint their parent's timepoint plus
+    /// `step`, instead of the wall clock; `None` follows the wall clock again.
+    /// [`Duration::ZERO`] freezes the clock, so every block until the next
+    /// pin or time increase carries the same timepoint. Returns the timepoint
+    /// the next block would receive now.
+    ///
+    /// To start a harness-owned node with a step, set
+    /// [`BlockDriverConfig::with_time_step`] on [`LocalNetworkConfig::block_driver`].
+    pub async fn set_block_time_step(&self, step: Option<Duration>) -> Result<TimePoint> {
+        const METHOD: &str = "dev_setBlockTimeStep";
+        let request = requests::SetBlockTimeStepRequest {
+            step_nanoseconds: step.map(|step| nanos(METHOD, step)).transpose()?,
+        };
+        known(
+            self.require_client(METHOD)?
+                .set_block_time_step(request)
+                .await,
             METHOD,
         )
         .map(|clock| clock.next_block_timepoint)
@@ -497,36 +543,80 @@ impl Network {
 
     async fn produce(&self, block_timepoint: Option<TimePoint>) -> Result<ProducedBlock> {
         const METHOD: &str = "dev_produceBlock";
-        known(
+        let block = known(
             self.require_client(METHOD)?
                 .produce_block(requests::ProduceBlockRequest { block_timepoint })
                 .await,
             METHOD,
         )
-        .map(ProducedBlock::from)
+        .map(ProducedBlock::from)?;
+        self.observe_height(block.height);
+        Ok(block)
+    }
+
+    /// Record a committed block height seen in a receipt or a produced block.
+    fn observe_height(&self, height: i64) {
+        self.inner
+            .observed_height
+            .fetch_max(height, Ordering::AcqRel);
+    }
+
+    /// The freshness floor for contract and storage reads: the highest
+    /// committed height this handle has seen, if any.
+    fn read_floor(&self) -> Option<BlockHeight> {
+        let height = self.inner.observed_height.load(Ordering::Acquire);
+        (height > 0).then_some(BlockHeight::from_blocks(height))
     }
 
     /// Read one latest-committed storage item at `address`/`key`.
+    ///
+    /// Reads a state at least as new as the highest block this handle has
+    /// seen. `getStorage` takes no floor, so an answer from an older state is
+    /// read again briefly, and fails if the state does not catch up.
     pub async fn get_storage_at(
         &self,
         address: ContractAddress,
         key: &[u8],
     ) -> Result<StorageResult> {
-        known(
-            self.require_client("getStorage")?
-                .get_storage(requests::StorageQuery {
-                    address: Base58(address),
-                    key: HexBytes(key.to_vec()),
-                })
-                .await,
-            "getStorage",
+        const METHOD: &str = "getStorage";
+        let client = self.require_client(METHOD)?;
+        let floor = self.read_floor();
+        let request = requests::StorageQuery {
+            address: Base58(address),
+            key: HexBytes(key.to_vec()),
+        };
+        let result = read_until_floor(
+            || client.get_storage(request.clone()),
+            |result| {
+                floor
+                    .as_ref()
+                    .is_some_and(|floor| storage_below_floor(result, *floor))
+            },
         )
+        .await;
+        let storage = known(result, METHOD)?;
+        if let Some(floor) = floor
+            && storage.state_block_height < floor
+        {
+            return Err(TestkitError::rpc(
+                METHOD,
+                format!(
+                    "state at block {} is below block {} this handle has seen",
+                    storage.state_block_height.as_blocks(),
+                    floor.as_blocks()
+                ),
+            ));
+        }
+        Ok(storage)
     }
 
     /// Simulate a contract call through `simulateInvocation`.
     ///
     /// `caller` sets the simulated `msg.sender`; pass an agent's own address to
     /// read state keyed by that caller.
+    ///
+    /// Runs on a state at least as new as the highest block this handle has
+    /// seen; a server that is behind is retried briefly.
     pub async fn view_call(
         &self,
         contract: ContractAddress,
@@ -534,21 +624,25 @@ impl Network {
         calldata: &[u8],
         caller: Option<ContractAddress>,
     ) -> Result<SimulationResult> {
+        const METHOD: &str = "simulateInvocation";
+        let client = self.require_client(METHOD)?;
+        let min_state_block_height = self.read_floor();
         let request = requests::SimulateInvocationRequest {
             assumed_auth: None,
-            min_state_block_height: None,
+            min_state_block_height,
             address: Base58(contract),
             entrypoint: HexBytes(entrypoint.into_inner().to_vec()),
             calldata: HexBytes(calldata.to_vec()),
             caller: caller.map(Base58),
             gas_limit: None,
         };
-        known(
-            self.require_client("simulateInvocation")?
-                .simulate_invocation(request)
-                .await,
-            "simulateInvocation",
+        let has_floor = min_state_block_height.is_some();
+        let result = read_until_floor(
+            || client.simulate_invocation(request.clone()),
+            |result| has_floor && below_floor(result),
         )
+        .await;
+        known(result, METHOD)
     }
 
     /// Query events using native opaque pagination cursors.
@@ -701,7 +795,7 @@ pub struct ProducedBlock {
 impl From<thruput_json_rpc_types::responses::ProducedBlock> for ProducedBlock {
     fn from(block: thruput_json_rpc_types::responses::ProducedBlock) -> Self {
         Self {
-            height: *block.block_height,
+            height: block.block_height.as_blocks(),
             timepoint: block.block_timepoint,
         }
     }
@@ -733,6 +827,51 @@ fn invalid_argument(operation: &'static str, detail: &str) -> TestkitError {
         operation,
         detail: detail.to_owned(),
     }
+}
+
+/// Send a read, and send it again while `behind` holds, within
+/// [`READ_FLOOR_WAIT`]. The budget covers the first request too; retries get
+/// only what is left, and a retry cut short keeps the last answer.
+async fn read_until_floor<T, Fut>(mut send: impl FnMut() -> Fut, behind: impl Fn(&T) -> bool) -> T
+where
+    Fut: std::future::Future<Output = T>,
+{
+    let deadline = tokio::time::Instant::now() + READ_FLOOR_WAIT;
+    let mut result = send().await;
+    while behind(&result) {
+        if deadline.saturating_duration_since(tokio::time::Instant::now())
+            <= READ_FLOOR_RETRY_INTERVAL
+        {
+            break;
+        }
+        tokio::time::sleep(READ_FLOOR_RETRY_INTERVAL).await;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match tokio::time::timeout(remaining, send()).await {
+            Ok(next) => result = next,
+            Err(_) => break,
+        }
+    }
+    result
+}
+
+/// Whether a read failed because the server's state is below its floor.
+fn below_floor<T>(result: &std::result::Result<T, NativeClientError>) -> bool {
+    matches!(
+        result,
+        Err(NativeClientError::Application { source, .. })
+            if source.code() == codes::STATE_HEIGHT_UNAVAILABLE
+    )
+}
+
+/// Whether a storage read answered from a state below `floor`.
+fn storage_below_floor<E>(
+    result: &std::result::Result<DecodedResponse<StorageResult>, E>,
+    floor: BlockHeight,
+) -> bool {
+    matches!(
+        result,
+        Ok(DecodedResponse::Known(storage)) if storage.state_block_height < floor
+    )
 }
 
 fn known<T>(
@@ -844,7 +983,7 @@ mod tests {
 
     #[test]
     fn pending_status_classification_never_resubmits() {
-        use thruput_json_rpc_types::responses::{SchedulerError, SchedulerErrorSource};
+        use thruput_json_rpc_types::responses::SchedulerError;
         assert_eq!(
             classify_pending_status(&TransactionStatus::Pending {
                 recent_failure: None
@@ -857,20 +996,20 @@ mod tests {
         );
         for status in [
             TransactionStatus::Committed {
-                block_height: 2.into(),
+                block_height: thruput_xdr::types::BlockHeight::from_blocks(2),
             },
             TransactionStatus::Retry {
                 recent_failure: None,
-                error: SchedulerError {
-                    source: SchedulerErrorSource::Executor,
+                error: SchedulerError::Executor {
                     code: 7,
+                    name: None,
                 },
             },
             TransactionStatus::Dropped {
                 recent_failure: None,
-                error: SchedulerError {
-                    source: SchedulerErrorSource::Executor,
+                error: SchedulerError::Executor {
                     code: 7,
+                    name: None,
                 },
             },
         ] {

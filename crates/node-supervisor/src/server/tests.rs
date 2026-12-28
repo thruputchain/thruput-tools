@@ -20,7 +20,7 @@ use thruput_xdr::types::TimePoint;
 
 use crate::{
     BlockDriverConfig, BlockDriverMode, BlockProductionError, HogdDevConfig, LocalAirdropConfig,
-    MAX_BLOCKS_PER_REQUEST,
+    MAX_BLOCKS_PER_REQUEST, RpcCors,
     canned_x23::{
         CANNED_GAS_USED_A, CANNED_HEIGHT_A, CANNED_STORAGE_HEIGHT, CANNED_STORAGE_KEY,
         CANNED_STORAGE_VALUE, CANNED_TX_HASH_A, CANNED_TX_HASH_UNKNOWN,
@@ -217,13 +217,14 @@ async fn start_serves_json_rpc_with_scheduler_chain_backend() {
         .request::<out::VersionInfo, _>("getVersionInfo", NamedParams(serde_json::json!({})))
         .await
         .expect("bug: version should report the embedding client identity");
-    assert_eq!(version.wire_format, "14.6.1");
+    assert_eq!(version.wire_format, "14.12.0");
     let expected = [
         "dev_getPendingTransactionCount",
         "dev_increaseTime",
         "dev_produceBlock",
         "dev_produceBlocks",
         "dev_setBlockDriver",
+        "dev_setBlockTimeStep",
         "dev_setNextBlockTimepoint",
         "getBalance",
         "getChainConfig",
@@ -241,6 +242,8 @@ async fn start_serves_json_rpc_with_scheduler_chain_backend() {
     assert_eq!(version.supported_methods, expected);
     for absent in [
         "getTransactionReceipt",
+        "getTransactionInput",
+        "getTransaction",
         "getTransactionStatus",
         "getEvents",
         "getTransactionsByRootAddress",
@@ -276,12 +279,13 @@ async fn start_serves_json_rpc_with_scheduler_chain_backend() {
         .await
         .expect("bug: chainTip should dispatch to fake scheduler");
     assert_eq!(
-        *tip.block_height, 0,
+        tip.block_height.as_blocks(),
+        0,
         "chainTip should report the genesis block loaded during startup"
     );
     assert_eq!(
         serde_json::to_value(tip.block_hash).expect("bug: block hash should serialize"),
-        "G86DxMgpV6arteLsJ4J5UxdRLvFfH5yPAo2G8hNpFPcc"
+        "Ac1aCDMzWKRSLAtS2FMFjQNGWBLGSSJs9aw8BPToGq8A"
     );
     let chain_config = client
         .request::<out::ChainConfig, _>("getChainConfig", NamedParams(serde_json::json!({})))
@@ -389,6 +393,134 @@ async fn scheduler_gateway_rejection_surfaces_tx_rejected_without_coordinator_fa
     handle.stop().await.expect("bug: clean shutdown");
 }
 
+const BROWSER_ORIGIN: &str = "http://127.0.0.1:5190";
+const ALLOW_ORIGIN: &str = "access-control-allow-origin";
+
+/// A browser's CORS preflight for a JSON-RPC POST from `origin`.
+async fn preflight(handle: &NodeSupervisorHandle, origin: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .request(
+            reqwest::Method::OPTIONS,
+            format!("http://{}", handle.rpc_addr()),
+        )
+        .header("origin", origin)
+        .header("access-control-request-method", "POST")
+        .header("access-control-request-headers", "content-type")
+        .send()
+        .await
+        .expect("bug: the listener answers a preflight")
+}
+
+/// A JSON-RPC call sent the way a browser sends it from `origin`.
+async fn browser_call(handle: &NodeSupervisorHandle, origin: &str) -> reqwest::Response {
+    reqwest::Client::new()
+        .post(format!("http://{}", handle.rpc_addr()))
+        .header("origin", origin)
+        .header("content-type", "application/json")
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"getVersionInfo","params":{}}"#)
+        .send()
+        .await
+        .expect("bug: the listener answers a call")
+}
+
+fn allowed_origin(response: &reqwest::Response) -> Option<&str> {
+    response
+        .headers()
+        .get(ALLOW_ORIGIN)
+        .map(|value| value.to_str().expect("bug: header is ASCII"))
+}
+
+#[tokio::test]
+async fn allowing_any_origin_lets_browsers_call_the_node() {
+    let config = supervisor_config(fake_hogd("ready")).with_rpc_cors(RpcCors::AllowAny);
+    let (handle, _client) = start_fake_supervisor(config).await;
+
+    let response = preflight(&handle, BROWSER_ORIGIN).await;
+    assert!(response.status().is_success(), "{}", response.status());
+    assert_eq!(allowed_origin(&response), Some("*"));
+    let allowed_headers = response
+        .headers()
+        .get("access-control-allow-headers")
+        .expect("bug: the preflight allows request headers");
+    assert!(!allowed_headers.is_empty());
+
+    let response = browser_call(&handle, BROWSER_ORIGIN).await;
+    assert!(response.status().is_success(), "{}", response.status());
+    assert_eq!(allowed_origin(&response), Some("*"));
+
+    handle.stop().await.expect("bug: clean shutdown");
+}
+
+#[tokio::test]
+async fn only_listed_origins_can_call_the_node() {
+    let config = supervisor_config(fake_hogd("ready"))
+        .with_rpc_cors(RpcCors::Origins(vec![BROWSER_ORIGIN.to_owned()]));
+    let (handle, _client) = start_fake_supervisor(config).await;
+
+    let response = preflight(&handle, BROWSER_ORIGIN).await;
+    assert!(response.status().is_success(), "{}", response.status());
+    assert_eq!(allowed_origin(&response), Some(BROWSER_ORIGIN));
+    assert_eq!(
+        allowed_origin(&browser_call(&handle, BROWSER_ORIGIN).await),
+        Some(BROWSER_ORIGIN)
+    );
+
+    let other = "http://evil.example";
+    assert_eq!(allowed_origin(&preflight(&handle, other).await), None);
+    assert_eq!(allowed_origin(&browser_call(&handle, other).await), None);
+
+    handle.stop().await.expect("bug: clean shutdown");
+}
+
+#[tokio::test]
+async fn a_listed_origin_matches_however_it_was_spelled() {
+    // Browsers send `http://127.0.0.1`: lowercase, without the default port.
+    let config = supervisor_config(fake_hogd("ready"))
+        .with_rpc_cors(RpcCors::Origins(vec!["HTTP://127.0.0.1:80".to_owned()]));
+    let (handle, _client) = start_fake_supervisor(config).await;
+
+    let browser_origin = "http://127.0.0.1";
+    assert_eq!(
+        allowed_origin(&preflight(&handle, browser_origin).await),
+        Some(browser_origin)
+    );
+    assert_eq!(
+        allowed_origin(&browser_call(&handle, browser_origin).await),
+        Some(browser_origin)
+    );
+
+    handle.stop().await.expect("bug: clean shutdown");
+}
+
+#[tokio::test]
+async fn the_default_sends_no_cors_headers() {
+    // Embedders such as test harnesses must opt in to browser access.
+    let (handle, _client) = start_fake_supervisor(supervisor_config(fake_hogd("ready"))).await;
+
+    assert_eq!(
+        allowed_origin(&preflight(&handle, BROWSER_ORIGIN).await),
+        None
+    );
+    let response = browser_call(&handle, BROWSER_ORIGIN).await;
+    assert!(response.status().is_success(), "{}", response.status());
+    assert_eq!(allowed_origin(&response), None);
+
+    handle.stop().await.expect("bug: clean shutdown");
+}
+
+#[tokio::test]
+async fn an_invalid_cors_origin_fails_before_the_runtime_starts() {
+    let config = supervisor_config(fake_hogd("ready"))
+        .with_rpc_cors(RpcCors::Origins(vec!["127.0.0.1:5190".to_owned()]));
+    let error = NodeSupervisorHandle::start(config)
+        .await
+        .expect_err("bug: an origin without a scheme is invalid");
+    assert!(
+        matches!(error, NodeSupervisorError::InvalidRpcCorsOrigin { .. }),
+        "{error}"
+    );
+}
+
 #[tokio::test]
 async fn submit_wakes_hogd_dev_block_driver() {
     let (handle, client) = start_fake_supervisor(supervisor_config(fake_hogd("automine"))).await;
@@ -404,13 +536,13 @@ async fn submit_wakes_hogd_dev_block_driver() {
             .request::<out::ChainTip, _>("getChainTip", NamedParams(serde_json::json!({})))
             .await
             .expect("bug: chainTip should dispatch to fake scheduler");
-        if *tip.block_height == 1 {
+        if tip.block_height.as_blocks() == 1 {
             break;
         }
         assert!(
             Instant::now() < deadline,
             "block driver did not advance fake scheduler tip before timeout; tip={}",
-            *tip.block_height
+            tip.block_height.as_blocks()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -613,13 +745,13 @@ async fn block_driver_coalesces_rapid_submit_wakes() {
             .request::<out::ChainTip, _>("getChainTip", NamedParams(serde_json::json!({})))
             .await
             .expect("bug: chainTip should dispatch to fake scheduler");
-        if *tip.block_height >= 1 {
+        if tip.block_height.as_blocks() >= 1 {
             break;
         }
         assert!(
             Instant::now() < deadline,
             "block driver did not commit any block before timeout; tip={}",
-            *tip.block_height
+            tip.block_height.as_blocks()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -630,9 +762,9 @@ async fn block_driver_coalesces_rapid_submit_wakes() {
         .await
         .expect("bug: chainTip should dispatch to fake scheduler");
     assert!(
-        *final_tip.block_height <= 2,
+        final_tip.block_height.as_blocks() <= 2,
         "coalesced submit wakes should not commit one block per submit; tip={}",
-        *final_tip.block_height
+        final_tip.block_height.as_blocks()
     );
 
     handle.stop().await.expect("bug: clean shutdown");
@@ -657,7 +789,8 @@ async fn interval_block_driver_paces_submit_commit() {
         .await
         .expect("bug: chainTip should dispatch to fake scheduler");
     assert_eq!(
-        *early_tip.block_height, 0,
+        early_tip.block_height.as_blocks(),
+        0,
         "interval mode should not commit immediately from a submit wake"
     );
 
@@ -667,13 +800,13 @@ async fn interval_block_driver_paces_submit_commit() {
             .request::<out::ChainTip, _>("getChainTip", NamedParams(serde_json::json!({})))
             .await
             .expect("bug: chainTip should dispatch to fake scheduler");
-        if *tip.block_height == 1 {
+        if tip.block_height.as_blocks() == 1 {
             break;
         }
         assert!(
             Instant::now() < deadline,
             "interval block driver did not advance fake scheduler tip before timeout; tip={}",
-            *tip.block_height
+            tip.block_height.as_blocks()
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -711,7 +844,8 @@ async fn manual_block_driver_only_commits_on_explicit_request() {
         .await
         .expect("bug: chainTip should dispatch to fake scheduler");
     assert_eq!(
-        *before.block_height, 0,
+        before.block_height.as_blocks(),
+        0,
         "manual mode must not automine submits"
     );
 
@@ -724,7 +858,7 @@ async fn manual_block_driver_only_commits_on_explicit_request() {
         .request::<out::ChainTip, _>("getChainTip", NamedParams(serde_json::json!({})))
         .await
         .expect("bug: chainTip should dispatch to fake scheduler");
-    assert_eq!(*after.block_height, 1);
+    assert_eq!(after.block_height.as_blocks(), 1);
 
     let empty = producer
         .produce_block()
@@ -814,10 +948,10 @@ async fn a_block_at_a_pinned_time_is_followed_by_blocks_that_continue_from_it() 
     let target = wall_clock_nanos() + nanos(3 * DAY);
 
     let pinned = producer
-        .produce_block_at(TimePoint::new(target))
+        .produce_block_at(TimePoint::from_unix_nanos(target))
         .await
         .expect("bug: a future timepoint should be accepted");
-    assert_eq!(*pinned.timepoint, target);
+    assert_eq!(pinned.timepoint.as_unix_nanos(), target);
 
     tokio::time::sleep(Duration::from_millis(20)).await;
     let next = producer
@@ -825,11 +959,11 @@ async fn a_block_at_a_pinned_time_is_followed_by_blocks_that_continue_from_it() 
         .await
         .expect("bug: the next block should follow the clock");
     assert!(
-        *next.timepoint > target,
+        next.timepoint.as_unix_nanos() > target,
         "time must keep moving after a jump"
     );
     assert!(
-        *next.timepoint < target + nanos(DAY),
+        next.timepoint.as_unix_nanos() < target + nanos(DAY),
         "the next block must not jump again"
     );
 
@@ -843,12 +977,12 @@ async fn a_timepoint_before_the_tip_is_rejected_and_the_driver_keeps_working() {
     let producer = handle.block_producer();
     let target = wall_clock_nanos() + nanos(DAY);
     producer
-        .produce_block_at(TimePoint::new(target))
+        .produce_block_at(TimePoint::from_unix_nanos(target))
         .await
         .expect("bug: a future timepoint should be accepted");
 
     let error = producer
-        .produce_block_at(TimePoint::new(target - 1))
+        .produce_block_at(TimePoint::from_unix_nanos(target - 1))
         .await
         .expect_err("bug: blocks only move forward in time");
     assert!(matches!(
@@ -857,7 +991,7 @@ async fn a_timepoint_before_the_tip_is_rejected_and_the_driver_keeps_working() {
             if requested == target - 1 && tip == target
     ));
     let error = producer
-        .set_next_block_timepoint(TimePoint::new(target - 1))
+        .set_next_block_timepoint(TimePoint::from_unix_nanos(target - 1))
         .await
         .expect_err("bug: the next block cannot be older than the tip");
     assert!(matches!(
@@ -866,7 +1000,7 @@ async fn a_timepoint_before_the_tip_is_rejected_and_the_driver_keeps_working() {
     ));
 
     let equal = producer
-        .produce_block_at(TimePoint::new(target))
+        .produce_block_at(TimePoint::from_unix_nanos(target))
         .await
         .expect("bug: hogd accepts a timepoint equal to the tip's");
     assert_eq!(equal.height, 2);
@@ -882,16 +1016,16 @@ async fn the_next_block_timepoint_applies_to_the_next_block_only() {
     let target = wall_clock_nanos() + nanos(30 * DAY);
 
     let preview = producer
-        .set_next_block_timepoint(TimePoint::new(target))
+        .set_next_block_timepoint(TimePoint::from_unix_nanos(target))
         .await
         .expect("bug: a future timepoint should be accepted");
-    assert_eq!(*preview, target);
+    assert_eq!(preview.as_unix_nanos(), target);
 
     let first = producer.produce_block().await.expect("bug: block commits");
-    assert_eq!(*first.timepoint, target);
+    assert_eq!(first.timepoint.as_unix_nanos(), target);
     let second = producer.produce_block().await.expect("bug: block commits");
-    assert!(*second.timepoint >= target);
-    assert!(*second.timepoint < target + nanos(DAY));
+    assert!(second.timepoint.as_unix_nanos() >= target);
+    assert!(second.timepoint.as_unix_nanos() < target + nanos(DAY));
 
     handle.stop().await.expect("bug: clean shutdown");
 }
@@ -904,23 +1038,27 @@ async fn an_increase_after_setting_the_next_timepoint_moves_the_blocks_after_it(
     let target = wall_clock_nanos() + nanos(DAY);
 
     producer
-        .set_next_block_timepoint(TimePoint::new(target))
+        .set_next_block_timepoint(TimePoint::from_unix_nanos(target))
         .await
         .expect("bug: a future timepoint should be accepted");
     let preview = producer
         .increase_time(2 * DAY)
         .await
         .expect("bug: increasing time should succeed");
-    assert_eq!(*preview, target, "the pinned next block keeps its time");
+    assert_eq!(
+        preview.as_unix_nanos(),
+        target,
+        "the pinned next block keeps its time"
+    );
 
     let pinned = producer.produce_block().await.expect("bug: block commits");
-    assert_eq!(*pinned.timepoint, target);
+    assert_eq!(pinned.timepoint.as_unix_nanos(), target);
     let after = producer.produce_block().await.expect("bug: block commits");
     assert!(
-        *after.timepoint >= target + nanos(2 * DAY),
+        after.timepoint.as_unix_nanos() >= target + nanos(2 * DAY),
         "the increase must reach the blocks after the pinned one"
     );
-    assert!(*after.timepoint < target + nanos(3 * DAY));
+    assert!(after.timepoint.as_unix_nanos() < target + nanos(3 * DAY));
 
     handle.stop().await.expect("bug: clean shutdown");
 }
@@ -936,13 +1074,13 @@ async fn increasing_time_moves_every_later_block_forward() {
         .increase_time(3 * DAY)
         .await
         .expect("bug: increasing time should succeed");
-    assert!(*preview >= before + nanos(3 * DAY));
+    assert!(preview.as_unix_nanos() >= before + nanos(3 * DAY));
 
     let first = producer.produce_block().await.expect("bug: block commits");
     let second = producer.produce_block().await.expect("bug: block commits");
-    assert!(*first.timepoint >= before + nanos(3 * DAY));
-    assert!(*second.timepoint >= *first.timepoint);
-    assert!(*second.timepoint < before + nanos(4 * DAY));
+    assert!(first.timepoint.as_unix_nanos() >= before + nanos(3 * DAY));
+    assert!(second.timepoint.as_unix_nanos() >= first.timepoint.as_unix_nanos());
+    assert!(second.timepoint.as_unix_nanos() < before + nanos(4 * DAY));
 
     handle.stop().await.expect("bug: clean shutdown");
 }
@@ -961,7 +1099,7 @@ async fn produce_blocks_spaces_blocks_by_the_requested_interval() {
     assert_eq!(heights, [1, 2, 3, 4, 5]);
     for pair in blocks.windows(2) {
         assert_eq!(
-            *pair[1].timepoint - *pair[0].timepoint,
+            pair[1].timepoint.as_unix_nanos() - pair[0].timepoint.as_unix_nanos(),
             nanos(Duration::from_secs(12))
         );
     }
@@ -986,7 +1124,7 @@ async fn an_interval_overflows_only_when_another_block_follows() {
         start_fake_with_block_driver("automine", BlockDriverConfig::manual()).await;
     let producer = handle.block_producer();
     producer
-        .produce_block_at(TimePoint::new(u64::MAX - 5))
+        .produce_block_at(TimePoint::from_unix_nanos(u64::MAX - 5))
         .await
         .expect("bug: a far-future timepoint should be accepted");
 
@@ -1010,11 +1148,12 @@ async fn switching_to_instant_mode_mines_pending_transactions() {
         start_fake_with_block_driver("automine", BlockDriverConfig::manual()).await;
     let producer = handle.block_producer();
     let tip = || async {
-        *client
+        client
             .request::<out::ChainTip, _>("getChainTip", NamedParams(serde_json::json!({})))
             .await
             .expect("bug: chainTip should dispatch to fake scheduler")
             .block_height
+            .as_blocks()
     };
 
     // Nothing pending: switching modes produces no block.
@@ -1079,7 +1218,7 @@ async fn a_failed_time_increase_leaves_the_clock_unchanged() {
         .await
         .expect("bug: later tip reads succeed");
     assert!(
-        *preview < before + nanos(DAY),
+        preview.as_unix_nanos() < before + nanos(DAY),
         "a failed request must not move the clock, so a retry moves it once"
     );
 
@@ -1121,7 +1260,7 @@ async fn a_request_that_times_out_during_its_tip_read_leaves_the_clock_unchanged
         .await
         .expect("bug: an idle driver answers");
     assert!(
-        *preview < before + nanos(DAY),
+        preview.as_unix_nanos() < before + nanos(DAY),
         "a request whose caller stopped waiting must not move the clock"
     );
 
@@ -1158,6 +1297,129 @@ async fn a_request_waiting_behind_hung_automatic_production_times_out() {
         .await
         .expect("bug: shutdown should not wait for the hung commit")
         .expect("bug: clean shutdown");
+}
+
+#[tokio::test]
+async fn a_block_time_step_replaces_the_wall_clock_over_rpc() {
+    let (handle, client) =
+        start_fake_with_block_driver("automine", BlockDriverConfig::manual()).await;
+    let tick = wall_clock_nanos() + nanos(DAY);
+    let call = |method: &'static str, params: serde_json::Value| {
+        let client = &client;
+        async move {
+            client
+                .request::<serde_json::Value, _>(method, NamedParams(params))
+                .await
+        }
+    };
+    let timepoint = |value: &serde_json::Value, field: &str| -> u64 {
+        value[field]
+            .as_str()
+            .expect("bug: timepoints are decimal strings")
+            .parse()
+            .expect("bug: timepoints are u64")
+    };
+
+    let frozen = call(
+        "dev_setBlockTimeStep",
+        serde_json::json!({"stepNanoseconds": "0"}),
+    )
+    .await
+    .expect("bug: a zero step should be accepted");
+    assert_eq!(frozen["stepNanoseconds"], "0");
+    call(
+        "dev_produceBlock",
+        serde_json::json!({"blockTimepoint": tick.to_string()}),
+    )
+    .await
+    .expect("bug: a pinned block should commit");
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let block = call("dev_produceBlock", serde_json::json!({}))
+            .await
+            .expect("bug: a frozen block should commit");
+        assert_eq!(
+            timepoint(&block, "blockTimepoint"),
+            tick,
+            "frozen at the tick"
+        );
+    }
+
+    let second = call(
+        "dev_setBlockTimeStep",
+        serde_json::json!({"stepNanoseconds": nanos(Duration::from_secs(1)).to_string()}),
+    )
+    .await
+    .expect("bug: a one-second step should be accepted");
+    assert_eq!(
+        timepoint(&second, "nextBlockTimepoint"),
+        tick + nanos(Duration::from_secs(1))
+    );
+    let stepped = call("dev_produceBlocks", serde_json::json!({"count": 3}))
+        .await
+        .expect("bug: stepped blocks should commit");
+    let times: Vec<u64> = stepped["blocks"]
+        .as_array()
+        .expect("bug: blocks is an array")
+        .iter()
+        .map(|block| timepoint(block, "blockTimepoint"))
+        .collect();
+    let second_nanos = nanos(Duration::from_secs(1));
+    assert_eq!(
+        times,
+        [
+            tick + second_nanos,
+            tick + 2 * second_nanos,
+            tick + 3 * second_nanos
+        ]
+    );
+
+    let wall = call("dev_setBlockTimeStep", serde_json::json!({}))
+        .await
+        .expect("bug: clearing the step should be accepted");
+    assert!(wall.get("stepNanoseconds").is_none());
+    let resumed = timepoint(&wall, "nextBlockTimepoint");
+    assert!(resumed >= times[2], "clearing never moves the clock back");
+    assert!(
+        resumed < times[2] + nanos(Duration::from_mins(1)),
+        "clearing continues from the tip, not from today"
+    );
+
+    let error = call(
+        "dev_setBlockTimeStep",
+        serde_json::json!({"stepNanoseconds": 5}),
+    )
+    .await
+    .expect_err("bug: a numeric step is invalid");
+    assert!(
+        matches!(error, ClientError::Call(ref error) if error.code() == codes::INVALID_PARAMS),
+        "{error}"
+    );
+
+    handle.stop().await.expect("bug: clean shutdown");
+}
+
+#[tokio::test]
+async fn a_configured_step_applies_from_startup() {
+    let config = BlockDriverConfig::manual().with_time_step(Some(Duration::ZERO));
+    let (handle, _client) = start_fake_with_block_driver("automine", config).await;
+    let producer = handle.block_producer();
+    let tick = wall_clock_nanos() + nanos(DAY);
+
+    let pinned = producer
+        .produce_block_at(TimePoint::from_unix_nanos(tick))
+        .await
+        .expect("bug: a pinned block should commit");
+    assert_eq!(pinned.timepoint.as_unix_nanos(), tick);
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let next = producer.produce_block().await.expect("bug: block commits");
+    assert_eq!(
+        next.timepoint.as_unix_nanos(),
+        tick,
+        "a zero step from the config freezes the clock"
+    );
+
+    handle.stop().await.expect("bug: clean shutdown");
 }
 
 #[tokio::test]
