@@ -10,6 +10,9 @@ use thruput_json_rpc_types::{
     },
 };
 
+const MAX_LANE_WAIT_MS: u32 = 60_000;
+const MAX_LANE_SIZE: u32 = 4_096;
+
 /// Maximum time spent waiting for a direct backend lane (milliseconds).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "u32")]
@@ -25,7 +28,7 @@ impl LaneWaitMs {
 impl TryFrom<u32> for LaneWaitMs {
     type Error = InvalidLaneWaitMs;
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        if (1..=60000).contains(&value) {
+        if (1..=MAX_LANE_WAIT_MS).contains(&value) {
             Ok(Self(value))
         } else {
             Err(InvalidLaneWaitMs)
@@ -35,7 +38,7 @@ impl TryFrom<u32> for LaneWaitMs {
 
 /// Invalid backend lane wait.
 #[derive(Debug, thiserror::Error)]
-#[error("lane_wait_ms must be in 1..=60000")]
+#[error("lane_wait_ms must be in 1..={MAX_LANE_WAIT_MS}")]
 pub struct InvalidLaneWaitMs;
 
 /// Validated direct backend lane capacity.
@@ -53,7 +56,7 @@ impl LaneSize {
 impl TryFrom<u32> for LaneSize {
     type Error = InvalidLaneSize;
     fn try_from(value: u32) -> Result<Self, Self::Error> {
-        if (1..=4096).contains(&value) {
+        if (1..=MAX_LANE_SIZE).contains(&value) {
             Ok(Self(value))
         } else {
             Err(InvalidLaneSize)
@@ -63,20 +66,20 @@ impl TryFrom<u32> for LaneSize {
 
 /// Invalid backend lane capacity.
 #[derive(Debug, thiserror::Error)]
-#[error("backend lane size must be in 1..=4096")]
+#[error("backend lane size must be in 1..={MAX_LANE_SIZE}")]
 pub struct InvalidLaneSize;
 
 /// Admission bounds for direct indexer and view backend calls.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AdmissionConfig {
-    /// Maximum lane acquisition wait in milliseconds (1..=60000).
+    /// Maximum lane acquisition wait in milliseconds (1..=60_000).
     pub lane_wait_ms: LaneWaitMs,
-    /// Concurrent indexer point-read permits (1..=4096).
+    /// Concurrent indexer point-read permits (1..=4_096).
     pub indexer_point_lane: LaneSize,
-    /// Concurrent indexer scan permits (1..=4096).
+    /// Concurrent indexer scan permits (1..=4_096).
     pub indexer_scan_lane: LaneSize,
-    /// Concurrent simulation permits, one per invocation (1..=4096).
+    /// Concurrent simulation permits, one per invocation (1..=4_096).
     pub view_lane: LaneSize,
 }
 
@@ -705,30 +708,51 @@ mod tests {
         assert_eq!(config.admission.indexer_point_lane.get(), 64);
         assert_eq!(config.admission.indexer_scan_lane.get(), 8);
         assert_eq!(config.admission.view_lane.get(), 16);
-        let config: super::GatewayConfig = toml::from_str("[admission]\nlane_wait_ms = 60000\nindexer_point_lane = 1\nindexer_scan_lane = 4096\nview_lane = 32").unwrap();
+        let config: super::GatewayConfig = toml::from_str(
+            r#"
+[admission]
+lane_wait_ms = 60000
+indexer_point_lane = 1
+indexer_scan_lane = 4096
+view_lane = 32
+"#,
+        )
+        .unwrap();
         let dumped = toml::to_string_pretty(&config).unwrap();
         assert!(dumped.contains("[admission]"));
         let restored: super::GatewayConfig = toml::from_str(&dumped).unwrap();
-        assert_eq!(restored.admission.lane_wait_ms.get(), 60000);
+        assert_eq!(
+            restored.admission.lane_wait_ms.get(),
+            super::MAX_LANE_WAIT_MS
+        );
         assert_eq!(restored.admission.indexer_point_lane.get(), 1);
-        assert_eq!(restored.admission.indexer_scan_lane.get(), 4096);
+        assert_eq!(
+            restored.admission.indexer_scan_lane.get(),
+            super::MAX_LANE_SIZE
+        );
         assert_eq!(restored.admission.view_lane.get(), 32);
         // The CLI's --dump-effective-config uses this JSON serialization.
         let dumped = serde_json::to_string_pretty(&config).unwrap();
         let restored: super::GatewayConfig = serde_json::from_str(&dumped).unwrap();
-        assert_eq!(restored.admission.lane_wait_ms.get(), 60000);
+        assert_eq!(
+            restored.admission.lane_wait_ms.get(),
+            super::MAX_LANE_WAIT_MS
+        );
         assert_eq!(restored.admission.indexer_point_lane.get(), 1);
-        assert_eq!(restored.admission.indexer_scan_lane.get(), 4096);
+        assert_eq!(
+            restored.admission.indexer_scan_lane.get(),
+            super::MAX_LANE_SIZE
+        );
         assert_eq!(restored.admission.view_lane.get(), 32);
     }
 
     #[test]
     fn admission_rejects_invalid_bounds_and_unknown_fields() {
         for (field, upper) in [
-            ("lane_wait_ms", 60000),
-            ("indexer_point_lane", 4096),
-            ("indexer_scan_lane", 4096),
-            ("view_lane", 4096),
+            ("lane_wait_ms", super::MAX_LANE_WAIT_MS),
+            ("indexer_point_lane", super::MAX_LANE_SIZE),
+            ("indexer_scan_lane", super::MAX_LANE_SIZE),
+            ("view_lane", super::MAX_LANE_SIZE),
         ] {
             for value in [0, upper + 1] {
                 let error = toml::from_str::<super::GatewayConfig>(&format!(
@@ -748,6 +772,7 @@ mod tests {
                 .contains("unknown field")
         );
     }
+
     #[test]
     fn batch_policy_is_operator_configurable_with_shared_defaults() {
         let config: super::GatewayConfig = toml::from_str(
