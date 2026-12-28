@@ -66,7 +66,7 @@ pub(super) struct Cli {
 
     /// Block expiry height for load transactions. Keep it near the tip on long-lived
     /// chains: the replay cache retains every transaction until its expiry.
-    #[arg(long, default_value = "10000000")]
+    #[arg(long, default_value = "10000000", value_parser = clap::value_parser!(i64).range(1..))]
     pub(super) block_expiry_height: i64,
 
     /// Total seed/import validation deadline in seconds, outside the measured window.

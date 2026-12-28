@@ -337,14 +337,11 @@ async fn run(cli: Cli) -> Result<(), BenchError> {
             .ok_or(BenchError::MissingRuntimeManifest)?
             .network_hash
             .to_network_hash();
-        // Start load nonces at the current time so a rerun never replays an earlier run.
-        let nonce_start = u64::try_from(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_err(|error| BenchError::Setup(error.to_string()))?
-                .as_nanos(),
-        )
-        .map_err(|_| BenchError::Setup("current time does not fit a load nonce".into()))?;
+        // Start load nonces at a random point so reruns and concurrent generators
+        // never sign the same transaction. Halving leaves room for the batch.
+        let mut nonce_seed = [0u8; 8];
+        getrandom::fill(&mut nonce_seed).map_err(|error| BenchError::Setup(error.to_string()))?;
+        let nonce_start = u64::from_le_bytes(nonce_seed) / 2;
         generate_tx_batch(
             batch_size,
             &accounts,

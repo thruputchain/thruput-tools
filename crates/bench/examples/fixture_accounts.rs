@@ -1,7 +1,8 @@
 //! usage: fixture_accounts <seed> <count>
 //!
-//! Prints the `bootstrapAccounts` that `thruput-bench --account-seed <seed>` signs
-//! with. Entries carry no allocation, so fund each `walletAddress` first.
+//! Prints the hosted-manifest `bootstrapAccounts` that `thruput-bench
+//! --account-seed <seed>` signs with. Entries carry no allocation, so fund each
+//! `walletAddress` first.
 
 use thruput_json_rpc_types::base58::Base58;
 use thruput_signing::{PubkeyAccount, derive_dev_account_signer};

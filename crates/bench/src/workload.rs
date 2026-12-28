@@ -459,7 +459,7 @@ mod tests {
             );
             assert_eq!(
                 signed.tx.uniquifier.block_expiry_height,
-                BlockHeight::from(expiry),
+                BlockHeight::from_blocks(expiry),
                 "expiry at {i}"
             );
             let hash = TxHash(Base58(transaction_hash(&signed.tx).unwrap()));
