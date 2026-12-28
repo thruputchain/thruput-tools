@@ -132,9 +132,9 @@ pub fn show(
             if print.is_json() {
                 print.json(&CommandResult::new(cmd, report))?;
             } else if let Some(content) = &report.content {
-                print.raw(content)?;
+                Print::raw(content)?;
             } else {
-                print.raw(&(report.topics.join("\n") + "\n"))?;
+                Print::raw(&(report.topics.join("\n") + "\n"))?;
             }
             Ok(())
         }

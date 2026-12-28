@@ -3,6 +3,7 @@
 use super::{INDEXER, backend_deadline, timed_backend_call};
 use crate::{config::HealthBackend, context::GatewayContext};
 use thruput_hogd_backend::native::history as decode;
+use thruput_indexer::{EventPageResult, IndexerQueryOutcome, TransactionRefPageResult};
 use thruput_json_rpc_server::{
     RpcRequestContext, RpcServerError,
     native::read::{
@@ -11,18 +12,22 @@ use thruput_json_rpc_server::{
 };
 use thruput_json_rpc_types::{requests as input, responses as out};
 
+/// Refusals the indexer gives to a healthy request, such as a stale cursor.
+/// They count as successful backend requests although the caller gets an error.
+fn is_expected_refusal(outcome: IndexerQueryOutcome) -> bool {
+    matches!(
+        outcome,
+        IndexerQueryOutcome::IndexerQueryInvalidCursor
+            | IndexerQueryOutcome::IndexerQueryHistoryUnavailable
+    )
+}
+
 #[tracing::instrument(skip_all, fields(filters_len = request.filters.len(), limit = ?request.limit, has_cursor = request.cursor.is_some()))]
 pub async fn events(
     ctx: &GatewayContext,
     context: RpcRequestContext,
     request: input::EventQuery,
 ) -> Result<out::EventPage, RpcServerError> {
-    let client = ctx
-        .indexer
-        .read()
-        .await
-        .clone()
-        .ok_or_else(|| RpcServerError::BackendUnavailable("indexer not connected".into()))?;
     let query = decode::event_query(&request)?;
     let result = timed_backend_call(
         &ctx.metrics,
@@ -32,8 +37,13 @@ pub async fn events(
         "get_events",
         INDEXER,
         backend_deadline(context, ctx.config.backend_request_timeout())?,
-        async move { client.get_events(&query).await },
-        |_| true,
+        ctx.indexer_client(),
+        move |client, _| async move { client.get_events(&query).await },
+        |page| match page {
+            EventPageResult::IndexerQueryOk { .. } => true,
+            EventPageResult::Default { outcome } => is_expected_refusal(*outcome),
+            _ => false,
+        },
     )
     .await?;
     let page = decode::event_page(result)?;
@@ -47,12 +57,6 @@ pub async fn root_transactions(
     context: RpcRequestContext,
     request: input::RootAddressQuery,
 ) -> Result<out::TransactionRefPage, RpcServerError> {
-    let client = ctx
-        .indexer
-        .read()
-        .await
-        .clone()
-        .ok_or_else(|| RpcServerError::BackendUnavailable("indexer not connected".into()))?;
     let query = decode::root_query(&request)?;
     let result = timed_backend_call(
         &ctx.metrics,
@@ -62,8 +66,13 @@ pub async fn root_transactions(
         "get_transactions_by_address",
         INDEXER,
         backend_deadline(context, ctx.config.backend_request_timeout())?,
-        async move { client.get_transactions_by_address(&query).await },
-        |_| true,
+        ctx.indexer_client(),
+        move |client, _| async move { client.get_transactions_by_address(&query).await },
+        |page| match page {
+            TransactionRefPageResult::IndexerQueryOk { .. } => true,
+            TransactionRefPageResult::Default { outcome } => is_expected_refusal(*outcome),
+            _ => false,
+        },
     )
     .await?;
     let page = decode::transaction_page(result)?;
@@ -77,12 +86,6 @@ pub async fn block_transactions(
     context: RpcRequestContext,
     request: input::BlockPageRequest,
 ) -> Result<out::BlockTransactionPage, RpcServerError> {
-    let client = ctx
-        .indexer
-        .read()
-        .await
-        .clone()
-        .ok_or_else(|| RpcServerError::BackendUnavailable("indexer not connected".into()))?;
     let query = decode::block_query(&request);
     let result = timed_backend_call(
         &ctx.metrics,
@@ -92,8 +95,13 @@ pub async fn block_transactions(
         "get_transactions_by_block",
         INDEXER,
         backend_deadline(context, ctx.config.backend_request_timeout())?,
-        async move { client.get_transactions_by_block(&query).await },
-        |_| true,
+        ctx.indexer_client(),
+        move |client, _| async move { client.get_transactions_by_block(&query).await },
+        |page| match page {
+            TransactionRefPageResult::IndexerQueryOk { .. } => true,
+            TransactionRefPageResult::Default { outcome } => is_expected_refusal(*outcome),
+            _ => false,
+        },
     )
     .await?;
     let page = decode::transaction_page(result)?;

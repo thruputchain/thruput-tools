@@ -73,13 +73,13 @@ pub struct InvalidLaneSize;
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AdmissionConfig {
-    /// Maximum lane acquisition wait in milliseconds (1..=60_000).
+    /// Maximum lane acquisition wait in milliseconds (`1..=60_000`).
     pub lane_wait_ms: LaneWaitMs,
-    /// Concurrent indexer point-read permits (1..=4_096).
+    /// Concurrent indexer point-read permits (`1..=4_096`).
     pub indexer_point_lane: LaneSize,
-    /// Concurrent indexer scan permits (1..=4_096).
+    /// Concurrent indexer scan permits (`1..=4_096`).
     pub indexer_scan_lane: LaneSize,
-    /// Concurrent simulation permits, one per invocation (1..=4_096).
+    /// Concurrent simulation permits, one per invocation (`1..=4_096`).
     pub view_lane: LaneSize,
 }
 
@@ -301,12 +301,12 @@ impl Default for AdaptiveBatchConfig {
     }
 }
 
-/// Request-coalescing config for `chainTip` and `chainConfig`.
+/// Request-coalescing config for `getChainTip` and `getChainConfig`.
 ///
 /// A single task coordinates backend `dbgateway_get_config` calls. While
 /// one call is in flight, subsequent tip/config requests accumulate in
 /// a waiter list; when the call returns, every waiter receives the
-/// same `BlockTip` via fanout. Linearizable: each waiter's result
+/// same `TipReading` via fanout. Linearizable: each waiter's result
 /// comes from an RPC initiated strictly after they arrived.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -315,8 +315,8 @@ pub struct TipConfig {
     /// burst load; `1` means strictly serial.
     pub max_inflight_tips: u32,
 
-    /// Bounded depth of the ingress channel. When full, new `chainTip`
-    /// requests fail immediately with `Overloaded`.
+    /// Bounded depth of the ingress channel. When full, new tip and
+    /// config requests fail immediately with `Overloaded`.
     pub ingress_queue_depth: usize,
 }
 
@@ -378,13 +378,6 @@ pub struct GatewayConfig {
     /// This is separate from the health probe interval because reconnecting a
     /// multi-connection x23 pool can take longer than one readiness cycle.
     pub backend_connect_timeout_ms: u64,
-
-    /// Delay scheduler tip probes after initially building or rebuilding its
-    /// connection pool.
-    ///
-    /// Older hogd schedulers accept TCP connections before coordinator
-    /// registration makes `schedgateway_get_tip` safe to call.
-    pub scheduler_reconnect_grace_ms: u64,
 
     /// Maximum total time to drain gateway servers and background health work
     /// after receiving a shutdown signal.
@@ -461,7 +454,7 @@ pub struct GatewayConfig {
     /// `getBalance`, and `getRegisteredAuth`).
     pub storage: AdaptiveBatchConfig,
 
-    /// Request coalescing for `chainTip`.
+    /// Request coalescing for `getChainTip` and `getChainConfig`.
     pub tip: TipConfig,
     /// Concurrency and wait bounds for direct backend calls.
     pub admission: AdmissionConfig,
@@ -487,7 +480,6 @@ impl Default for GatewayConfig {
             health_chain_tip_max_age_ms: 30_000,
             health_probe_interval_ms: 5_000,
             backend_connect_timeout_ms: 30_000,
-            scheduler_reconnect_grace_ms: 30_000,
             shutdown_grace_ms: 10_000,
             scheduler_address: "127.0.0.1:9000".into(),
             indexer_address: Some("127.0.0.1:9001".into()),
@@ -709,13 +701,13 @@ mod tests {
         assert_eq!(config.admission.indexer_scan_lane.get(), 8);
         assert_eq!(config.admission.view_lane.get(), 16);
         let config: super::GatewayConfig = toml::from_str(
-            r#"
+            r"
 [admission]
 lane_wait_ms = 60000
 indexer_point_lane = 1
 indexer_scan_lane = 4096
 view_lane = 32
-"#,
+",
         )
         .unwrap();
         let dumped = toml::to_string_pretty(&config).unwrap();

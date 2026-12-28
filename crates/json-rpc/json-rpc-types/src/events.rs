@@ -22,11 +22,7 @@ use crate::{BlockHeight, ContractAddress};
 pub const MAX_CONTRACT_ADDRESSES_PER_EVENT_FILTER: u32 =
     wire_indexer::kMaxContractAddressesPerEventFilter;
 pub const MAX_EVENT_FILTERS_PER_QUERY: u32 = wire_indexer::kMaxEventFiltersPerQuery;
-/// RPC-layer cap for topic values per event-filter position.
-///
-/// Unlike the adjacent constants, this does not mirror a hogd-indexer
-/// protocol constant.
-pub const MAX_TOPIC_VALUES_PER_POSITION: u32 = 16;
+pub const MAX_TOPIC_VALUES_PER_POSITION: u32 = wire_indexer::kMaxTopicsPerPosition;
 
 /// Contract addresses accepted by a single event filter.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -79,7 +75,7 @@ impl JsonSchema for TopicList {
             "type": "array",
             "items": items,
             "maxItems": MAX_TOPIC_VALUES_PER_POSITION,
-            "description": "Topic values accepted for a single topic position. This is an RPC-layer cap, not a hogd-indexer protocol constant."
+            "description": "Topic values accepted for a single topic position. Mirrors the hogd-indexer per-position topic bound."
         })
     }
 }
@@ -116,6 +112,7 @@ pub enum IterationOrder {
 /// Where to begin iteration on the initial call.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq, Hash)]
 #[serde(tag = "kind", rename_all = "camelCase", from = "BlockAnchorFields")]
+#[expect(clippy::enum_variant_names, reason = "the wire `kind` tags")]
 pub enum BlockAnchor {
     AtBeginning,
     AtEnd,
@@ -292,7 +289,7 @@ pub struct IdentifiedEvent {
 ///
 /// Opaque cursors continue one historical walk; an empty cursor ends it.
 /// For restart rules, see the
-/// [pagination contract](https://docs.thruput.network/reference/json-rpc-api/#pagination).
+/// [pagination contract](https://www.thruput.network/docs/reference/json-rpc-api/#pagination).
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct EventPage {

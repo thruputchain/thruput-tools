@@ -54,7 +54,7 @@ mod live {
             panic!("ephemeral node returned an unsupported chain tip");
         };
         assert!(
-            *tip.block_height > 0,
+            tip.block_height.as_blocks() > 0,
             "ephemeral chain should advance before integration tests run"
         );
 

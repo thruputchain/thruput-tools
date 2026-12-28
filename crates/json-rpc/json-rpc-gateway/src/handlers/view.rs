@@ -4,36 +4,46 @@ use std::time::{Duration, Instant};
 
 use thruput_hogd_backend::view as shared_view;
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError};
-use thruput_view::{ViewGatewayBatchOutcome, ViewGatewayBatchResult, ViewGatewayResult};
-use thruput_xdr::view::TransactionViewQuery;
+use thruput_trace::view::TransactionViewQuery;
+use thruput_view::{
+    ViewGatewayBatchOutcome, ViewGatewayBatchQuery, ViewGatewayBatchResult, ViewGatewayResult,
+};
+use thruput_xdr::types::TimePoint;
 
-use crate::{config::HealthBackend, context::GatewayContext, metrics::GatewayMetrics};
+use crate::{config::HealthBackend, context::GatewayContext};
 
 use super::{VIEW_GATEWAY, backend_deadline, timed_backend_call};
 
-async fn batch_result(
+/// The connected view gateway client, or why there is none.
+async fn view_client(
     ctx: &GatewayContext,
-    context: RpcRequestContext,
-    request: thruput_json_rpc_types::view::ViewBatchRequest,
-    gas_limit: u64,
-    limits: thruput_json_rpc_server::ViewBatchConfig,
-) -> Result<(thruput_view::ViewGatewayBatchQuery, ViewGatewayBatchResult), RpcServerError> {
-    let timeout =
-        Duration::from_millis(ctx.config.view_timeout_ms).min(ctx.config.backend_request_timeout());
-    let deadline = backend_deadline(context, timeout)?;
-    let client = ctx.view_gateway.read().await.clone().ok_or_else(|| {
+    method: &str,
+) -> Result<crate::context::ViewGatewayClient, RpcServerError> {
+    ctx.view_gateway.read().await.clone().ok_or_else(|| {
         if ctx.config.view_gateway_address.is_some() {
             RpcServerError::BackendUnavailable("view_gateway not connected".into())
         } else {
-            RpcServerError::NotImplemented("viewBatch".into())
+            RpcServerError::NotImplemented(method.into())
         }
-    })?;
-    let query = shared_view::view_batch_query(
-        request,
-        gas_limit,
-        deadline.saturating_duration_since(Instant::now()),
-        limits,
-    )?;
+    })
+}
+
+/// The deadline for one view request, retries included.
+fn view_deadline(
+    ctx: &GatewayContext,
+    context: RpcRequestContext,
+) -> Result<Instant, RpcServerError> {
+    let timeout =
+        Duration::from_millis(ctx.config.view_timeout_ms).min(ctx.config.backend_request_timeout());
+    backend_deadline(context, timeout)
+}
+
+/// Run `query` and return it with the result, which is decoded against it.
+async fn batch_result(
+    ctx: &GatewayContext,
+    mut query: ViewGatewayBatchQuery,
+    deadline: Instant,
+) -> Result<(ViewGatewayBatchQuery, ViewGatewayBatchResult), RpcServerError> {
     let result = timed_backend_call(
         &ctx.metrics,
         &ctx.lanes.view,
@@ -42,18 +52,17 @@ async fn batch_result(
         "viewgateway_view_batch",
         VIEW_GATEWAY,
         deadline,
-        {
-            let mut query = query.clone();
-            // Runs only once the lane is acquired: waiting spent part of the
-            // deadline, so hogd gets only the budget that remains.
-            async move {
-                query.budget_millis = remaining_budget_millis(deadline);
-                client.viewgateway_view_batch(&query).await
-            }
+        view_client(ctx, "viewBatch"),
+        // The lane wait spent part of the deadline, so hogd gets only the
+        // budget that remains.
+        move |client, remaining| async move {
+            query.budget_millis = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX);
+            let result = client.viewgateway_view_batch(&query).await?;
+            Ok::<_, rpc_driver::RpcError>((query, result))
         },
         // Expected refusals are healthy backend round trips, even though the
         // public response remains an error for the caller.
-        |result| match result {
+        |(_, result)| match result {
             ViewGatewayBatchResult::ViewGatewayBatchOk { .. }
             | ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable { .. } => true,
             ViewGatewayBatchResult::Default { outcome } => {
@@ -67,42 +76,49 @@ async fn batch_result(
     if matches!(result, Err(RpcServerError::BackendTimeout)) {
         ctx.metrics.observe_view_timeout();
     }
-    Ok((query, result?))
+    result
 }
 
-/// Milliseconds left before `deadline`, at least 1 because hogd rejects a zero
-/// budget. `timed_backend_call` refuses calls whose deadline has already passed.
-fn remaining_budget_millis(deadline: Instant) -> u32 {
-    u32::try_from(
-        deadline
-            .saturating_duration_since(Instant::now())
-            .as_millis(),
-    )
-    .unwrap_or(u32::MAX)
-    .max(1)
+/// A hosted view runs at the gateway's wall clock: validators stamp blocks
+/// with theirs, so it is normally at or after the tip. hogd refuses a view
+/// stated before its snapshot's tip as invalid input. When that may be why,
+/// return the tip's timepoint so the caller can retry once at it.
+async fn tip_after(
+    ctx: &GatewayContext,
+    context: RpcRequestContext,
+    stated: &TimePoint,
+) -> Option<TimePoint> {
+    let tip = ctx
+        .tip_coalescer
+        .tip_reading(context)
+        .await
+        .ok()?
+        .block_timepoint?;
+    shared_view::view_timepoint_refused(*stated, tip).then_some(tip)
 }
 
-async fn view_result_from_client(
-    client: &thruput_view::ViewGateway_ViewGateway1_Client,
-    metrics: &GatewayMetrics,
-    lane: &crate::lanes::Lane,
-    query: &TransactionViewQuery,
+/// Run `query` and return it with the result, so a retry can restate it.
+async fn view_result(
+    ctx: &GatewayContext,
+    query: TransactionViewQuery,
     deadline: Instant,
-) -> Result<ViewGatewayResult, RpcServerError> {
-    let client = client.clone();
-    let query = query.clone();
+) -> Result<(TransactionViewQuery, ViewGatewayResult), RpcServerError> {
     let result = timed_backend_call(
-        metrics,
-        lane,
+        &ctx.metrics,
+        &ctx.lanes.view,
         1,
         HealthBackend::ViewGateway,
         "viewgateway_view",
         VIEW_GATEWAY,
         deadline,
-        async move { client.viewgateway_view(&query).await },
+        view_client(ctx, "simulateInvocation"),
+        move |client, _| async move {
+            let result = client.viewgateway_view(&query).await?;
+            Ok::<_, rpc_driver::RpcError>((query, result))
+        },
         // A rejected request is the caller's error, not the backend's: the
         // backend answered correctly, so it counts as a healthy round trip.
-        |result| {
+        |(_, result)| {
             matches!(
                 result,
                 ViewGatewayResult::ViewGatewayOk { .. }
@@ -112,7 +128,7 @@ async fn view_result_from_client(
     )
     .await;
     if matches!(result, Err(RpcServerError::BackendTimeout)) {
-        metrics.observe_view_timeout();
+        ctx.metrics.observe_view_timeout();
     }
     result
 }
@@ -125,28 +141,18 @@ pub async fn native_simulate(
     request: thruput_json_rpc_types::requests::SimulateInvocationRequest,
     gas_limit: u64,
 ) -> Result<thruput_json_rpc_types::responses::SimulationResult, RpcServerError> {
-    let client = ctx.view_gateway.read().await.clone().ok_or_else(|| {
-        if ctx.config.view_gateway_address.is_some() {
-            RpcServerError::BackendUnavailable("view_gateway not connected".into())
-        } else {
-            RpcServerError::NotImplemented("simulateInvocation".into())
-        }
-    })?;
-    let min = request.min_state_block_height.clone();
-    let query = shared_view::view_query(
-        thruput_hogd_backend::native::simulation_request(request)?,
-        gas_limit,
-    )?;
-    let timeout =
-        Duration::from_millis(ctx.config.view_timeout_ms).min(ctx.config.backend_request_timeout());
-    let result = view_result_from_client(
-        &client,
-        &ctx.metrics,
-        &ctx.lanes.view,
-        &query,
-        backend_deadline(context, timeout)?,
-    )
-    .await?;
+    let min = request.min_state_block_height;
+    let request = thruput_hogd_backend::native::simulation_request(request)?;
+    let stated = shared_view::wall_clock_timepoint();
+    let query = shared_view::view_query(request, gas_limit, stated)?;
+    let deadline = view_deadline(ctx, context)?;
+    let (mut query, mut result) = view_result(ctx, query, deadline).await?;
+    if matches!(result, ViewGatewayResult::ViewGatewayInvalidInput { .. })
+        && let Some(tip) = tip_after(ctx, context, &stated).await
+    {
+        query.block_timepoint = tip;
+        (_, result) = view_result(ctx, query, deadline).await?;
+    }
     thruput_hogd_backend::native::simulation(result, min)
 }
 
@@ -159,20 +165,28 @@ pub async fn native_simulate_batch(
     gas_limit: u64,
     limits: thruput_json_rpc_server::ViewBatchConfig,
 ) -> Result<thruput_json_rpc_types::responses::SimulationResults, RpcServerError> {
-    let (query, result) = batch_result(
-        ctx,
-        context,
-        thruput_hogd_backend::native::simulations_request(request)?,
-        gas_limit,
-        limits,
-    )
-    .await?;
+    let request = thruput_hogd_backend::native::simulations_request(request)?;
+    let stated = shared_view::wall_clock_timepoint();
+    let deadline = view_deadline(ctx, context)?;
+    let remaining = || deadline.saturating_duration_since(Instant::now());
+    let query = shared_view::view_batch_query(request, gas_limit, remaining(), limits, stated)?;
+    let (mut query, mut result) = batch_result(ctx, query, deadline).await?;
+    if matches!(
+        result,
+        ViewGatewayBatchResult::Default { outcome }
+            if outcome == ViewGatewayBatchOutcome::ViewGatewayBatchInvalidRequest
+    ) && let Some(tip) = tip_after(ctx, context, &stated).await
+    {
+        shared_view::restate_view_batch(&mut query, tip, remaining())?;
+        (query, result) = batch_result(ctx, query, deadline).await?;
+    }
     thruput_hogd_backend::native::simulations(&query, result)
 }
 
 #[cfg(test)]
 mod tests {
     use std::net::SocketAddr;
+    use thruput_xdr::types::BlockHeight;
 
     use rpc_driver::{FixedSerialPool, ProgramError, RpcServer, ServiceMap};
     use thruput_json_rpc_types::ContractAddress;
@@ -189,20 +203,16 @@ mod tests {
     use xdr_common::{BytesM, VecM};
 
     use super::*;
-
-    #[test]
-    fn batch_budget_is_what_remains_at_dispatch() {
-        let deadline = Instant::now() + Duration::from_millis(500);
-        let budget = remaining_budget_millis(deadline);
-        assert!((1..=500).contains(&budget), "{budget}");
-        assert_eq!(remaining_budget_millis(Instant::now()), 1);
-    }
+    use crate::metrics::GatewayMetrics;
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum FakeViewGatewayMode {
         Slow,
         Batch,
         BatchOutcome(i32),
+        /// Refuse views stated before this timepoint, as hogd refuses one
+        /// before its snapshot's tip, and return the timepoint a view ran at.
+        RefuseBefore(u64),
     }
 
     struct FakeViewGateway {
@@ -223,6 +233,40 @@ mod tests {
                     outcome: thruput_view::ViewGatewayBatchOutcome(outcome),
                 });
             }
+            if let FakeViewGatewayMode::RefuseBefore(tip) = self.mode {
+                if query
+                    .calls
+                    .0
+                    .iter()
+                    .any(|call| call.block_timepoint.as_unix_nanos() < tip)
+                {
+                    return Ok(ViewGatewayBatchResult::Default {
+                        outcome: ViewGatewayBatchOutcome::ViewGatewayBatchInvalidRequest,
+                    });
+                }
+                let results =
+                    query
+                        .calls
+                        .0
+                        .iter()
+                        .map(|call| thruput_trace::view::TransactionViewResult {
+                            trace: None,
+                            output: InvocationFrameOutput::Return {
+                                return_buffer: BytesM(
+                                    call.block_timepoint.as_unix_nanos().to_be_bytes().to_vec(),
+                                ),
+                            },
+                            gas_consumed: call.invocation.gas_limit,
+                            events: VecM(vec![]),
+                            outbound_messages: VecM(vec![]),
+                        });
+                return Ok(ViewGatewayBatchResult::ViewGatewayBatchOk {
+                    payload: ViewGatewayBatchPayload {
+                        height: BlockHeight::from_blocks(42),
+                        results: VecM(results.collect()),
+                    },
+                });
+            }
             if self.mode == FakeViewGatewayMode::Slow {
                 tokio::time::sleep(Duration::from_millis(200)).await;
                 return Ok(ViewGatewayBatchResult::Default {
@@ -231,11 +275,11 @@ mod tests {
             }
             assert!(query.budget_millis > 30_000);
             assert_eq!(query.max_response_bytes, 256);
-            if let Some(requested) = query.min_height.filter(|height| **height > 42) {
+            if let Some(requested) = query.min_height.filter(|height| height.as_blocks() > 42) {
                 return Ok(ViewGatewayBatchResult::ViewGatewayBatchHeightUnavailable {
                     height_unavailable: ViewGatewayHeightUnavailable {
                         requested,
-                        observed: 42.into(),
+                        observed: BlockHeight::from_blocks(42),
                     },
                 });
             }
@@ -246,18 +290,20 @@ mod tests {
             assert_ne!(query.calls.0[0].auth_claim, query.calls.0[1].auth_claim);
             Ok(ViewGatewayBatchResult::ViewGatewayBatchOk {
                 payload: ViewGatewayBatchPayload {
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                     results: VecM(
                         query
                             .calls
                             .0
                             .into_iter()
-                            .map(|call| thruput_xdr::view::TransactionViewResult {
+                            .map(|call| thruput_trace::view::TransactionViewResult {
+                                trace: None,
                                 output: InvocationFrameOutput::Return {
                                     return_buffer: BytesM(call.invocation.calldata.0),
                                 },
                                 gas_consumed: call.invocation.gas_limit,
                                 events: VecM(vec![]),
+                                outbound_messages: VecM(vec![]),
                             })
                             .collect(),
                     ),
@@ -278,13 +324,23 @@ mod tests {
             if self.mode == FakeViewGatewayMode::Slow {
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
+            let mut return_buffer = vec![1, 2, 3];
+            if let FakeViewGatewayMode::RefuseBefore(tip) = self.mode {
+                if query.block_timepoint.as_unix_nanos() < tip {
+                    return Ok(ViewGatewayResult::ViewGatewayInvalidInput {
+                        error_code: thruput_xdr::syscall_error::SyscallErrorCode(7),
+                    });
+                }
+                return_buffer = query.block_timepoint.as_unix_nanos().to_be_bytes().to_vec();
+            }
 
             Ok(ViewGatewayResult::ViewGatewayOk {
                 payload: ViewGatewayPayload {
+                    trace: None,
                     gas_consumed: query.invocation.gas_limit,
-                    height: 42.into(),
+                    height: BlockHeight::from_blocks(42),
                     output: InvocationFrameOutput::Return {
-                        return_buffer: BytesM(vec![1, 2, 3]),
+                        return_buffer: BytesM(return_buffer),
                     },
                     events: VecM(vec![]),
                 },
@@ -309,7 +365,7 @@ mod tests {
             Box::new(FakeViewGateway { mode }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -403,7 +459,7 @@ mod tests {
                         assumed_auth: None,
                         gas_limit: Some(123),
                     }],
-                    min_state_block_height: Some(43.into()),
+                    min_state_block_height: Some(BlockHeight::from_blocks(43)),
                 },
                 1_000,
                 ViewBatchConfig {
@@ -439,23 +495,10 @@ mod tests {
     #[tokio::test]
     async fn view_gateway_rpc_timeout_maps_to_backend_timeout() {
         let (addr, _server) = start_fake_view_gateway(FakeViewGatewayMode::Slow).await;
-        let socket = FixedSerialPool::connect(&addr, 1)
-            .await
-            .expect("bug: fake ViewGateway should connect");
-        let client = ViewGateway_ViewGateway1_Client::new(std::sync::Arc::new(socket));
-        let query = shared_view::view_query(request(None), 123).expect("query maps");
-        let metrics = GatewayMetrics::for_tests();
-
-        let lanes =
-            crate::lanes::BackendLanes::new(&crate::config::AdmissionConfig::default(), &metrics);
-        let result = view_result_from_client(
-            &client,
-            &metrics,
-            &lanes.view,
-            &query,
-            Instant::now() + Duration::from_millis(10),
-        )
-        .await;
+        let context = native_view_context(addr).await;
+        let query = shared_view::view_query(request(None), 123, TimePoint::from_unix_nanos(7))
+            .expect("query maps");
+        let result = view_result(&context, query, Instant::now() + Duration::from_millis(10)).await;
 
         assert!(
             matches!(result, Err(RpcServerError::BackendTimeout)),
@@ -463,12 +506,16 @@ mod tests {
         );
     }
     async fn native_view_backend(addr: SocketAddr) -> crate::backend::GatewayBackend {
+        crate::backend::GatewayBackend::new(std::sync::Arc::new(native_view_context(addr).await))
+    }
+
+    async fn native_view_context(addr: SocketAddr) -> GatewayContext {
         use crate::{config::GatewayConfig, context::BackendClient};
         use std::sync::Arc;
         use tokio::sync::RwLock;
         let socket = FixedSerialPool::connect(&addr, 1).await.unwrap();
         let client = ViewGateway_ViewGateway1_Client::new(Arc::new(socket));
-        crate::backend::GatewayBackend::new(Arc::new(GatewayContext::assemble(
+        GatewayContext::assemble(
             thruput_xdr::PROTOCOL_VERSION,
             Arc::new(RwLock::new(None)),
             Arc::new(RwLock::new(None)),
@@ -483,7 +530,129 @@ mod tests {
                 ..Default::default()
             }),
             GatewayMetrics::for_tests(),
-        )))
+        )
+    }
+
+    /// A tip source whose every reading has the tip at `timepoint`.
+    struct TipAt(u64);
+
+    #[async_trait::async_trait]
+    impl crate::tip_coalescer::TipSink for TipAt {
+        async fn get_tip(
+            &self,
+            _deadline: Instant,
+        ) -> Result<thruput_json_rpc_server::TipReading, RpcServerError> {
+            let tip = thruput_json_rpc_types::block::ChainTip {
+                height: thruput_json_rpc_types::BlockHeight::from_blocks(42),
+                block_hash: thruput_json_rpc_types::base58::Base58([0; 32].into()),
+            };
+            let config = thruput_xdr::network_config::NetworkConfig::_0 {
+                v0: thruput_xdr::network_config::NetworkConfigV0 {
+                    params: VecM(vec![]),
+                },
+            };
+            Ok(thruput_json_rpc_server::TipReading::new(tip, config)
+                .with_block_timepoint(TimePoint::from_unix_nanos(self.0)))
+        }
+    }
+
+    /// A gateway backend whose view gateway refuses views stated before
+    /// `refuse_before`, with the chain tip at `tip`.
+    async fn refusing_backend(
+        refuse_before: u64,
+        tip: u64,
+    ) -> (
+        crate::backend::GatewayBackend,
+        tokio::task::JoinHandle<Result<(), std::io::Error>>,
+    ) {
+        let (addr, fake) =
+            start_fake_view_gateway(FakeViewGatewayMode::RefuseBefore(refuse_before)).await;
+        let mut context = native_view_context(addr).await;
+        let sink: std::sync::Arc<dyn crate::tip_coalescer::TipSink> =
+            std::sync::Arc::new(TipAt(tip));
+        context.tip_coalescer = crate::tip_coalescer::TipCoalescer::spawn(
+            &crate::config::TipConfig::default(),
+            &sink,
+            GatewayMetrics::for_tests(),
+        );
+        let backend = crate::backend::GatewayBackend::new(std::sync::Arc::new(context));
+        (backend, fake)
+    }
+
+    fn simulate_request() -> thruput_json_rpc_types::requests::SimulateInvocationRequest {
+        thruput_json_rpc_types::requests::SimulateInvocationRequest {
+            address: thruput_json_rpc_types::base58::Base58(
+                thruput_xdr::types::ContractAddress::from([7; 32]),
+            ),
+            entrypoint: HexBytes(vec![8; 8]),
+            calldata: HexBytes(vec![1, 2, 3]),
+            caller: None,
+            assumed_auth: None,
+            gas_limit: Some(100),
+            min_state_block_height: None,
+        }
+    }
+
+    fn returned_timepoint(output: &thruput_json_rpc_types::responses::InvocationOutput) -> u64 {
+        let thruput_json_rpc_types::responses::InvocationOutput::Return { return_data } = output
+        else {
+            panic!("bug: the fake returns its timepoint, got {output:?}");
+        };
+        u64::from_be_bytes(return_data.0.as_slice().try_into().unwrap())
+    }
+
+    /// A tip in 2096: later than any wall clock this test runs at.
+    const FUTURE_TIP: u64 = 4_000_000_000_000_000_000;
+
+    #[tokio::test]
+    async fn a_view_refused_behind_a_newer_tip_is_retried_once_at_the_tip() {
+        use thruput_json_rpc_server::native::read::NativeSimulationPlane;
+        let (backend, fake) = refusing_backend(FUTURE_TIP, FUTURE_TIP).await;
+
+        let result = backend
+            .simulate(RpcRequestContext::unbounded(), simulate_request(), 100)
+            .await
+            .expect("bug: the retry at the tip is accepted");
+        assert_eq!(returned_timepoint(&result.output), FUTURE_TIP);
+
+        let batch = thruput_json_rpc_types::requests::SimulateInvocationsRequest {
+            invocations: vec![thruput_json_rpc_types::requests::Invocation {
+                address: thruput_json_rpc_types::base58::Base58(
+                    thruput_xdr::types::ContractAddress::from([7; 32]),
+                ),
+                entrypoint: HexBytes(vec![8; 8]),
+                calldata: HexBytes(vec![1]),
+                caller: None,
+                assumed_auth: None,
+                gas_limit: Some(100),
+            }],
+            min_state_block_height: None,
+        };
+        let results = backend
+            .simulate_batch(
+                RpcRequestContext::unbounded(),
+                batch,
+                100,
+                thruput_json_rpc_server::ViewBatchConfig::default(),
+            )
+            .await
+            .expect("bug: the batch retry at the tip is accepted");
+        assert_eq!(returned_timepoint(&results.results[0].output), FUTURE_TIP);
+        fake.abort();
+    }
+
+    #[tokio::test]
+    async fn a_refusal_the_tip_does_not_explain_is_returned_as_is() {
+        use thruput_json_rpc_server::native::read::NativeSimulationPlane;
+        // Refuses every view, while the tip is at the epoch: a retry cannot help.
+        let (backend, fake) = refusing_backend(u64::MAX, 0).await;
+        assert!(matches!(
+            backend
+                .simulate(RpcRequestContext::unbounded(), simulate_request(), 100)
+                .await,
+            Err(RpcServerError::InvalidParam(_))
+        ));
+        fake.abort();
     }
 
     #[tokio::test]
@@ -502,7 +671,7 @@ mod tests {
                 caller: None,
                 assumed_auth: None,
                 gas_limit: Some(100),
-                min_state_block_height: Some(42.into()),
+                min_state_block_height: Some(BlockHeight::from_blocks(42)),
             };
             // Only the slow gateway gets a short deadline; a tight one would also
             // cut off a healthy reply on a loaded machine.
@@ -516,12 +685,13 @@ mod tests {
                 assert!(matches!(result, Err(RpcServerError::BackendTimeout)));
             } else {
                 let result = result.unwrap();
-                assert_eq!(*result.state_block_height, 42);
+                assert_eq!(result.state_block_height.as_blocks(), 42);
                 assert_eq!(result.gas_used, 100);
                 assert!(matches!(
                     result.output,
                     responses::InvocationOutput::Return { return_data } if return_data.0 == [1, 2, 3]
                 ));
+                assert!(result.trace.is_none(), "a production node sends no trace");
             }
             fake.abort();
         }
@@ -535,7 +705,7 @@ mod tests {
         let backend = native_view_backend(addr).await;
         for floor in [42, 43] {
             let request = input::SimulateInvocationsRequest {
-                min_state_block_height: Some(floor.into()),
+                min_state_block_height: Some(BlockHeight::from_blocks(floor)),
                 invocations: [3, 4]
                     .into_iter()
                     .map(|weight| input::Invocation {
@@ -567,8 +737,9 @@ mod tests {
             if floor == 42 {
                 let result = result.unwrap();
                 assert_eq!(result.results.len(), 2);
-                assert_eq!(*result.state_block_height, 42);
+                assert_eq!(result.state_block_height.as_blocks(), 42);
                 for (index, item) in result.results.iter().enumerate() {
+                    assert!(item.trace.is_none(), "a production node sends no trace");
                     assert_eq!(item.gas_used, 300 + 100 * u64::try_from(index).unwrap());
                     assert!(matches!(
                         &item.output,

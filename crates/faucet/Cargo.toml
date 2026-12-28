@@ -34,7 +34,7 @@ thruput-signing = { workspace = true }
 thruput-xdr = { workspace = true }
 hex = { workspace = true }
 opentelemetry = { workspace = true }
-opentelemetry-otlp = { workspace = true }
+thruput-telemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -50,7 +50,7 @@ zeroize = { workspace = true }
 [dev-dependencies]
 jsonrpsee = { workspace = true }
 xdrs = { workspace = true }
-aws-smithy-http-client = { workspace = true }
+aws-smithy-runtime-api = { workspace = true }
 aws-smithy-types = { workspace = true }
 http = { workspace = true }
 serial_test = { workspace = true }

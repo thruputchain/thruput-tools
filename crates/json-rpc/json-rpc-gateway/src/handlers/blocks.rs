@@ -30,12 +30,6 @@ pub async fn native_block_by_height(
     context: RpcRequestContext,
     height: BlockHeight,
 ) -> Result<BlockResult, RpcServerError> {
-    let client = ctx
-        .indexer
-        .read()
-        .await
-        .clone()
-        .ok_or_else(|| RpcServerError::BackendUnavailable("indexer not connected".into()))?;
     let result = timed_backend_call(
         &ctx.metrics,
         &ctx.lanes.indexer_point,
@@ -44,14 +38,12 @@ pub async fn native_block_by_height(
         "get_block_by_height",
         INDEXER,
         backend_deadline(context, ctx.config.backend_request_timeout())?,
-        {
-            let height = height.clone();
-            async move { client.get_block_by_height(&height).await }
-        },
+        ctx.indexer_client(),
+        move |client, _| async move { client.get_block_by_height(&height).await },
         |_| true,
     )
     .await?;
-    thruput_hogd_backend::native::block_lookup(&height, result)
+    thruput_hogd_backend::native::block_lookup(height, result)
 }
 
 /// Number of transactions in the mempool.

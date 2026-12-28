@@ -92,7 +92,7 @@ mod tests {
     fn committed_report_serializes_decoded_abort_fields() {
         let report = TransferCommittedReport {
             common: report_common(),
-            block_height: thruput_json_rpc_types::BlockHeight::from(43),
+            block_height: thruput_json_rpc_types::BlockHeight::from_blocks(43),
             execution: ReceiptExecution::Abort {
                 abort_data: HexBytes(vec![0x01]),
             },
@@ -120,7 +120,7 @@ mod tests {
     fn committed_report_omits_absent_abort_fields() {
         let report = TransferCommittedReport {
             common: report_common(),
-            block_height: thruput_json_rpc_types::BlockHeight::from(43),
+            block_height: thruput_json_rpc_types::BlockHeight::from_blocks(43),
             execution: ReceiptExecution::Return {
                 return_data: HexBytes(vec![]),
             },

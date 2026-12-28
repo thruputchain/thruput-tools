@@ -9,7 +9,7 @@ use thruput_hogd_backend::{native::transaction as native_transaction, receipt::t
 use thruput_json_rpc_server::native::read::{NativeBlockPlane, NativeHistoryPlane};
 use thruput_json_rpc_server::native::read::{NativeStatePlane, StateKey};
 use thruput_json_rpc_server::native::transaction::{
-    NativeReadError, NativeTransactionReadPlane, within_native_read_deadline,
+    NativeReadError, NativeTransactionRead, NativeTransactionReadPlane, within_native_read_deadline,
 };
 use thruput_json_rpc_types::requests as input;
 use thruput_json_rpc_types::{responses as out, transaction::TxHash};
@@ -177,6 +177,20 @@ impl NativeTransactionReadPlane for HogdDevReadBackend {
         })
         .await
     }
+    #[tracing::instrument(skip_all, fields(?tx_hash))]
+    async fn native_transaction(
+        &self,
+        context: RpcRequestContext,
+        tx_hash: TxHash,
+    ) -> Result<NativeTransactionRead, NativeReadError> {
+        within_native_read_deadline(context, async {
+            Ok(native_transaction::transaction_lookup(
+                tx_hash,
+                self.transaction_info(tx_hash).await?,
+            ))
+        })
+        .await
+    }
 
     #[tracing::instrument(skip_all, fields(?tx_hash))]
     async fn native_status(
@@ -239,6 +253,14 @@ impl NativeTransactionReadPlane for HogdDevStorageReadBackend {
     ) -> Result<out::TransactionStatus, NativeReadError> {
         Err(RpcServerError::NotImplemented("getTransactionStatus".into()).into())
     }
+    #[tracing::instrument(skip_all)]
+    async fn native_transaction(
+        &self,
+        _context: RpcRequestContext,
+        _tx_hash: TxHash,
+    ) -> Result<NativeTransactionRead, NativeReadError> {
+        Err(RpcServerError::NotImplemented("getTransaction".into()).into())
+    }
 }
 
 #[async_trait]
@@ -257,7 +279,7 @@ impl thruput_json_rpc_server::native::read::NativeBlockPlane for HogdDevReadBack
                 .map_err(|error| {
                     RpcServerError::BackendUnavailable(format!("hogd-dev indexer: {error}"))
                 })?;
-            decode::block_lookup(&height, result)
+            decode::block_lookup(height, result)
         })
         .await
     }

@@ -88,17 +88,24 @@ BlockInfo {
     txs_hash: SHA256Hash,
     storage_hash: StorageHash,
     events_hash: SHA256Hash,
+    outbound_hash: SHA256Hash,
     prev_block_hash: BlockHash,
     proposal_txs_hash: SHA256Hash,
     #[serde(deserialize_with = "read_hex_list")]
     #[schemars(schema_with = "hex_list_schema")]
     upgrades: Vec<HexBytes>,
+    /// Number of transactions committed at this height.
+    #[serde(with = "crate::decimal")]
+    #[schemars(with = "crate::decimal::Decimal<u64>")]
+    transaction_count: u64,
 }
 }
 
-impl From<crate::block::BlockInfo> for BlockInfo {
-    /// Preserve every field of the canonical consensus projection.
-    fn from(block: crate::block::BlockInfo) -> Self {
+impl BlockInfo {
+    /// Preserve every field of the canonical consensus projection, with the
+    /// indexer's count of the transactions committed at that height.
+    #[must_use]
+    pub fn new(block: crate::block::BlockInfo, transaction_count: u64) -> Self {
         let crate::block::BlockInfo {
             block_hash,
             protocol,
@@ -110,6 +117,7 @@ impl From<crate::block::BlockInfo> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            outbound_hash,
             prev_block_hash,
             proposal_txs_hash,
             upgrades,
@@ -125,9 +133,11 @@ impl From<crate::block::BlockInfo> for BlockInfo {
             txs_hash,
             storage_hash,
             events_hash,
+            outbound_hash,
             prev_block_hash,
             proposal_txs_hash,
             upgrades,
+            transaction_count,
         }
     }
 }
@@ -199,6 +209,15 @@ ConfigLimits {
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
     #[schemars(schema_with = "u32_schema")]
     max_rv32_memory_bytes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[schemars(schema_with = "u32_schema")]
+    max_auth_tokens: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[schemars(schema_with = "u32_schema")]
+    max_calldata_len: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[schemars(schema_with = "u32_schema")]
+    max_return_buffer_len: Option<u32>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -207,6 +226,12 @@ ConfigLimits {
     )]
     #[schemars(with = "crate::decimal::Decimal<u64>")]
     max_tx_gas: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[schemars(schema_with = "u32_schema")]
+    min_rv32_artifact_version: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "present")]
+    #[schemars(schema_with = "u32_schema")]
+    max_rv32_artifact_version: Option<u32>,
 }
 }
 

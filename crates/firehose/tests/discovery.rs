@@ -46,7 +46,7 @@ async fn exit_codes_and_json_cover_matches_negatives_and_errors() {
         if let Some(reply) = reply {
             services.add_service(Box::new(Reply(reply)));
         }
-        servers.push(RpcServer::new(listener, services).start().await);
+        servers.push(RpcServer::new(listener, services).spawn());
     }
     let [matched, mismatch, other_program, broken] = addresses.as_slice() else {
         unreachable!()

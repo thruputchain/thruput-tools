@@ -11,11 +11,11 @@ use thruput_json_rpc_types::{
 
 use super::{
     ArtifactOptions, CliError, ContractAddress, HexBytes, Path, PreparedView, ProfileOverrides,
-    format_contract_address, prefixed_hex, prepare_view, selector_json,
+    prefixed_hex, prepare_view, selector_json,
 };
 use crate::Print;
 use crate::abort_json::AbortReport;
-use crate::codec::{decode_abort, decode_return};
+use crate::codec::{decode_abort, decode_return_with_addresses};
 use crate::result::{CommandError, CommandResult};
 
 /// Resolve the same local inputs as `view`, then simulate through an explicitly
@@ -77,7 +77,7 @@ pub fn run(
             return Err(CliError::CommandReportedFailure);
         }
     };
-    let report = NativeViewReport::new(&prepared, response);
+    let report = NativeViewReport::new(&prepared, response, print.address_formatter());
     let failure = execution_failure(&report.simulation.output);
     if !print.is_json() {
         print_response(&report, print);
@@ -199,14 +199,22 @@ struct NativeViewReport {
 }
 
 impl NativeViewReport {
-    fn new(prepared: &PreparedView, simulation: SimulationResult) -> Self {
+    fn new(
+        prepared: &PreparedView,
+        simulation: SimulationResult,
+        addresses: crate::codec::AddressFormatter,
+    ) -> Self {
         let metadata = prepared.resolved.metadata.as_ref();
         let return_value = match &simulation.output {
-            InvocationOutput::Return { return_data } => decode_return(&return_data.0, metadata),
+            InvocationOutput::Return { return_data } => {
+                decode_return_with_addresses(&return_data.0, metadata, addresses)
+            }
             _ => None,
         };
         let decoded_abort = match &simulation.output {
-            InvocationOutput::Abort { abort_data } => Some(decode_abort(&abort_data.0, metadata)),
+            InvocationOutput::Abort { abort_data } => {
+                Some(decode_abort(&abort_data.0, metadata, addresses))
+            }
             _ => None,
         };
         Self {
@@ -251,10 +259,7 @@ fn print_response(report: &NativeViewReport, print: &Print) {
         ),
     };
     let mut fields = vec![
-        (
-            "Address".into(),
-            format_contract_address(&report.common.address),
-        ),
+        ("Address".into(), print.address(&report.common.address)),
         ("Method".into(), report.common.method.clone()),
         (
             "State block height".into(),
@@ -281,7 +286,7 @@ fn print_response(report: &NativeViewReport, print: &Print) {
         _ => {}
     }
     for (index, event) in report.simulation.events.iter().enumerate() {
-        let mut parts = vec![format_contract_address(&event.address)];
+        let mut parts = vec![print.address(&event.address)];
         parts.extend(
             event
                 .topics

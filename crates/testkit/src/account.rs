@@ -149,7 +149,7 @@ impl SubmittedDeploy {
                 tx_hash: format!("{:?}", self.tx_hash),
                 status: Box::new(
                     thruput_json_rpc_types::responses::TransactionStatus::Committed {
-                        block_height: receipt.block_height.clone(),
+                        block_height: receipt.block_height,
                     },
                 ),
             });
@@ -397,9 +397,7 @@ fn native_account(dev: &TestAccount) -> PubkeyAccount {
 }
 
 fn network_hash(dev: &TestAccount, operation: &'static str) -> Result<NetworkHash> {
-    dev.network_hash
-        .clone()
-        .ok_or(TestkitError::Offline { operation })
+    dev.network_hash.ok_or(TestkitError::Offline { operation })
 }
 
 pub(crate) fn prepare_call(
@@ -503,7 +501,7 @@ mod tests {
             &attempt,
             TransactionReceipt {
                 transaction_hash: tx_hash,
-                block_height: BlockHeight::from(7),
+                block_height: BlockHeight::from_blocks(7),
                 execution: ReceiptExecution::Return {
                     return_data: thruput_json_rpc_types::hex::HexBytes(vec![]),
                 },
@@ -521,7 +519,7 @@ mod tests {
             TestkitError::TransactionNotPending {
                 status,
                 ..
-            } if matches!(status.as_ref(), TransactionStatus::Committed { block_height: height } if height == &BlockHeight::from(7))
+            } if matches!(status.as_ref(), TransactionStatus::Committed { block_height: height } if height == &BlockHeight::from_blocks(7))
         ));
     }
 
@@ -530,7 +528,7 @@ mod tests {
         let expected = TxHash(Base58(SHA256Hash::from([1; 32])));
         let observed = TransactionReceipt {
             transaction_hash: expected,
-            block_height: 7.into(),
+            block_height: BlockHeight::from_blocks(7),
             execution: ReceiptExecution::Return {
                 return_data: thruput_json_rpc_types::hex::HexBytes(vec![9; 32]),
             },
@@ -551,7 +549,7 @@ mod tests {
         else {
             panic!("missing observed receipt")
         };
-        assert_eq!(*receipt.block_height, 7);
+        assert_eq!(receipt.block_height.as_blocks(), 7);
         assert!(
             matches!(receipt.execution, ReceiptExecution::Return { return_data } if return_data.0 == vec![9; 32])
         );
@@ -568,7 +566,7 @@ mod tests {
             panic!("missing conflicting receipt")
         };
         assert_eq!(receipt.transaction_hash, mismatched.transaction_hash);
-        assert_eq!(*receipt.block_height, 7);
+        assert_eq!(receipt.block_height.as_blocks(), 7);
     }
 
     #[test]

@@ -1,12 +1,16 @@
-//! Native `getTransactionReceipt` and `getTransactionStatus` lookups.
+//! Native `getTransactionReceipt`, `getTransactionInput`, `getTransaction` and
+//! `getTransactionStatus` lookups.
 
 use crate::metrics::{LookupAdmission, LookupWaitOutcome, LookupWaitStage};
 
 use std::time::Instant;
 use thruput_hogd_backend::native::transaction as native_transaction;
 use thruput_hogd_backend::receipt as shared_receipt;
-use thruput_indexer::{IndexerBlockExplorer_IndexerBlockExplorer1_Client, indexer::TxInfoResult};
-use thruput_json_rpc_server::{RpcRequestContext, native::transaction::NativeReadError};
+use thruput_indexer::indexer::TxInfoResult;
+use thruput_json_rpc_server::{
+    RpcRequestContext,
+    native::transaction::{NativeReadError, NativeTransactionRead},
+};
 use thruput_json_rpc_types::responses as native_out;
 use thruput_json_rpc_types::transaction::TxHash;
 use thruput_node_rpc::SchedulerTransactionOutcomeBatch;
@@ -202,36 +206,13 @@ async fn scheduler_transaction_outcomes(
     }
 }
 
+/// Ask the indexer for its record of `tx_hash`, metered as one request.
 async fn indexed_transaction_info(
     ctx: &GatewayContext,
     deadline: Instant,
     tx_hash: TxHash,
 ) -> Result<TxInfoResult, RpcServerError> {
-    let maybe_indexer = tokio::time::timeout_at(deadline.into(), ctx.indexer.read())
-        .await
-        .map_err(|_| RpcServerError::BackendTimeout)?
-        .clone();
-    // timeout polls its future even when already expired; do not dispatch a late fallback.
-    if Instant::now() >= deadline {
-        return Err(RpcServerError::BackendTimeout);
-    }
-    let Some(client) = maybe_indexer.as_ref() else {
-        return Err(RpcServerError::BackendUnavailable(
-            "indexer not connected".into(),
-        ));
-    };
-    lookup_transaction_info(ctx, client, deadline, tx_hash).await
-}
-
-/// Ask the indexer for its record of `tx_hash`, metered as one request.
-async fn lookup_transaction_info(
-    ctx: &GatewayContext,
-    client: &IndexerBlockExplorer_IndexerBlockExplorer1_Client,
-    deadline: Instant,
-    tx_hash: TxHash,
-) -> Result<TxInfoResult, RpcServerError> {
     let hash = shared_receipt::tx_hash_to_wire(tx_hash);
-    let client = client.clone();
     timed_backend_call(
         &ctx.metrics,
         &ctx.lanes.indexer_point,
@@ -240,7 +221,8 @@ async fn lookup_transaction_info(
         "get_transaction_info",
         INDEXER,
         deadline,
-        async move { client.get_transaction_info(&hash).await },
+        ctx.indexer_client(),
+        move |client, _| async move { client.get_transaction_info(&hash).await },
         |_| true,
     )
     .await
@@ -269,6 +251,18 @@ pub async fn native_transaction_receipt(
     native_transaction::receipt_lookup(tx_hash, result)
 }
 
+/// Receipt and input from one metered indexer lookup.
+#[tracing::instrument(level = "debug", skip_all, fields(?tx_hash))]
+pub async fn native_transaction(
+    ctx: &GatewayContext,
+    context: RpcRequestContext,
+    tx_hash: TxHash,
+) -> Result<NativeTransactionRead, NativeReadError> {
+    let deadline = backend_deadline(context, ctx.config.backend_request_timeout())?;
+    let result = indexed_transaction_info(ctx, deadline, tx_hash).await?;
+    Ok(native_transaction::transaction_lookup(tx_hash, result))
+}
+
 /// Native status probes share the bounded lookup lane and one absolute deadline.
 #[tracing::instrument(level = "debug", skip_all, fields(?tx_hash))]
 pub async fn native_transaction_status(
@@ -295,6 +289,7 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
     use thruput_xdr::PROTOCOL_VERSION;
+    use thruput_xdr::types::BlockHeight;
 
     use rpc_driver::{ProgramError, RpcServer, ServiceMap};
     use thruput_indexer::indexer::TxInfoResult;
@@ -562,7 +557,7 @@ mod tests {
                         error_source:
                             SchedulerTransactionErrorSource::SchedulerTransactionErrorNone,
                         error_code: 0,
-                        height: 42.into(),
+                        height: BlockHeight::from_blocks(42),
                     })
                     .collect(),
             ))
@@ -617,7 +612,7 @@ mod tests {
             })),
         ));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -638,7 +633,7 @@ mod tests {
             Box::new(FakeScheduler { mode }),
         )));
         let server = RpcServer::new(listener, services);
-        let handle = server.start().await;
+        let handle = server.spawn();
         (addr, handle)
     }
 
@@ -1177,7 +1172,7 @@ mod tests {
 
         TxInfoResult::TxInfoFound {
             info: thruput_indexer::TxInfo {
-                height: 42.into(),
+                height: BlockHeight::from_blocks(42),
                 tx: ProposedTransaction {
                     signed_tx: SignedTransaction {
                         tx: Transaction {
@@ -1188,7 +1183,7 @@ mod tests {
                                 calldata: BytesM(vec![]),
                             },
                             uniquifier: Uniquifier {
-                                block_expiry_height: 0.into(),
+                                block_expiry_height: BlockHeight::ZERO,
                                 nonce: 0,
                             },
                             contracts_to_deploy: VecM(vec![]),
@@ -1224,7 +1219,7 @@ mod tests {
     fn recent_diagnostic() -> thruput_trace::TxFailureDiagnostic {
         use thruput_trace::{DbConflictCode, DbConflictDiagnostic, TxFailureDiagnostic};
         TxFailureDiagnostic {
-            attempt_height: 43.into(),
+            attempt_height: BlockHeight::from_blocks(43),
             cause: thruput_trace::TxFailureCause::TxFailureDbConflict {
                 conflict: DbConflictDiagnostic {
                     addrkey: thruput_xdr::types::AddressAndKey {
@@ -1265,10 +1260,10 @@ mod tests {
         ));
         let observation = error.observation.unwrap();
         assert_eq!(observation.transaction_hash, test_hash());
-        assert_eq!(*observation.block_height, 42);
+        assert_eq!(observation.block_height.as_blocks(), 42);
         // Status can establish commitment even when the receipt payload is unusable.
         assert!(
-            matches!(watchdog(native_transaction_status(&ctx, RpcRequestContext::unbounded(), test_hash())).await.unwrap(), native_out::TransactionStatus::Committed { block_height } if *block_height == 42)
+            matches!(watchdog(native_transaction_status(&ctx, RpcRequestContext::unbounded(), test_hash())).await.unwrap(), native_out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == 42)
         );
     }
 
@@ -1311,9 +1306,51 @@ mod tests {
         .await
         .unwrap()
         .expect("committed transaction should have a receipt");
-        assert_eq!(receipt.block_height, 42.into());
+        assert_eq!(receipt.block_height, BlockHeight::from_blocks(42));
         assert_eq!(receipt.gas_used, COMMITTED_GAS_CONSUMED);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn combined_read_projects_both_halves_from_one_indexer_lookup() {
+        // The fixture body does not hash to its receipt hash: each half keeps
+        // its own validation, so the receipt survives and the input does not.
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (addr, _indexer) = start_fake_indexer(committed_result(), calls.clone()).await;
+        let ctx = test_context(None, addr).await;
+        let read = watchdog(native_transaction(
+            &ctx,
+            RpcRequestContext::unbounded(),
+            test_hash(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let receipt = read.receipt.unwrap().expect("committed receipt");
+        assert_eq!(receipt.gas_used, COMMITTED_GAS_CONSUMED);
+        let input = read.input.unwrap_err();
+        assert!(matches!(
+            input.error,
+            RpcServerError::BackendDataInvalid { .. }
+        ));
+        assert!(input.observation.is_none());
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (addr, _indexer) = start_fake_indexer(indexer_miss(), calls.clone()).await;
+        let ctx = test_context(None, addr).await;
+        let read = watchdog(native_transaction(
+            &ctx,
+            RpcRequestContext::unbounded(),
+            test_hash(),
+        ))
+        .await
+        .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert!(read.receipt.unwrap().is_none());
+        assert!(matches!(
+            read.input.unwrap(),
+            native_out::TransactionInputResult::Unavailable {}
+        ));
     }
 
     /// Whether a scheduler lookup answered that it holds no record.
@@ -1347,7 +1384,7 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            matches!(status, native_out::TransactionStatus::Committed { block_height } if *block_height == 42)
+            matches!(status, native_out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == 42)
         );
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(gate.calls.load(Ordering::SeqCst), 0);
@@ -1401,7 +1438,7 @@ mod tests {
             FakeSchedulerMode::MempoolMiss,
             FakeSchedulerMode::Outcome(SchedulerTransactionOutcome {
                 status: Status::SchedulerTransactionDropped,
-                height: 7.into(),
+                height: BlockHeight::from_blocks(7),
                 error_source: Source::SchedulerTransactionErrorAuth,
                 error_code: 1,
             }),
@@ -1504,7 +1541,7 @@ mod tests {
             let status = native_status(&ctx, RpcRequestContext::unbounded()).await;
             if committed {
                 assert!(
-                    matches!(status.unwrap(), native_out::TransactionStatus::Committed { block_height } if *block_height == 42)
+                    matches!(status.unwrap(), native_out::TransactionStatus::Committed { block_height } if block_height.as_blocks() == 42)
                 );
             } else {
                 assert!(matches!(status, Err(RpcServerError::Overloaded(_))));
