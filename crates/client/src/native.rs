@@ -220,6 +220,7 @@ pub enum SubmitCallError {
 }
 
 /// Whether the first dispatch received authoritative proof of non-admission.
+/// `error` must come from `sendTransaction`: a refused read proves nothing.
 /// This says nothing about earlier submissions of the same transaction and never
 /// grants permission to retry. Missing admission, unfamiliar data or a conflicting
 /// supplied hash is false; request-scoped refusal may omit the optional hash.

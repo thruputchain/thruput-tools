@@ -220,6 +220,10 @@ impl Admission {
         let cost = explicit_cost(method, self.simulation_batch_calls)
             .unwrap_or(1)
             .min(self.config.client_burst.get());
+        // Free calls need no bucket, and must not use up client tracking.
+        if cost == 0 {
+            return Ok(guard);
+        }
         self.charge(extensions.get::<ClientKey>().copied(), cost, Instant::now())
             .map_err(|retry| {
                 self.metrics.admission().reject("rate_limited");
@@ -550,6 +554,17 @@ mod tests {
                 .to_bits(),
             3.0_f64.to_bits()
         );
+    }
+
+    #[test]
+    fn free_calls_do_not_track_the_client() {
+        let admission = admission("client_rate_per_sec = 1\nclient_burst = 1");
+        let mut extensions = Extensions::new();
+        extensions.insert(key(1));
+        for (method, tracked) in [("getVersionInfo", 0), ("getChainTip", 1)] {
+            assert!(admission.acquire(method, &extensions).is_ok());
+            assert_eq!(admission.tracked.load(Ordering::Relaxed), tracked);
+        }
     }
 
     #[tokio::test(start_paused = true)]
