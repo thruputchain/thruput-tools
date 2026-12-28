@@ -291,7 +291,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use async_trait::async_trait;
-    use tokio::sync::{Notify, oneshot};
+    use tokio::sync::{Notify, mpsc, oneshot};
 
     use super::{AdaptiveBatcher, BatchProcessor, deadline_cohorts};
     use crate::config::AdaptiveBatchConfig;
@@ -347,7 +347,7 @@ mod tests {
 
     const LINGER: Duration = Duration::from_millis(20);
 
-    struct RecordingProcessor(tokio::sync::mpsc::UnboundedSender<Vec<u8>>);
+    struct RecordingProcessor(mpsc::UnboundedSender<Vec<u8>>);
 
     #[async_trait]
     impl BatchProcessor for RecordingProcessor {
@@ -360,11 +360,8 @@ mod tests {
 
     fn recording_batcher(
         config: &AdaptiveBatchConfig,
-    ) -> (
-        AdaptiveBatcher<u8>,
-        tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
-    ) {
-        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    ) -> (AdaptiveBatcher<u8>, mpsc::UnboundedReceiver<Vec<u8>>) {
+        let (sender, receiver) = mpsc::unbounded_channel();
         let batcher = AdaptiveBatcher::spawn(
             "test batcher",
             "test_batcher",
@@ -400,7 +397,7 @@ mod tests {
         tokio::time::sleep(LINGER.checked_sub(Duration::from_millis(2)).unwrap()).await;
         assert!(matches!(
             received.try_recv(),
-            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+            Err(mpsc::error::TryRecvError::Empty)
         ));
         assert_eq!(received.recv().await.unwrap(), [1]);
         assert!((LINGER..=LINGER + Duration::from_millis(1)).contains(&start.elapsed()));
@@ -499,7 +496,7 @@ mod tests {
         }
         let (capture, _provider, subscriber) = crate::telemetry::test_support::subscriber();
         let _guard = tracing::subscriber::set_default(subscriber);
-        let (sender, ingress) = tokio::sync::mpsc::channel(200);
+        let (sender, ingress) = mpsc::channel(200);
         let mut expected = Vec::new();
         let mut replies = Vec::new();
         for index in 0..150 {
