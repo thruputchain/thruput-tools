@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Token history
+
+`thruput token transfers` reads ERC20 and Token transfers, mints and burns
+in the same page. Participant filters and cursors apply to both standards.
+Omit `--cursor` on the first run after upgrading because the node rejects
+cursors from the ERC20-only query.
+
 ## 0.50.0-rc.4
 
 ### Protocol 0.87.0 and Rust SDK
