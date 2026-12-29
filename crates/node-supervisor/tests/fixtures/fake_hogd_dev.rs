@@ -33,7 +33,7 @@ use thruput_node_rpc::{
     BlockID, ConsensusValue, CoordinatorRegistrationOutcome, DbSchedResult, DbTip, ExpectedDBTip,
     ParallelBatch, ParallelNondeterministicProposalDataBatch, ParallelSignedTransactionBatch,
     ParallelSignedTransactionHashBatch, PendingTxCount, Proposal, ProposalTxs, ProposalTxsHash,
-    RPCError, SchedGatewayIntroOutcome, SchedGatewaySubmitOutcome, SchedGatewaySubmitOutcomeBatch,
+    RPCError, SchedGatewayIntroOutcome, SchedGatewaySubmitBatchResult, SchedGatewaySubmitOutcome,
     SchedulerCommitOutcome, SchedulerGetTipResult, SchedulerProposalResult, SchedulerProposedBlock,
     SchedulerTransactionOutcomeBatch, SchedulerValidationResult,
     sched_coord::{SchedulerCoord_SchedulerCoord1, SchedulerCoord_SchedulerCoord1_Dispatcher},
@@ -1292,14 +1292,16 @@ impl SchedGateway_SchedGateway1 for FakeSchedulerGateway {
     async fn schedgateway_submit_tx_batch(
         &self,
         batch: ParallelSignedTransactionBatch,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, ProgramError> {
+    ) -> Result<SchedGatewaySubmitBatchResult, ProgramError> {
         self.0.admit_batch(&batch).await?;
         let outcome = if self.0.mode == FakeSchedulerMode::GatewaySubmitRejected {
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAuthenticationRejected
         } else {
             SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted
         };
-        Ok(VecM(vec![outcome; batch.segment_tokens.0.len()]))
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+            outcomes: VecM(vec![outcome; batch.segment_tokens.0.len()]),
+        })
     }
 
     async fn schedgateway_get_tip(&self) -> Result<ExpectedDBTip, ProgramError> {

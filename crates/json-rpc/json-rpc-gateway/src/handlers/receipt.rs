@@ -321,7 +321,7 @@ mod tests {
     };
     use thruput_node_rpc::{
         ExpectedDBTip, ParallelSignedTransactionBatch, PendingTxCount, SchedGatewayIntroOutcome,
-        SchedGatewaySubmitOutcomeBatch, SchedulerTransactionOutcomeBatch,
+        SchedGatewaySubmitBatchResult, SchedulerTransactionOutcomeBatch,
         sched_gateway::{
             SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Client,
             SchedGateway_SchedGateway1_Dispatcher,
@@ -493,7 +493,7 @@ mod tests {
         async fn schedgateway_submit_tx_batch(
             &self,
             _arg0: ParallelSignedTransactionBatch,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, ProgramError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, ProgramError> {
             panic!("bug: status tests should not submit")
         }
 

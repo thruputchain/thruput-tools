@@ -47,15 +47,18 @@ impl SubmitSink for RecordingSink {
     async fn submit(
         &self,
         batch: SubmitBatch<Vec<u8>>,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
         let count = batch.segment_tokens.0.len();
         self.batches
             .lock()
             .expect("bug: test batch lock should be available")
             .push(batch);
-        Ok(VecM(
-            vec![SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted; count],
-        ))
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+            outcomes: VecM(vec![
+                SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted;
+                count
+            ]),
+        })
     }
 }
 
@@ -64,7 +67,7 @@ impl SubmitSink for GatedSink {
     async fn submit(
         &self,
         batch: SubmitBatch<Vec<u8>>,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
         let count = batch.segment_tokens.0.len();
         self.batches
             .lock()
@@ -76,9 +79,12 @@ impl SubmitSink for GatedSink {
             .await
             .expect("bug: test semaphore should remain open")
             .forget();
-        Ok(VecM(
-            vec![SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted; count],
-        ))
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+            outcomes: VecM(vec![
+                SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted;
+                count
+            ]),
+        })
     }
 }
 
@@ -494,14 +500,17 @@ async fn scheduler_timeout_does_not_wedge_later_submissions() {
         async fn submit(
             &self,
             batch: SubmitBatch<Vec<u8>>,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
             let count = batch.segment_tokens.0.len();
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             }
-            Ok(VecM(
-                vec![SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted; count],
-            ))
+            Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+                outcomes: VecM(vec![
+                    SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted;
+                    count
+                ]),
+            })
         }
     }
 
@@ -561,7 +570,7 @@ async fn scheduler_failure_is_returned_to_every_batched_request() {
         async fn submit(
             &self,
             _batch: SubmitBatch<Vec<u8>>,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
             Err(RpcServerError::BackendUnavailable("test failure".into()))
         }
     }
@@ -618,8 +627,10 @@ impl SubmitSink for OutcomeSink {
     async fn submit(
         &self,
         _batch: SubmitBatch<Vec<u8>>,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
-        Ok(VecM(self.0.clone()))
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+            outcomes: VecM(self.0.clone()),
+        })
     }
 }
 
@@ -697,6 +708,23 @@ async fn malformed_cardinality_fails_every_waiter_without_waking_driver() {
         );
         assert!(!woke);
     }
+}
+
+#[test]
+fn undecodable_batch_refuses_every_transaction() {
+    use thruput_json_rpc_types::error::native::AttemptAdmission;
+    let attempt = SubmissionAttempt::default();
+    assert!(attempt.begin_dispatch());
+    let mut native = item(vec![1]);
+    native.attempt = Some(attempt.clone());
+
+    let results = submission_results(
+        &[native, item(vec![2])],
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchMalformed),
+    );
+
+    assert_eq!(results, vec![Err(shared_scheduler::malformed_batch()); 2]);
+    assert!(matches!(attempt.cancel(), AttemptAdmission::Rejected));
 }
 
 #[tokio::test]

@@ -27,7 +27,7 @@ use thruput_hogd_backend::submit::{self as shared_submit, SubmitBatch};
 use thruput_json_rpc_server::{RpcRequestContext, native::transaction::SubmissionAttempt};
 use thruput_json_rpc_types::error::outcome_for_code;
 use thruput_json_rpc_types::transaction::TxHash;
-use thruput_node_rpc::SchedGatewaySubmitOutcomeBatch;
+use thruput_node_rpc::SchedGatewaySubmitBatchResult;
 use tokio::sync::{RwLock, oneshot};
 use tracing::Instrument;
 
@@ -47,7 +47,7 @@ pub trait SubmitSink: Send + Sync + 'static {
         &self,
         batch: SubmitBatch<Vec<u8>>,
         deadline: Instant,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError>;
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError>;
 }
 
 /// Production sink: forwards to the hogd scheduler's
@@ -81,7 +81,7 @@ impl SubmitSink for SchedulerSink {
         &self,
         batch: SubmitBatch<Vec<u8>>,
         deadline: Instant,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
         let client = self.scheduler.read().await.clone();
         match client {
             None => Err(RpcServerError::BackendUnavailable(
@@ -265,7 +265,18 @@ impl BatchProcessor for SubmitProcessor {
                         let _ = item.reply.send(Err(error.clone()));
                     }
                 }
-                Ok(outcomes) if outcomes.0.len() != cohort.len() => {
+                Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchMalformed) => {
+                    let error = shared_scheduler::malformed_batch();
+                    let outcome = outcome_for_submit_error(&error);
+                    for item in cohort {
+                        item.attempt.rejected();
+                        item.outcome.observe(&self.metrics, outcome);
+                        let _ = item.reply.send(Err(error.clone()));
+                    }
+                }
+                Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK { outcomes })
+                    if outcomes.0.len() != cohort.len() =>
+                {
                     let error = RpcServerError::invalid_data(
                         BackendDataInvalidReason::InvalidCardinality,
                         "scheduler submission outcome count mismatch",
@@ -276,7 +287,7 @@ impl BatchProcessor for SubmitProcessor {
                         let _ = item.reply.send(Err(error.clone()));
                     }
                 }
-                Ok(outcomes) => {
+                Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK { outcomes }) => {
                     for (item, scheduler_outcome) in cohort.into_iter().zip(outcomes.0) {
                         let result = shared_scheduler::native_submit_result(
                             scheduler_outcome,
@@ -285,6 +296,14 @@ impl BatchProcessor for SubmitProcessor {
                         item.outcome
                             .observe(&self.metrics, outcome_for_submit_result(&result));
                         let _ = item.reply.send(result);
+                    }
+                }
+                Ok(other) => {
+                    let error = shared_scheduler::unknown_batch_outcome(&other);
+                    let outcome = outcome_for_submit_error(&error);
+                    for item in cohort {
+                        item.outcome.observe(&self.metrics, outcome);
+                        let _ = item.reply.send(Err(error.clone()));
                     }
                 }
             }
@@ -501,7 +520,7 @@ mod tests {
         seen: Mutex<Vec<usize>>,
         deadlines: Mutex<Vec<Instant>>,
         pending: Mutex<VecDeque<oneshot::Receiver<Result<(), RpcServerError>>>>,
-        outcomes: Mutex<VecDeque<Vec<SchedGatewaySubmitOutcome>>>,
+        results: Mutex<VecDeque<SchedGatewaySubmitBatchResult>>,
         entered: Notify,
         finished: Notify,
     }
@@ -526,7 +545,13 @@ mod tests {
         }
 
         fn queue_outcomes(&self, outcomes: Vec<SchedGatewaySubmitOutcome>) {
-            self.outcomes.lock().unwrap().push_back(outcomes);
+            self.queue_result(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+                outcomes: VecM(outcomes),
+            });
+        }
+
+        fn queue_result(&self, result: SchedGatewaySubmitBatchResult) {
+            self.results.lock().unwrap().push_back(result);
         }
     }
 
@@ -536,7 +561,7 @@ mod tests {
             &self,
             batch: SubmitBatch<Vec<u8>>,
             deadline: Instant,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
             let size = batch.segment_bytes.0.len();
             self.seen.lock().unwrap().push(size);
             self.deadlines.lock().unwrap().push(deadline);
@@ -552,15 +577,15 @@ mod tests {
             };
             self.finished.notify_one();
             released?;
-            let outcomes = self
-                .outcomes
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or_else(|| {
-                    vec![SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted; size]
-                });
-            Ok(VecM(outcomes))
+            let queued = self.results.lock().unwrap().pop_front();
+            Ok(queued.unwrap_or_else(
+                || SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+                    outcomes: VecM(vec![
+                        SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted;
+                        size
+                    ]),
+                },
+            ))
         }
     }
 
@@ -576,15 +601,15 @@ mod tests {
             &self,
             _batch: SubmitBatch<Vec<u8>>,
             deadline: Instant,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
             self.deadlines.lock().unwrap().push(deadline);
             if deadline < self.cutoff {
                 self.valid.store(false, Ordering::SeqCst);
                 Err(RpcServerError::BackendTimeout)
             } else if self.valid.load(Ordering::SeqCst) {
-                Ok(VecM(vec![
-                    SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted,
-                ]))
+                Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+                    outcomes: VecM(vec![SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted]),
+                })
             } else {
                 Err(RpcServerError::BackendUnavailable(
                     "scheduler invalidated by older timeout".into(),
@@ -1405,6 +1430,41 @@ mod tests {
             "groundhog_gateway_submitted_transactions_total{outcome=\"backend_unavailable\"} 2"
         ));
     }
+
+    #[tokio::test]
+    async fn undecodable_batch_refuses_every_transaction() {
+        use thruput_json_rpc_types::error::native::AttemptAdmission;
+        let sink = MockSink::arc();
+        sink.queue_result(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchMalformed);
+        let processor = SubmitProcessor {
+            sink,
+            metrics: GatewayMetrics::for_tests(),
+            max_deadline_skew: Duration::from_secs(1),
+        };
+        let mut items = vec![];
+        let mut waiters = vec![];
+        for byte in [1, 2] {
+            let attempt = SubmissionAttempt::default();
+            let (reply, receiver) = oneshot::channel();
+            items.push(Item {
+                attempt: attempt.clone(),
+                tx_bytes: vec![byte],
+                reply,
+                outcome: OutcomeOnce::default(),
+                backend_deadline: Instant::now() + Duration::from_secs(1),
+            });
+            waiters.push((receiver, attempt));
+        }
+        processor.process(items).await;
+        for (receiver, attempt) in waiters {
+            assert_eq!(
+                receiver.await.unwrap(),
+                Err(shared_scheduler::malformed_batch())
+            );
+            assert!(matches!(attempt.cancel(), AttemptAdmission::Rejected));
+        }
+    }
+
     #[tokio::test]
     async fn native_worker_cancellation_loses_reply_without_claiming_refusal() {
         use thruput_json_rpc_types::error::native::AttemptAdmission;

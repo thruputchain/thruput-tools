@@ -28,7 +28,7 @@ use thruput_json_rpc_types::{
 };
 use thruput_node_rpc::{
     ExpectedDBTip, ParallelSignedTransactionBatch, PendingTxCount, RPCError,
-    SchedGatewayIntroOutcome, SchedGatewaySubmitOutcome, SchedGatewaySubmitOutcomeBatch,
+    SchedGatewayIntroOutcome, SchedGatewaySubmitBatchResult, SchedGatewaySubmitOutcome,
     SchedulerTransactionOutcomeBatch,
     sched_gateway::{
         SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Client,
@@ -98,11 +98,13 @@ impl SchedGateway_SchedGateway1 for FakeScheduler {
     async fn schedgateway_submit_tx_batch(
         &self,
         batch: ParallelSignedTransactionBatch,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, ProgramError> {
-        Ok(VecM(vec![
+    ) -> Result<SchedGatewaySubmitBatchResult, ProgramError> {
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+            outcomes: VecM(vec![
                 SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted;
                 batch.segment_tokens.0.len()
-            ]))
+            ]),
+        })
     }
 
     async fn schedgateway_get_tip(&self) -> Result<ExpectedDBTip, ProgramError> {
