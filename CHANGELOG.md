@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Protocol 0.89.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.89.0. Run the gateway with a
+matching hogd build (`hogp/374fe37eb57eafc`).
+
+New contract projects pin Rust SDK 0.68.0-rc.8. Use the same SDK version in
+existing projects that share XDR types with the new client or testkit.
+
 ### Token history
 
 `thruput token transfers` reads ERC20 and Token transfers, mints and burns
