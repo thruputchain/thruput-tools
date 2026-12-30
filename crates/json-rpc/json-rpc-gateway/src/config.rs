@@ -172,11 +172,10 @@ impl FromStr for HealthBackend {
 /// Adaptive-batching policy.
 ///
 /// Incoming client requests are accumulated and packed into one
-/// backend RPC per fired batch. There is **no time-based flush**: the
-/// only trigger is "a slot opened up under `max_inflight_batches`".
-/// At low load a single arrival fires immediately as a batch of one
-/// (zero added latency); at high load new arrivals pile up while a
-/// batch is in flight and drain together when it completes.
+/// backend RPC per fired batch. When a worker slot is available, the
+/// shard drains queued requests up to `max_size`. By default it sends
+/// the batch immediately. An optional linger lets a small batch wait
+/// for more arrivals until its target size or deadline.
 ///
 /// Used for both `sendTransaction` (packing tx blobs into
 /// `schedgateway_submit_tx_batch`) and state reads
@@ -204,6 +203,16 @@ pub struct AdaptiveBatchConfig {
     /// Bounded depth of the per-shard ingress channel. When full,
     /// new requests fail immediately with `Overloaded`.
     pub ingress_queue_depth: usize,
+
+    /// Maximum time in milliseconds to wait for more items after taking
+    /// the first item. Defaults to zero (immediate dispatch).
+    /// A batch never waits more than a tenth of the backend time any of its
+    /// requests has left.
+    pub linger_ms: u64,
+
+    /// Size at which a lingering batch fires early, capped by `max_size`.
+    /// Defaults to 64. A value of 0 or 1 disables lingering.
+    pub linger_target_size: usize,
 }
 
 impl Default for AdaptiveBatchConfig {
@@ -213,6 +222,8 @@ impl Default for AdaptiveBatchConfig {
             max_inflight_batches: 4,
             max_size: 1000,
             ingress_queue_depth: 10_000,
+            linger_ms: 0,
+            linger_target_size: 64,
         }
     }
 }
@@ -716,6 +727,25 @@ mod tests {
         assert_eq!(config.listen_address, "127.0.0.1:9999");
         assert_eq!(config.batch.max_size, 10);
         assert_eq!(config.tip.max_inflight_tips, 2);
+    }
+
+    #[test]
+    fn adaptive_batch_linger_toml_defaults_and_overrides() {
+        let defaults =
+            toml::from_str::<GatewayConfig>("[batch]\nmax_size = 10\n[storage]\nmax_size = 20")
+                .unwrap();
+        for slot in [defaults.batch, defaults.storage] {
+            assert_eq!(slot.linger_ms, 0);
+            assert_eq!(slot.linger_target_size, 64);
+        }
+
+        let config =
+            toml::from_str::<GatewayConfig>("[batch]\nlinger_ms = 2\nlinger_target_size = 8")
+                .unwrap();
+        assert_eq!(config.batch.linger_ms, 2);
+        assert_eq!(config.batch.linger_target_size, 8);
+        assert_eq!(config.storage.linger_ms, 0);
+        assert_eq!(config.storage.linger_target_size, 64);
     }
 
     #[test]
