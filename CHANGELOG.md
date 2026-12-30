@@ -7,6 +7,11 @@
 The gateway, faucet and CLI use protocol 0.89.0. Run the gateway with a
 matching hogd build (`hogp/374fe37eb57eafc`).
 
+The CLI defaults to hog-devnode 0.1.38-rc.7. A saved selection of an earlier
+version causes a protocol mismatch at startup. Run
+`thruput toolchain use 0.1.38-rc.7` to replace it. Update or remove any binary
+override, which takes precedence over that selection.
+
 New contract projects pin Rust SDK 0.68.0-rc.8. Use the same SDK version in
 existing projects that share XDR types with the new client or testkit.
 
