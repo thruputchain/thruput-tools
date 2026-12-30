@@ -35,6 +35,7 @@ pub mod db_gateway;
 pub mod event;
 pub mod indexer;
 pub mod intro;
+pub mod negotiate;
 pub mod receipt;
 pub mod scheduler;
 pub mod status;
