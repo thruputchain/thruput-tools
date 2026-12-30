@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.50.0-rc.5
 
 ### Protocol 0.89.0 and Rust SDK
 
