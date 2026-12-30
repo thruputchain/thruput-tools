@@ -45,10 +45,21 @@ use rpc_driver::{
 /// private, trusted network.
 pub const HOGD_LARGE_MESSAGE_SIZE: u32 = 64 * 1024 * 1024;
 
+/// Maximum RPC message accepted from the scheduler coordinator, which can
+/// return a full proposal up to hogd's bulk RPC limit. This is the RPC record
+/// ceiling because the high bit marks the final fragment.
+pub const HOGD_PROPOSAL_MESSAGE_SIZE: u32 = 0x7FFF_FFFF;
+
 /// Build a client configuration that accepts protocol-sized responses from a
 /// trusted hogd endpoint.
 pub fn hogd_large_message_config() -> ConnectionConfig {
     ConnectionConfig::new(Some(HOGD_LARGE_MESSAGE_SIZE), ServiceMap::new())
+}
+
+/// Build a client configuration that accepts full proposals from the trusted
+/// scheduler coordinator.
+pub fn hogd_proposal_message_config() -> ConnectionConfig {
+    ConnectionConfig::new(Some(HOGD_PROPOSAL_MESSAGE_SIZE), ServiceMap::new())
 }
 
 /// Bytes a multiplexed connection may hold unsent before it refuses new
