@@ -418,7 +418,7 @@ RpcMethodFailed
 
 NativeRpcFailure
   code: native_rpc_failure
-  hint text: check the endpoint and retained evidence before choosing a recovery action
+  hint: computed
   details: computed
 
 LocalFundingAttempt

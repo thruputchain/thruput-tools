@@ -560,7 +560,7 @@ fn ensure_local_airdrop_success(
     let decoded_abort =
         crate::tx_utils::decode_receipt_abort(receipt, None, format_contract_address);
     if matches!(receipt.execution, ReceiptExecution::Abort { .. })
-        && crate::codec::is_erc20_too_large(decoded_abort.as_ref())
+        && crate::codec::is_token_too_large(decoded_abort.as_ref())
     {
         return Err(insufficient_local_faucet_error(
             prepared.raw_amount,

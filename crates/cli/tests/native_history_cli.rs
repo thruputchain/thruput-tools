@@ -165,9 +165,10 @@ fn empty_event_page_keeps_continuation_and_topic_filters() {
 #[test]
 fn invalid_cursor_is_reported_without_retry_or_restart() {
     let error = json!({"kind":"invalidCursor"});
-    for (method, command_name) in [
-        ("getTransactionsByRootAddress", "tx"),
-        ("getEvents", "events"),
+    for (method, command_name, action) in [
+        ("getTransactionsByRootAddress", "tx", "list"),
+        ("getEvents", "events", "list"),
+        ("getEvents", "token", "transfers"),
     ] {
         let endpoint = server(
             method,
@@ -179,7 +180,7 @@ fn invalid_cursor_is_reported_without_retry_or_restart() {
         );
         let report = command(
             endpoint.url(),
-            &[command_name, "list", &address(), "--cursor", "0x0102"],
+            &[command_name, action, &address(), "--cursor", "0x0102"],
             false,
         );
         assert_eq!(
@@ -187,6 +188,12 @@ fn invalid_cursor_is_reported_without_retry_or_restart() {
             "{report}"
         );
         assert_eq!(report["error"]["details"]["rpcError"]["data"], error);
+        assert!(
+            report["error"]["hint"]
+                .as_str()
+                .unwrap()
+                .contains("omit `--cursor`")
+        );
         assert_eq!(endpoint.stop().len(), 2);
     }
 }
