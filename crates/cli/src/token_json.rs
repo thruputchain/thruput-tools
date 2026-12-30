@@ -35,7 +35,7 @@ pub enum TokenParticipantFilter {
     },
 }
 
-/// Semantic kind encoded by a canonical ERC20 transfer event.
+/// Semantic kind encoded by an ERC20 or Token event.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum TokenTransferKind {
@@ -52,7 +52,7 @@ pub enum TokenTransferDecodeStatus {
     Malformed,
 }
 
-/// Canonical projection of one valid ERC20 transfer event.
+/// Canonical projection of one valid ERC20 or Token movement.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct DecodedTokenTransferReport {

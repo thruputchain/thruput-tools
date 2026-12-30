@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.50.0-rc.5
+
+### Protocol 0.88.0 and Rust SDK
+
+The gateway, faucet and CLI use protocol 0.88.0. Run the gateway with a
+matching hogd build (`hogp/86a6bc16101785e`). 0.88.0 changes only messages
+between validators, so the JSON-RPC wire format stays the same.
+
+The CLI defaults to hog-devnode 0.1.38-rc.7. A saved selection of an earlier
+version causes a protocol mismatch at startup. Run
+`thruput toolchain use 0.1.38-rc.7` to replace it. Update or remove any binary
+override, which takes precedence over that selection.
+
+New contract projects pin Rust SDK 0.68.0-rc.7. Use the same SDK version in
+existing projects that share XDR types with the new client or testkit.
+
+### Token history
+
+`thruput token transfers` reads ERC20 and Token transfers, mints and burns
+in the same page. Participant filters and cursors apply to both standards.
+Omit `--cursor` on the first run after upgrading because the node rejects
+cursors from the ERC20-only query.
+
 ## 0.50.0-rc.4
 
 ### Protocol 0.87.0 and Rust SDK

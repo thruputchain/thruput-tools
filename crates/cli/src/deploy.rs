@@ -441,7 +441,7 @@ fn is_insufficient_deploy_funding(
     prepared: Option<&PreparedDeploy>,
 ) -> bool {
     // Forwarded errors do not identify their stage. An initializer may also
-    // transfer tokens, so its ERC20 error is not proof of a funding failure.
+    // transfer tokens, so its token error is not proof of a funding failure.
     if prepared.is_some_and(|prepared| {
         prepared
             .native
@@ -453,7 +453,7 @@ fn is_insufficient_deploy_funding(
     if !matches!(receipt.execution, ReceiptExecution::Abort { .. }) {
         return false;
     }
-    crate::codec::is_erc20_too_large(decoded_abort)
+    crate::codec::is_token_too_large(decoded_abort)
 }
 
 fn deploy_funding_commands(prepared: &PreparedDeploy, address: &str) -> [String; 2] {
