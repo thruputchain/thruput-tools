@@ -21,6 +21,7 @@ xdrs = { workspace = true }
 thruput-json-rpc-types = { workspace = true }
 thruput-signing = { workspace = true }
 thruput-xdr = { workspace = true }
+getrandom = { workspace = true }
 hex = { workspace = true }
 clap = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
