@@ -474,10 +474,21 @@ fn outcome_for_submit_error(err: &RpcServerError) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use thruput_node_rpc::SchedGatewaySubmitOutcome;
+    use rpc_driver::{ProgramError, RpcServer, ServiceMap};
+    use thruput_node_rpc::{
+        ExpectedDBTip, ParallelSignedTransactionBatch, PendingTxCount, SchedGatewayIntroOutcome,
+        SchedGatewaySubmitOutcome, SchedulerTransactionOutcomeBatch,
+        sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
+    };
+    use thruput_scp::network::ProtocolCommit;
+    use thruput_xdr::PROTOCOL_VERSION;
+    use thruput_xdr::transaction::{OptSignedTransactionBatch, TransactionHashBatch};
+    use tokio::net::TcpListener;
     use xdr_common::VecM;
 
     use super::*;
+    use crate::config::X23MultiplexConnections;
+    use crate::context::connect_optional_scheduler;
     use crate::health::{GatewayHealthSnapshot, HealthStatus};
     use std::collections::VecDeque;
     use std::sync::{
@@ -1468,6 +1479,102 @@ mod tests {
             );
             assert!(matches!(attempt.cancel(), AttemptAdmission::Rejected));
         }
+    }
+
+    /// A scheduler that cannot decode its first batch and admits the rest.
+    struct MalformedOnceScheduler(AtomicBool);
+
+    #[allow(refining_impl_trait)]
+    impl SchedGateway_SchedGateway1 for MalformedOnceScheduler {
+        async fn schedgateway_intro(
+            &self,
+            _: ProtocolCommit,
+        ) -> Result<SchedGatewayIntroOutcome, ProgramError> {
+            Ok(SchedGatewayIntroOutcome::SchedGatewayIntroSuccess)
+        }
+
+        async fn schedgateway_submit_tx_batch(
+            &self,
+            batch: ParallelSignedTransactionBatch,
+        ) -> Result<SchedGatewaySubmitBatchResult, ProgramError> {
+            if !self.0.swap(true, Ordering::SeqCst) {
+                return Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchMalformed);
+            }
+            Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+                outcomes: VecM(vec![
+                    SchedGatewaySubmitOutcome::SchedGatewaySubmitAdmitted;
+                    batch.segment_bytes.0.len()
+                ]),
+            })
+        }
+
+        async fn schedgateway_get_tip(&self) -> Result<ExpectedDBTip, ProgramError> {
+            panic!("bug: submit test should not read the tip")
+        }
+
+        async fn schedgateway_lookup_tx(
+            &self,
+            _: TransactionHashBatch,
+        ) -> Result<OptSignedTransactionBatch, ProgramError> {
+            panic!("bug: submit test should not look up transactions")
+        }
+
+        async fn schedgateway_lookup_transaction_outcomes(
+            &self,
+            _: TransactionHashBatch,
+        ) -> Result<SchedulerTransactionOutcomeBatch, ProgramError> {
+            panic!("bug: submit test should not look up transaction outcomes")
+        }
+
+        async fn schedgateway_pending_tx_count(&self) -> Result<PendingTxCount, ProgramError> {
+            panic!("bug: submit test should not read the pending count")
+        }
+    }
+
+    #[tokio::test]
+    async fn undecodable_batch_keeps_the_scheduler_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut services = ServiceMap::new();
+        services.add_service(Box::new(SchedGateway_SchedGateway1_Dispatcher::new(
+            Box::new(MalformedOnceScheduler(AtomicBool::new(false))),
+        )));
+        let server = RpcServer::new(listener, services).spawn();
+        let client = connect_optional_scheduler(
+            X23MultiplexConnections::default(),
+            &addr.to_string(),
+            PROTOCOL_VERSION,
+            None,
+        )
+        .await
+        .unwrap()
+        .expect("test scheduler should connect");
+        let generation = client.generation();
+        let scheduler = Arc::new(RwLock::new(Some(client)));
+        let timeout = Duration::from_secs(5);
+        let sink = SchedulerSink::new(scheduler.clone(), GatewayMetrics::for_tests(), timeout);
+        let submit = || {
+            let batch = shared_submit::pack(vec![vec![1]]).unwrap();
+            sink.submit(batch, Instant::now() + timeout)
+        };
+
+        assert!(matches!(
+            submit().await,
+            Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchMalformed)
+        ));
+        assert_eq!(
+            scheduler
+                .read()
+                .await
+                .as_ref()
+                .map(SchedulerClient::generation),
+            Some(generation)
+        );
+        assert!(matches!(
+            submit().await,
+            Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK { .. })
+        ));
+        server.abort();
     }
 
     #[tokio::test]
