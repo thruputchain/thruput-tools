@@ -14,7 +14,7 @@ use thruput_json_rpc_server::{
 };
 use thruput_json_rpc_types::error::native::BackendDataInvalidReason;
 use thruput_node_rpc::{
-    SchedGatewaySubmitOutcomeBatch, sched_gateway::SchedGateway_SchedGateway1_Client,
+    SchedGatewaySubmitBatchResult, sched_gateway::SchedGateway_SchedGateway1_Client,
 };
 use tokio::{
     sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot},
@@ -40,7 +40,7 @@ trait SubmitSink: Send + Sync + 'static {
     async fn submit(
         &self,
         batch: SubmitBatch<Vec<u8>>,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError>;
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError>;
 }
 
 struct SchedulerSink {
@@ -52,7 +52,7 @@ impl SubmitSink for SchedulerSink {
     async fn submit(
         &self,
         batch: SubmitBatch<Vec<u8>>,
-    ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+    ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
         self.scheduler
             .schedgateway_submit_tx_batch(&batch)
             .await
@@ -343,19 +343,23 @@ async fn run(
 
 fn submission_results(
     cohort: &[Item],
-    result: Result<SchedGatewaySubmitOutcomeBatch, RpcServerError>,
+    result: Result<SchedGatewaySubmitBatchResult, RpcServerError>,
 ) -> Vec<Result<(), RpcServerError>> {
     match result {
-        Ok(outcomes) if outcomes.0.len() == cohort.len() => outcomes
-            .0
-            .into_iter()
-            .zip(cohort)
-            .map(|(outcome, item)| match &item.attempt {
-                Some(attempt) => shared_scheduler::native_submit_result(outcome, attempt),
-                None => shared_scheduler::submit_result(outcome),
-            })
-            .collect(),
-        Ok(outcomes) => cohort
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK { outcomes })
+            if outcomes.0.len() == cohort.len() =>
+        {
+            outcomes
+                .0
+                .into_iter()
+                .zip(cohort)
+                .map(|(outcome, item)| match &item.attempt {
+                    Some(attempt) => shared_scheduler::native_submit_result(outcome, attempt),
+                    None => shared_scheduler::submit_result(outcome),
+                })
+                .collect()
+        }
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK { outcomes }) => cohort
             .iter()
             .map(|item| {
                 let error = if item.attempt.is_some() {
@@ -373,6 +377,16 @@ fn submission_results(
                 Err(error)
             })
             .collect(),
+        Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchMalformed) => cohort
+            .iter()
+            .map(|item| {
+                if let Some(attempt) = &item.attempt {
+                    attempt.rejected();
+                }
+                Err(shared_scheduler::malformed_batch())
+            })
+            .collect(),
+        Ok(other) => vec![Err(shared_scheduler::unknown_batch_outcome(&other)); cohort.len()],
         Err(error) => vec![Err(error); cohort.len()],
     }
 }
@@ -381,7 +395,7 @@ async fn submit_before(
     sink: &Arc<dyn SubmitSink>,
     batch: SubmitBatch<Vec<u8>>,
     deadline: Instant,
-) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
     let submit = sink.submit(batch);
     tokio::time::timeout_at(deadline.into(), submit)
         .await

@@ -867,7 +867,7 @@ mod tests {
     };
     use thruput_node_rpc::{
         ExpectedDBTip, ParallelSignedTransactionBatch, PendingTxCount,
-        SchedGatewaySubmitOutcomeBatch, SchedulerTransactionOutcomeBatch,
+        SchedGatewaySubmitBatchResult, SchedulerTransactionOutcomeBatch,
         sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
     };
     use thruput_trace::view::TransactionViewQuery;
@@ -960,7 +960,7 @@ mod tests {
         async fn schedgateway_submit_tx_batch(
             &self,
             _batch: ParallelSignedTransactionBatch,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, ProgramError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, ProgramError> {
             panic!("bug: intro test should not submit")
         }
 

@@ -1,8 +1,119 @@
 {
   "component": "hog-devnode",
   "schemaVersion": 1,
-  "defaultVersion": "0.1.38-rc.7",
+  "defaultVersion": "0.1.38-rc.8",
   "versions": {
+    "0.1.38-rc.8": {
+      "source": {
+        "ref": "v0.1.38-rc.8",
+        "repository": "thruputchain/hogd"
+      },
+      "targets": {
+        "aarch64-apple-darwin": {
+          "archive": "hog-devnode_0.1.38-rc.8_aarch64-apple-darwin.tar.gz",
+          "compatibility": {
+            "minimumVersion": "26.0",
+            "os": "macos"
+          },
+          "files": [
+            {
+              "kind": "artifact",
+              "path": "contracts/genesis_root.rv32a"
+            },
+            {
+              "kind": "executable",
+              "path": "hog-devnode"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libc++.1.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libc++abi.1.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libcrypto.3.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libjemalloc.2.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/liblz4.1.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libsnappy.1.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libssl.3.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libunwind.1.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libz.1.dylib"
+            },
+            {
+              "kind": "runtimeLibrary",
+              "path": "lib/libzstd.1.dylib"
+            }
+          ],
+          "layoutVersion": 1,
+          "objectKey": "hog-devnode/0.1.38-rc.8/hog-devnode_0.1.38-rc.8_aarch64-apple-darwin.tar.gz",
+          "sha256": "e334b3a0c2930119df6d7a802fa30809dbff1f7707dd2bbf5e74953aa740984c",
+          "size": 10150113
+        },
+        "aarch64-unknown-linux-gnu": {
+          "archive": "hog-devnode_0.1.38-rc.8_aarch64-unknown-linux-gnu.tar.gz",
+          "compatibility": {
+            "libc": "glibc",
+            "minimumVersion": "2.38"
+          },
+          "files": [
+            {
+              "kind": "artifact",
+              "path": "contracts/genesis_root.rv32a"
+            },
+            {
+              "kind": "executable",
+              "path": "hog-devnode"
+            }
+          ],
+          "layoutVersion": 1,
+          "objectKey": "hog-devnode/0.1.38-rc.8/hog-devnode_0.1.38-rc.8_aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "4bd8dc9ebdda45986ad263b65c1c54f845da50a8be2f9aaa9cf32a8d8235a708",
+          "size": 12388171
+        },
+        "x86_64-unknown-linux-gnu": {
+          "archive": "hog-devnode_0.1.38-rc.8_x86_64-unknown-linux-gnu.tar.gz",
+          "compatibility": {
+            "libc": "glibc",
+            "minimumVersion": "2.38"
+          },
+          "files": [
+            {
+              "kind": "artifact",
+              "path": "contracts/genesis_root.rv32a"
+            },
+            {
+              "kind": "executable",
+              "path": "hog-devnode"
+            }
+          ],
+          "layoutVersion": 1,
+          "objectKey": "hog-devnode/0.1.38-rc.8/hog-devnode_0.1.38-rc.8_x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "420ed8f2de142e5b9d65886dcacee1ff4d32d7903d3387d0694e0709658d37d2",
+          "size": 12913225
+        }
+      }
+    },
     "0.1.38-rc.7": {
       "source": {
         "ref": "v0.1.38-rc.7",
