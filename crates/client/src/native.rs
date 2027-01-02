@@ -220,6 +220,7 @@ pub enum SubmitCallError {
 }
 
 /// Whether the first dispatch received authoritative proof of non-admission.
+/// `error` must come from `sendTransaction`: a refused read proves nothing.
 /// This says nothing about earlier submissions of the same transaction and never
 /// grants permission to retry. Missing admission, unfamiliar data or a conflicting
 /// supplied hash is false; request-scoped refusal may omit the optional hash.
@@ -231,6 +232,10 @@ pub fn first_submission_not_admitted(error: &NativeClientError, expected_hash: T
     let DecodedError::Known { data, .. } = data.as_ref() else {
         return false;
     };
+    // A rate-limited call is refused before the gateway contacts a backend.
+    if matches!(data.as_ref(), ErrorData::RateLimited { .. }) {
+        return true;
+    }
     let (ErrorData::TransactionInvalid {
         admission,
         transaction_hash: hash,

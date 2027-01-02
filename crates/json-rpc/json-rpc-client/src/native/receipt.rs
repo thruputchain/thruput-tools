@@ -225,6 +225,7 @@ where
     tokio::pin!(cancelled);
     let mut failures = 0u32;
     loop {
+        let mut delay = Duration::ZERO;
         let receipt = tokio::select! {
             biased;
             () = &mut cancelled => return Err(evidence.fail(ReceiptPollCause::Cancelled)),
@@ -252,6 +253,7 @@ where
                         failures = 0;
                     }
                     Err(error) => {
+                        delay = requested_delay(&error);
                         evidence.last_lookup_error = Some(error);
                         failures = failures.saturating_add(1);
                     }
@@ -273,11 +275,13 @@ where
                 if !transient(&error) {
                     return Err(evidence.fail(ReceiptPollCause::Lookup(error)));
                 }
+                delay = requested_delay(&error);
                 evidence.last_lookup_error = Some(error);
                 failures = failures.saturating_add(1);
             }
         }
         let pause = retry_pause(config.interval, failures)
+            .max(delay)
             .min(deadline.saturating_duration_since(Instant::now()));
         tokio::select! {
             biased;
@@ -376,11 +380,26 @@ fn transient(error: &NativeClientError) -> bool {
     match error {
         NativeClientError::Application { data, .. } => matches!(data.as_ref(),
             DecodedError::Known { data, .. } if matches!(data.as_ref(),
-                ErrorData::BackendUnavailable { .. } | ErrorData::BackendTimeout { .. } | ErrorData::Overloaded { .. })),
+                ErrorData::BackendUnavailable { .. } | ErrorData::BackendTimeout { .. }
+                | ErrorData::Overloaded { .. } | ErrorData::RateLimited { .. })),
         NativeClientError::Transport(
             TransportError::Transport(_) | TransportError::RequestTimeout,
         ) => true,
         _ => false,
+    }
+}
+
+/// How long a rate-limited endpoint asked the caller to wait.
+fn requested_delay(error: &NativeClientError) -> Duration {
+    if let NativeClientError::Application { data, .. } = error
+        && let DecodedError::Known { data, .. } = data.as_ref()
+        && let ErrorData::RateLimited {
+            retry_after_ms: Some(millis),
+        } = data.as_ref()
+    {
+        Duration::from_millis(*millis)
+    } else {
+        Duration::ZERO
     }
 }
 

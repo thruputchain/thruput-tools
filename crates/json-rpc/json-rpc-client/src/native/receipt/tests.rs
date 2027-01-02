@@ -379,6 +379,20 @@ async fn transient_receipt_reads_retry_and_deadlines_bound_each_lookup() {
     wait(&source, Some(known())).await.unwrap();
     assert_eq!(source.requested.lock().unwrap().len(), 3);
 
+    let source = make_source(
+        vec![
+            Err(application(
+                json!({"kind": "rateLimited", "retryAfterMs": "150"}),
+                -32055,
+            )),
+            Ok(receipt(json!({"result": "return", "returnData": "0x"}))),
+        ],
+        vec![],
+    );
+    let start = Instant::now();
+    wait(&source, Some(known())).await.unwrap();
+    assert!(Instant::now() - start >= Duration::from_millis(150));
+
     for hang_status in [false, true] {
         let source = Source {
             hang_receipt: !hang_status,
