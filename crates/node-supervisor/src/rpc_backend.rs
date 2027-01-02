@@ -18,7 +18,9 @@ use thruput_node_rpc::{
     DbTip, ExpectedDBTip, sched_coord::SchedulerCoord_SchedulerCoord1_Client,
     sched_gateway::SchedGateway_SchedGateway1_Client,
 };
-use thruput_x23_transport::{connect_with_config, hogd_large_message_config};
+use thruput_x23_transport::{
+    connect_with_config, hogd_large_message_config, hogd_proposal_message_config,
+};
 
 use crate::{
     NodeSupervisorError,
@@ -62,7 +64,7 @@ impl HogdDevSchedulerBackend {
             "hogd-dev scheduler coordinator",
             &coordinator_endpoint.to_string(),
             SCHEDULER_COORD_POOL_SIZE,
-            hogd_large_message_config(),
+            hogd_proposal_message_config(),
             SchedulerCoord_SchedulerCoord1_Client::new,
         )
         .await

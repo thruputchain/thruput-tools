@@ -193,7 +193,7 @@ mod tests {
         native::service::{NativeCapabilities, NativeService},
     };
     use thruput_json_rpc_types::{NetworkHash, error::codes};
-    use thruput_node_rpc::SchedGatewaySubmitOutcomeBatch;
+    use thruput_node_rpc::SchedGatewaySubmitBatchResult;
     use thruput_xdr::types::SHA256Hash;
     use tokio::sync::RwLock;
 
@@ -224,7 +224,7 @@ e62ceadc95ba43c4aa0884cd2f9ebea4e3845ef877761a6222e91f0d000000010000000050ec72db
             &self,
             _batch: SubmitBatch<Vec<u8>>,
             _deadline: Instant,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, RpcServerError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, RpcServerError> {
             std::future::pending().await
         }
     }
