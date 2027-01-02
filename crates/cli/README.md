@@ -911,8 +911,8 @@ thruput toolchain clean <exact-version>   # remove its cached bundle
 thruput --offline node                    # use local binaries/cache only
 ```
 
-This CLI defaults to hog-devnode 0.1.38-rc.6. If you previously selected
-an earlier version, run `thruput toolchain use 0.1.38-rc.6` before starting
+This CLI defaults to hog-devnode 0.1.38-rc.8. If you previously selected
+an earlier version, run `thruput toolchain use 0.1.38-rc.8` before starting
 the node. The CLI preserves your selection across upgrades, and earlier
 versions use an older protocol that prevents startup.
 
