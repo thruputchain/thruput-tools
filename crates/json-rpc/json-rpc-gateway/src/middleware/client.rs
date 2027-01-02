@@ -53,28 +53,25 @@ fn client_key<B>(req: &Request<B>, trusted: &[Cidr]) -> Option<ClientKey> {
     let is_trusted = |ip| trusted.iter().any(|network| network.contains(ip));
     let mut address = peer;
     if is_trusted(peer) {
-        // Reject the entire header on any malformed address. Multiple field lines
-        // are part of the same ordered forwarded chain.
-        let forwarded = req
-            .headers()
-            .get_all("x-forwarded-for")
-            .iter()
-            .map(|header| {
-                header.to_str().ok().and_then(|value| {
-                    value
-                        .split(',')
-                        .map(|ip| ip.trim().parse::<IpAddr>().ok())
-                        .collect::<Option<Vec<_>>>()
-                })
-            })
-            .collect::<Option<Vec<_>>>();
-        if let Some(forwarded) = forwarded {
-            address = forwarded
-                .into_iter()
-                .flatten()
-                .rev()
-                .find(|ip| !is_trusted(*ip))
-                .unwrap_or(peer);
+        // Each proxy appends the address it saw, so read from the right and stop
+        // at the first hop we do not trust. Entries further left are the
+        // caller's own claim. Multiple field lines form one ordered chain.
+        let chain = req.headers().get_all("x-forwarded-for").iter();
+        let hops = chain
+            .rev()
+            .flat_map(|header| header.as_bytes().rsplit(|byte| *byte == b','));
+        for hop in hops {
+            let Some(ip) = std::str::from_utf8(hop)
+                .ok()
+                .and_then(|hop| hop.trim_matches([' ', '\t']).parse::<IpAddr>().ok())
+            else {
+                address = peer;
+                break;
+            };
+            if !is_trusted(ip) {
+                address = ip;
+                break;
+            }
         }
     }
     Some(address.into())
@@ -121,7 +118,23 @@ mod tests {
                 "192.0.2.1",
             ),
             ("127.0.0.1:42", Some("127.0.0.1, 127.0.0.1"), "127.0.0.1"),
-            ("127.0.0.1:42", Some("garbage, 192.0.2.1"), "127.0.0.1"),
+            ("127.0.0.1:42", Some("garbage, 192.0.2.1"), "192.0.2.1"),
+            (
+                "127.0.0.1:42",
+                Some("garbage, 192.0.2.1, 127.0.0.1"),
+                "192.0.2.1",
+            ),
+            (
+                "127.0.0.1:42",
+                Some("192.0.2.1, garbage, 127.0.0.1"),
+                "127.0.0.1",
+            ),
+            // Only HTTP whitespace is trimmed, not a no-break space.
+            (
+                "127.0.0.1:42",
+                Some("192.0.2.1,\u{a0}198.51.100.1"),
+                "127.0.0.1",
+            ),
             ("127.0.0.1:42", None, "127.0.0.1"),
         ] {
             let mut req = Request::new(());

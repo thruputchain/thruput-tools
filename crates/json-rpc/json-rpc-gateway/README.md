@@ -60,7 +60,7 @@ receives `-32055` (Rate limited) with `data.kind = "rateLimited"` and a decimal
 string `data.retryAfterMs` delay in milliseconds. These
 requests never reach a backend. Rejected notifications are dropped silently.
 Discovery methods cost no tokens but still consume concurrency permits.
-`simulateInvocations` conservatively costs `10 × view_batch.max_calls` per request.
+`simulateInvocations` conservatively costs `10 × view_batch.max_calls` per request, and at least 10.
 See [client admission configuration](src/config/client_admission.rs) for validated
 ranges and [admission](src/admission.rs) for the method cost table. Unknown clients
 share an overflow bucket when the tracking cap is reached; idle entries are

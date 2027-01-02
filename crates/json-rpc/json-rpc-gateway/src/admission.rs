@@ -315,7 +315,8 @@ fn explicit_cost(method: &str, simulation_batch_calls: usize) -> Option<usize> {
         "getEvents" | "getTransactionsByRootAddress" | "getTransactionsByBlock" => 5,
         "simulateInvocation" => 10,
         // Conservative charge avoids decoding arbitrary simulation calldata here.
-        "simulateInvocations" => simulation_batch_calls.saturating_mul(10),
+        // A zero batch limit still decodes the request before refusing it.
+        "simulateInvocations" => simulation_batch_calls.max(1).saturating_mul(10),
         "faucet_requestAirdrop" => 20,
         _ => return None,
     })
@@ -411,6 +412,7 @@ mod tests {
         }
         thruput_json_rpc_api::native_methods!(check);
         assert_eq!(explicit_cost("simulateInvocations", 16), Some(160));
+        assert_eq!(explicit_cost("simulateInvocations", 0), Some(10));
         assert_eq!(explicit_cost("unknown", 16), None);
     }
 

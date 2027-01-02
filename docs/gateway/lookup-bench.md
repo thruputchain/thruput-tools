@@ -13,8 +13,17 @@ Build from the repository root:
 cargo build --locked --release -p thruput-bench --bin thruput-lookup-bench
 ```
 
-Start a [local gateway](runtime-manifest.md), then supply its public RPC URL and
-private metrics URL:
+Start a [local gateway](runtime-manifest.md). Each lookup costs one client token
+and the default refill is 50 per second, which fails the run. Save these limits
+as `gateway.toml` and add `--config gateway.toml` to the gateway's start command:
+
+```toml
+[client_admission]
+client_rate_per_sec = 1000000
+client_burst = 10000000
+```
+
+Then supply the gateway's public RPC URL and private metrics URL:
 
 ```sh
 target/release/thruput-lookup-bench \
