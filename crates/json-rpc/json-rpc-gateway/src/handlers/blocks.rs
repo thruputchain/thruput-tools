@@ -1,5 +1,6 @@
 //! Chain-tip, block and scheduler-count backend handlers.
 
+use thruput_indexer::{BlockLookupOutcome, BlockLookupResult};
 use thruput_json_rpc_server::{RpcRequestContext, RpcServerError, TipReading};
 use thruput_json_rpc_types::BlockHeight;
 use thruput_json_rpc_types::responses::BlockResult;
@@ -40,7 +41,20 @@ pub async fn native_block_by_height(
         backend_deadline(context, ctx.config.backend_request_timeout())?,
         ctx.indexer_client(),
         move |client, _| async move { client.get_block_by_height(&height).await },
-        |_| true,
+        // These are the indexer's own refusals. Any other outcome is a healthy
+        // reply, checked by the caller.
+        |result| {
+            !matches!(
+                result,
+                BlockLookupResult::Default { outcome }
+                    if [
+                        BlockLookupOutcome::BlockNotReady,
+                        BlockLookupOutcome::BlockInternalFailure,
+                        BlockLookupOutcome::BlockQueryNotSupported,
+                    ]
+                    .contains(outcome)
+            )
+        },
     )
     .await?;
     thruput_hogd_backend::native::block_lookup(height, result)

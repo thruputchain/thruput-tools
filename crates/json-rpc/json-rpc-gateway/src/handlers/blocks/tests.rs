@@ -75,6 +75,15 @@ impl IndexerBlockExplorer_IndexerBlockExplorer1 for Indexer {
                 outcome: thruput_indexer::BlockLookupOutcome(999),
             }),
             6 => std::future::pending().await,
+            7 => Ok(BlockLookupResult::Default {
+                outcome: BlockLookupOutcome::BlockInternalFailure,
+            }),
+            8 => Ok(BlockLookupResult::Default {
+                outcome: BlockLookupOutcome::BlockNotReady,
+            }),
+            9 => Ok(BlockLookupResult::Default {
+                outcome: BlockLookupOutcome::BlockQueryNotSupported,
+            }),
             _ => Err(ProgramError::msg("indexer read failed")),
         }
     }
@@ -261,6 +270,12 @@ async fn check_native_blocks(ctx: &Arc<GatewayContext>, health: &crate::health::
             .unwrap()
             .is_none()
     );
+    for height in [7, 8, 9] {
+        backend
+            .native_block(context(), BlockHeight::from_blocks(height))
+            .await
+            .unwrap_err();
+    }
     for height in [2, 4] {
         assert!(matches!(
             backend
@@ -276,7 +291,7 @@ async fn check_native_blocks(ctx: &Arc<GatewayContext>, health: &crate::health::
         Err(RpcServerError::BackendUnavailable(_))
     ));
     let metrics = ctx.metrics.gather(&health.snapshot().await).unwrap();
-    for (outcome, count) in [("ok", 4), ("error", 1)] {
+    for (outcome, count) in [("ok", 4), ("error", 4)] {
         assert!(metrics.contains(&format!(
             "groundhog_gateway_backend_requests_total{{backend=\"indexer\",operation=\"get_block_by_height\",outcome=\"{outcome}\"}} {count}\n"
         )), "{metrics}");
