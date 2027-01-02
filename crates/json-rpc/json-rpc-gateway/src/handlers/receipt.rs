@@ -6,7 +6,7 @@ use crate::metrics::{LookupAdmission, LookupWaitOutcome, LookupWaitStage};
 use std::time::Instant;
 use thruput_hogd_backend::native::transaction as native_transaction;
 use thruput_hogd_backend::receipt as shared_receipt;
-use thruput_indexer::{IndexerBlockExplorer_IndexerBlockExplorer1_Client, indexer::TxInfoResult};
+use thruput_indexer::indexer::TxInfoResult;
 use thruput_json_rpc_server::{
     RpcRequestContext,
     native::transaction::{NativeReadError, NativeTransactionRead},
@@ -206,42 +206,23 @@ async fn scheduler_transaction_outcomes(
     }
 }
 
+/// Ask the indexer for its record of `tx_hash`, metered as one request.
 async fn indexed_transaction_info(
     ctx: &GatewayContext,
-    deadline: Instant,
-    tx_hash: TxHash,
-) -> Result<TxInfoResult, RpcServerError> {
-    let maybe_indexer = tokio::time::timeout_at(deadline.into(), ctx.indexer.read())
-        .await
-        .map_err(|_| RpcServerError::BackendTimeout)?
-        .clone();
-    // timeout polls its future even when already expired; do not dispatch a late fallback.
-    if Instant::now() >= deadline {
-        return Err(RpcServerError::BackendTimeout);
-    }
-    let Some(client) = maybe_indexer.as_ref() else {
-        return Err(RpcServerError::BackendUnavailable(
-            "indexer not connected".into(),
-        ));
-    };
-    lookup_transaction_info(ctx, client, deadline, tx_hash).await
-}
-
-/// Ask the indexer for its record of `tx_hash`, metered as one request.
-async fn lookup_transaction_info(
-    ctx: &GatewayContext,
-    client: &IndexerBlockExplorer_IndexerBlockExplorer1_Client,
     deadline: Instant,
     tx_hash: TxHash,
 ) -> Result<TxInfoResult, RpcServerError> {
     let hash = shared_receipt::tx_hash_to_wire(tx_hash);
     timed_backend_call(
         &ctx.metrics,
+        &ctx.lanes.indexer_point,
+        1,
         HealthBackend::Indexer,
         "get_transaction_info",
         INDEXER,
         deadline,
-        client.get_transaction_info(&hash),
+        ctx.indexer_client(),
+        move |client, _| async move { client.get_transaction_info(&hash).await },
         |_| true,
     )
     .await
