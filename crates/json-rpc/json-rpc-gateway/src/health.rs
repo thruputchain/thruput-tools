@@ -1498,7 +1498,7 @@ mod tests {
     };
     use thruput_node_rpc::{
         ConsensusValue, DbTip, ParallelSignedTransactionBatch, PendingTxCount, ProposalTxsHash,
-        RPCError, SchedGatewayIntroOutcome, SchedGatewaySubmitOutcomeBatch,
+        RPCError, SchedGatewayIntroOutcome, SchedGatewaySubmitBatchResult,
         SchedulerTransactionOutcomeBatch,
         sched_gateway::{SchedGateway_SchedGateway1, SchedGateway_SchedGateway1_Dispatcher},
     };
@@ -1874,12 +1874,14 @@ mod tests {
         async fn schedgateway_submit_tx_batch(
             &self,
             _batch: ParallelSignedTransactionBatch,
-        ) -> Result<SchedGatewaySubmitOutcomeBatch, ProgramError> {
+        ) -> Result<SchedGatewaySubmitBatchResult, ProgramError> {
             self.calls.submit.wait().await;
             if self.calls.submit.fail.load(Ordering::SeqCst) {
                 return Err(ProgramError::msg("test driver error"));
             }
-            Ok(VecM(vec![]))
+            Ok(SchedGatewaySubmitBatchResult::SchedGatewaySubmitBatchOK {
+                outcomes: VecM(vec![]),
+            })
         }
 
         async fn schedgateway_get_tip(&self) -> Result<ExpectedDBTip, ProgramError> {

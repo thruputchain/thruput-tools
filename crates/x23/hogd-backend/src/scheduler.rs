@@ -4,8 +4,8 @@
 use thruput_json_rpc_server::RpcServerError;
 use thruput_json_rpc_types::block::{ChainTip, consensus_value_hash};
 use thruput_node_rpc::{
-    DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitOutcome, SchedulerErrorCode,
-    consensus::ConsensusValue,
+    DbTip, ExpectedDBTip, RPCError, SchedGatewaySubmitBatchResult, SchedGatewaySubmitOutcome,
+    SchedulerErrorCode, consensus::ConsensusValue,
 };
 use xdrs::XDRDiscriminant;
 
@@ -138,6 +138,24 @@ pub fn tip_answer(service: &str, result: ExpectedDBTip) -> Result<TipAnswer, Rpc
             "unexpected {service} tip result: {other:?}"
         ))),
     }
+}
+
+/// The error for each transaction in a batch the scheduler could not decode.
+/// None of them was admitted.
+pub fn malformed_batch() -> RpcServerError {
+    RpcServerError::BackendUnavailable("scheduler could not decode the submitted batch".into())
+}
+
+/// The error for a batch outcome this build does not know. It establishes
+/// neither admission nor rejection.
+pub fn unknown_batch_outcome(result: &SchedGatewaySubmitBatchResult) -> RpcServerError {
+    RpcServerError::invalid_data(
+        thruput_json_rpc_types::error::native::BackendDataInvalidReason::UnsupportedValue,
+        format!(
+            "scheduler returned unknown batch outcome {}",
+            result.outcome()
+        ),
+    )
 }
 
 /// Map a native submission outcome, recording authoritative refusal on the attempt.

@@ -139,6 +139,10 @@ struct StorageReadProcessor {
 impl BatchProcessor for StorageReadProcessor {
     type Item = Item;
 
+    fn deadline(item: &Item) -> Option<Instant> {
+        Some(item.backend_deadline)
+    }
+
     async fn process(&self, items: Vec<Item>) {
         let now = Instant::now();
         let mut live = Vec::with_capacity(items.len());
@@ -485,6 +489,7 @@ mod tests {
             max_inflight_batches: max_inflight,
             max_size,
             ingress_queue_depth: ingress,
+            ..AdaptiveBatchConfig::default()
         }
     }
 
